@@ -649,6 +649,13 @@ jobs:
           npm test
           npm run check-generated
 
+      - name: Type-check and unit-test the acceptance client on the SDK
+        if: matrix.node == '26.13.1'
+        working-directory: examples/monapp-ts
+        run: |
+          npm ci --no-audit --no-fund
+          npm test
+
       - name: Package as the release does, twice, and import both entry points from the tarball
         if: matrix.node == '26.13.1'
         run: |
