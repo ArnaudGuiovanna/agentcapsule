@@ -129,6 +129,7 @@ paths:
                   revocations: {$ref: '#/components/schemas/AccessRevocations'}
   /v1/agents/{id}/resize:
     post:
+      operationId: resizeAgent
       summary: Resize the CPU and memory of one enrolled tenant agent at a controlled stop
       security: [{delegatedBearer: []}]
       description: Requires agent:manage. Returns a one-member rollout. The worker preserves the encrypted volume, installed images and deployment membership and validates an authenticated boot. An open conflicting rollout or volume growth is refused.
@@ -147,6 +148,7 @@ paths:
         default: {$ref: '#/components/responses/Problem'}
   /v1/deployments/{id}/rollouts:
     post:
+      operationId: startRollout
       summary: Begin a canary rollout of an immutable template revision
       security: [{delegatedBearer: []}]
       description: Requires agent:manage. The host preloads pinned artifacts and updates one canary before larger waves. A conflicting open rollout or requested disk size change is refused.
@@ -165,6 +167,7 @@ paths:
         default: {$ref: '#/components/responses/Problem'}
   /v1/rollouts/{id}:
     get:
+      operationId: getRollout
       summary: Observe desired template and authenticated boots
       security: [{delegatedBearer: []}]
       parameters:
@@ -177,6 +180,7 @@ paths:
         default: {$ref: '#/components/responses/Problem'}
   /v1/rollouts/{id}/resume:
     post:
+      operationId: resumeRollout
       summary: Resume a paused rollout from its durable step
       security: [{delegatedBearer: []}]
       parameters:
@@ -191,6 +195,7 @@ paths:
         default: {$ref: '#/components/responses/Problem'}
   /v1/rollouts/{id}/members:
     get:
+      operationId: listRolloutMembers
       summary: Report requested and last verified template per member
       security: [{delegatedBearer: []}]
       parameters:
@@ -205,6 +210,7 @@ paths:
         default: {$ref: '#/components/responses/Problem'}
   /v1/system-images:
     get:
+      operationId: listSystemImages
       summary: List approved system images installed on the host
       security: [{platformBearer: []}, {delegatedBearer: []}, {serviceBearer: []}]
       parameters:
@@ -217,6 +223,7 @@ paths:
             application/json: {schema: {$ref: '#/components/schemas/AvailableSystemImages'}}
         default: {$ref: '#/components/responses/Problem'}
     post:
+      operationId: registerSystemImage
       summary: Approve an immutable name and version for a kernel and initrd
       security: [{platformBearer: []}]
       parameters:
@@ -233,6 +240,7 @@ paths:
         default: {$ref: '#/components/responses/Problem'}
   /v1/templates:
     post:
+      operationId: publishTemplate
       summary: Publish an immutable organization template
       security: [{delegatedBearer: []}]
       description: Requires agent:create. Publishing an LLM profile also requires provider:manage.
@@ -250,6 +258,7 @@ paths:
         default: {$ref: '#/components/responses/Problem'}
   /v1/deployment-plans:
     post:
+      operationId: planDeployment
       summary: Plan a deployment against current host capacity and organization quotas
       security: [{delegatedBearer: []}]
       description: A plan with admitted=false lists each required and available quantity and reserves nothing. Requires agent:create.
@@ -267,6 +276,7 @@ paths:
         default: {$ref: '#/components/responses/Problem'}
   /v1/deployment-plans/{id}/apply:
     post:
+      operationId: applyDeploymentPlan
       summary: Apply the pinned plan atomically and enqueue provisioning
       security: [{delegatedBearer: []}]
       description: Requires agent:create. Capacity is rechecked under lock. A shortfall returns 409 deployment_capacity_exceeded with resource, required and available. Retries keep every logical agent and volume identity. Follow the returned id with GET /v1/deployments/{id}.
@@ -282,6 +292,7 @@ paths:
         default: {$ref: '#/components/responses/Problem'}
   /v1/deployments/{id}:
     get:
+      operationId: getDeployment
       summary: Show provisioning and active VM counts
       security: [{delegatedBearer: []}]
       description: Requires agent:create in the organization of this campaign.
@@ -295,6 +306,7 @@ paths:
         default: {$ref: '#/components/responses/Problem'}
   /v1/pools:
     post:
+      operationId: createAgentPool
       summary: Create an assignable pool from an applied deployment
       security: [{delegatedBearer: []}]
       description: Requires agent:create. A deployment can belong to one pool.
@@ -335,6 +347,7 @@ paths:
         default: {$ref: '#/components/responses/Problem'}
   /v1/pools/{id}:
     get:
+      operationId: getAgentPool
       summary: Read the inventory of an organization pool
       security: [{delegatedBearer: []}]
       parameters:
@@ -347,6 +360,7 @@ paths:
         default: {$ref: '#/components/responses/Problem'}
   /v1/agents/{id}/volume-growth:
     post:
+      operationId: requestVolumeGrowth
       summary: Reserve additional capacity for a private encrypted volume
       security: [{delegatedBearer: []}]
       description: Requires agent:configure. The worker stops the agent, captures the ciphertext archive, restores it at a new incarnation, and verifies the expanded filesystem during restricted boot. Poll the returned growth id.
@@ -365,6 +379,7 @@ paths:
         default: {$ref: '#/components/responses/Problem'}
   /v1/volume-growth/{id}:
     get:
+      operationId: getVolumeGrowth
       summary: Read the stage and archive of a volume growth request
       security: [{delegatedBearer: []}]
       parameters:
@@ -377,11 +392,13 @@ paths:
         default: {$ref: '#/components/responses/Problem'}
   /v1/health/live:
     get:
+      operationId: getLiveness
       security: []
       responses:
         '200': {description: "Process available"}
   /v1/health/ready:
     get:
+      operationId: getReadiness
       security: []
       description: >-
         Internal endpoint. Checks the database, the expected schema and the
@@ -492,6 +509,7 @@ paths:
         '503': {$ref: '#/components/responses/Problem'}
   /v1/organizations/current/capabilities:
     get:
+      operationId: getOrganizationCapabilities
       description: >-
         What the caller's organization allows its agents to ask the platform
         for (ADR 016): owners, administrators and auditors (org:read). Without
@@ -506,6 +524,7 @@ paths:
         '403': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
     put:
+      operationId: setOrganizationCapabilities
       description: >-
         Replaces what the organization allows (quota:manage; owners and
         administrators). Applies to the next platform channel call of every
@@ -718,6 +737,7 @@ paths:
         default: {$ref: '#/components/responses/Problem'}
   /v1/organizations/current/quotas:
     get:
+      operationId: getCurrentOrganizationQuotas
       description: >-
         The caller's organization's quotas, set by the platform operator, and
         its usage (usage:read; owners, administrators and auditors). A null
@@ -2581,6 +2601,7 @@ paths:
         default: {$ref: '#/components/responses/Problem'}
   /v1/users:
     get:
+      operationId: legacyListUsers
       description: Service token with user:manage. Account metadata only.
       parameters:
         - {name: after, in: query, schema: {type: string, maxLength: 100}}
@@ -2598,6 +2619,7 @@ paths:
         '401': {$ref: '#/components/responses/Problem'}
         '403': {$ref: '#/components/responses/Problem'}
     post:
+      operationId: legacyCreateUser
       description: Service token with user:manage. Atomic creation of the account and its receipt.
       parameters: [{$ref: '#/components/parameters/IdempotencyKey'}]
       requestBody:
@@ -2624,6 +2646,7 @@ paths:
         '503': {$ref: '#/components/responses/Problem'}
   /v1/users/{id}/tokens:
     post:
+      operationId: legacyIssueUserToken
       description: Service token with user:manage. The issued token represents only its user.
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
@@ -2659,6 +2682,7 @@ paths:
         '503': {$ref: '#/components/responses/Problem'}
   /v1/me:
     get:
+      operationId: legacyGetMe
       description: Personal token only. A service token has no owner profile.
       responses:
         '200':
@@ -2676,6 +2700,7 @@ paths:
         '503': {$ref: '#/components/responses/Problem'}
   /v1/agents:
     get:
+      operationId: listAgents
       description: >-
         Legacy domain (acp_ token): the owner sees their agent. An authorized
         service sees only the technical metadata of legacy agents. Tenant
@@ -2703,6 +2728,7 @@ paths:
                       oneOf: [{$ref: '#/components/schemas/Agent'}, {$ref: '#/components/schemas/TenantAgent'}]
         default: {$ref: '#/components/responses/Problem'}
     post:
+      operationId: createAgent
       description: >-
         Reserves an agent and its provisioning. No host path, UID or secret is
         accepted. Tenant domain (delegated JWT): requires agent:create and
@@ -2739,6 +2765,7 @@ paths:
         default: {$ref: '#/components/responses/Problem'}
   /v1/agents/{id}:
     get:
+      operationId: getAgent
       description: >-
         Tenant domain: same visibility rule as the list. An agent the caller
         has no right on returns 404, identical to a nonexistent agent.
@@ -2753,6 +2780,7 @@ paths:
                 oneOf: [{$ref: '#/components/schemas/Agent'}, {$ref: '#/components/schemas/TenantAgent'}]
         default: {$ref: '#/components/responses/Problem'}
     delete:
+      operationId: deleteAgent
       security: [{bearer: []}, {delegatedBearer: []}, {serviceBearer: []}]
       description: >-
         Owner or administrative service. Tenant domain: requires agent:delete
@@ -2902,6 +2930,7 @@ paths:
         default: {$ref: '#/components/responses/Problem'}
   /v1/agents/{id}/wake:
     post:
+      operationId: wakeAgent
       description: >-
         Durable command executed in the order of this agent's wake/sleep
         commands. Success follows the host publishing the boot. Tenant domain
@@ -2921,6 +2950,7 @@ paths:
         default: {$ref: '#/components/responses/Problem'}
   /v1/agents/{id}/sleep:
     post:
+      operationId: sleepAgent
       description: >-
         Durable command, volume kept. Success waits for the physical removal.
         A forced stop is reported by unclean_stop. Tenant domain: same rights
@@ -2933,6 +2963,7 @@ paths:
         default: {$ref: '#/components/responses/Problem'}
   /v1/operations/{id}:
     get:
+      operationId: getOperation
       description: >-
         Technical status visible to the owner or to an authorized service. A
         foreign resource returns 404. Tenant domain (agent:read): visible to
@@ -2950,6 +2981,7 @@ paths:
         default: {$ref: '#/components/responses/Problem'}
   /v1/agents/{id}/messages:
     post:
+      operationId: sendAgentMessage
       description: >-
         Legacy domain: owner only. Tenant domain (delegated JWT or acps_
         token): requires agent:invoke and an active assignment with the
@@ -2977,6 +3009,7 @@ paths:
         default: {$ref: '#/components/responses/Problem'}
   /v1/agents/{id}/invocations:
     post:
+      operationId: createInvocation
       description: >-
         Tenant domain only. Creates an invocation: same admission as
         `/messages` (agent:invoke and `invoke` assignment, no administrative
@@ -3007,6 +3040,7 @@ paths:
         '429': {$ref: '#/components/responses/Problem'}  # queue_full: nothing was accepted; Retry-After; a replay of an accepted request is never rejected
         default: {$ref: '#/components/responses/Problem'}
     get:
+      operationId: listAgentInvocations
       description: >-
         Metadata of an agent's invocations, most recent first (agent:read).
         The requester sees only their own, and only while it still sees the
@@ -3033,6 +3067,7 @@ paths:
         default: {$ref: '#/components/responses/Problem'}
   /v1/queue:
     get:
+      operationId: getQueueStatus
       description: >-
         Limits and depth of the organization's instruction queues (usage:read,
         administrative role allowed to read usage). Counters only, never
@@ -3048,6 +3083,7 @@ paths:
         default: {$ref: '#/components/responses/Problem'}
   /v1/queue/limits:
     post:
+      operationId: setQueueLimits
       description: >-
         Replaces the depth limits and the wake budget (quota:manage, role
         allowed to manage quotas). Lowering a limit abandons no work that was
@@ -3076,6 +3112,7 @@ paths:
         default: {$ref: '#/components/responses/Problem'}
   /v1/invocations/{id}:
     get:
+      operationId: getInvocation
       description: >-
         State of an invocation (agent:read): for the requester while it still
         sees the agent through an assignment, or for a role that can read
@@ -3092,6 +3129,7 @@ paths:
         default: {$ref: '#/components/responses/Problem'}
   /v1/invocations/{id}/cancel:
     post:
+      operationId: cancelInvocation
       description: >-
         Cancels a scheduled invocation that has not been released yet, a
         "working" invocation whose agent has not yet posted its result, or a
@@ -3116,6 +3154,7 @@ paths:
         default: {$ref: '#/components/responses/Problem'}
   /v1/invocations/{id}/replay:
     post:
+      operationId: replayInvocation
       description: >-
         Puts a dead letter (an invocation `failed` or `expired` without
         reaching its agent) back in its agent's queue (quota:manage; owners
@@ -3156,6 +3195,7 @@ paths:
         default: {$ref: '#/components/responses/Problem'}
   /v1/agents/{id}/idle-policy:
     post:
+      operationId: setAgentIdlePolicy
       description: >-
         Enables (60 to 604800 s) or disables (0) idle shutdown of an agent.
         Same right as sleep (agent:operate). The scheduler only requests an
@@ -3192,6 +3232,7 @@ paths:
         default: {$ref: '#/components/responses/Problem'}
   /v1/agents/{id}/release:
     post:
+      operationId: pinAgentRelease
       description: >-
         Pins a live agent to another approved, non-deprecated harness release:
         an upgrade, or a rollback to the release it had. Owners, administrators
@@ -3234,6 +3275,7 @@ paths:
         default: {$ref: '#/components/responses/Problem'}
   /v1/agents/{id}/directory:
     get:
+      operationId: getAgentDirectoryEntry
       description: >-
         How a live organization agent is described in the platform's private
         AGNTCY Directory, and where its record stands (publication): pending
@@ -3252,6 +3294,7 @@ paths:
         '404': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
     put:
+      operationId: setAgentDirectoryEntry
       description: >-
         Describes a live organization agent for the private Directory and sets
         whether other agents of the organization can find it (agent:manage;
@@ -3282,6 +3325,7 @@ paths:
         default: {$ref: '#/components/responses/Problem'}
   /v1/agents/{id}/capabilities:
     get:
+      operationId: getAgentCapabilities
       description: >-
         Catalog of the agent's capabilities (EXT-003, ADR 016): what the
         harness release it is pinned to requests in harness.yaml, what its
@@ -3299,6 +3343,7 @@ paths:
         '404': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
     put:
+      operationId: setAgentCapabilities
       description: >-
         Replaces what this live agent allows (agent:manage; owners,
         administrators, agent operators). Allowing a capability the harness
@@ -3325,6 +3370,7 @@ paths:
         default: {$ref: '#/components/responses/Problem'}
   /v1/agents/{id}/inbound:
     get:
+      operationId: getAgentInboundPolicy
       description: >-
         How a live organization agent accepts requests from the other agents of
         its organization: auto (accepted by policy, delivered at once) or
@@ -3341,6 +3387,7 @@ paths:
         '404': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
     put:
+      operationId: setAgentInboundPolicy
       description: >-
         Sets how a live organization agent accepts requests from the other
         agents of its organization (agent:manage; owners, administrators and
@@ -3406,6 +3453,7 @@ paths:
         default: {$ref: '#/components/responses/Problem'}
   /v1/agents/{id}/held-requests:
     get:
+      operationId: listHeldRequests
       description: >-
         Requests from the other agents of the organization that this agent
         holds for approval (manual inbound policy), the nearest deadline first.
@@ -3435,6 +3483,7 @@ paths:
         default: {$ref: '#/components/responses/Problem'}
   /v1/agents/{id}/held-requests/{request_id}/accept:
     post:
+      operationId: acceptHeldRequest
       description: >-
         Accepts a request this agent holds for approval: it is delivered as the
         auto policy would have, still under the sender's mandate. Same rights as
@@ -3459,6 +3508,7 @@ paths:
         default: {$ref: '#/components/responses/Problem'}
   /v1/agents/{id}/held-requests/{request_id}/decline:
     post:
+      operationId: declineHeldRequest
       description: >-
         Declines a request this agent holds for approval; the sender is told,
         and nothing is delivered. Same rights, conditions and idempotency as
@@ -3479,6 +3529,7 @@ paths:
         default: {$ref: '#/components/responses/Problem'}
   /v1/agents/{id}/attachments:
     post:
+      operationId: uploadAttachment
       description: >-
         Uploads a file for an agent, before invoking it (agent:invoke and
         `invoke` assignment, as for an invocation). The raw body is the file,
@@ -3526,6 +3577,7 @@ paths:
         default: {$ref: '#/components/responses/Problem'}
   /v1/attachments/{id}:
     get:
+      operationId: getAttachment
       description: >-
         Metadata of a file (agent:read): for its sender while it still sees
         the agent through an assignment, or for a role that can read agent
@@ -3541,6 +3593,7 @@ paths:
         '404': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
     delete:
+      operationId: deleteAttachment
       description: >-
         Deletes a file that is still `pending` (agent:invoke), by its sender
         only. Its bytes are erased in the same transaction and the metadata
@@ -3561,6 +3614,7 @@ paths:
         default: {$ref: '#/components/responses/Problem'}
   /v1/attachments/{id}/link:
     post:
+      operationId: createAttachmentLink
       description: >-
         Mints a temporary download link to a stored file (ADR 016), for its
         sender only, while they hold read_content on its agent
@@ -3582,6 +3636,7 @@ paths:
         default: {$ref: '#/components/responses/Problem'}
   /v1/invocations/{id}/result/link:
     post:
+      operationId: createInvocationResultLink
       description: >-
         Mints a temporary download link to an invocation's result, with the
         rule of the result read: its requester, while they hold read_content
@@ -3602,6 +3657,7 @@ paths:
         default: {$ref: '#/components/responses/Problem'}
   /v1/downloads/{token}:
     get:
+      operationId: openDownload
       description: >-
         Serves what a temporary link opens, without an Authorization header.
         The link is sealed by the platform: it names one resource and carries
@@ -3678,6 +3734,7 @@ paths:
         default: {$ref: '#/components/responses/Problem'}
   /v1/invocations/{id}/result:
     get:
+      operationId: getInvocationResult
       description: >-
         Same rule as `/v1/operations/{id}/result`: original requester AND
         current `read_content` (agent:content:read). Neither an administrator
@@ -3696,6 +3753,7 @@ paths:
         default: {$ref: '#/components/responses/Problem'}
   /v1/operations/{id}/result:
     get:
+      operationId: getOperationResult
       description: >-
         Private result of a completed instruction. Legacy domain: owner only.
         A service token returns 403. Tenant domain: reserved to the principal
@@ -3717,6 +3775,7 @@ paths:
         default: {$ref: '#/components/responses/Problem'}
   /v1/me/messaging-settings:
     get:
+      operationId: legacyGetMessagingSettings
       description: Companion settings of the authenticated owner (agent:own).
       responses:
         '200':
@@ -3726,6 +3785,7 @@ paths:
               schema: {$ref: '#/components/schemas/MessagingSettings'}
         default: {$ref: '#/components/responses/Problem'}
     put:
+      operationId: legacySetMessagingSettings
       description: Replaces both settings, owner only. An agent that is not discoverable cannot receive a new request. Publication in ADS remains to be wired up.
       requestBody:
         required: true
@@ -3741,6 +3801,7 @@ paths:
         default: {$ref: '#/components/responses/Problem'}
   /v1/me/inbox:
     get:
+      operationId: legacyListInbox
       description: Metadata of the owner's private requests and messages (inbox:own), by descending date and identifier. No private content in this list.
       parameters:
         - {name: after, in: query, schema: {type: string, maxLength: 100}}
@@ -3759,6 +3820,7 @@ paths:
         default: {$ref: '#/components/responses/Problem'}
   /v1/me/inbox/messages/{id}:
     get:
+      operationId: legacyGetInboxMessage
       description: Private message from the companion, for the owner only (inbox:own). The owner of the peer in the original request gets 404. An administrative service gets 403. The first read starts retention. Later reads do not extend it. After purge or deletion of a related party, 404.
       parameters: [{$ref: '#/components/parameters/ResourceID'}]
       responses:
@@ -3770,6 +3832,7 @@ paths:
         default: {$ref: '#/components/responses/Problem'}
   /v1/me/inbox/requests/{id}/accept:
     post:
+      operationId: legacyAcceptInboxRequest
       description: Accepts a pending request, recipient owner only (inbox:own). The initial receipt is kept for the same Idempotency-Key.
       parameters: [{$ref: '#/components/parameters/ResourceID'}, {$ref: '#/components/parameters/IdempotencyKey'}]
       requestBody: {$ref: '#/components/requestBodies/EmptyCommand'}
@@ -3778,6 +3841,7 @@ paths:
         default: {$ref: '#/components/responses/Problem'}
   /v1/me/inbox/requests/{id}/decline:
     post:
+      operationId: legacyDeclineInboxRequest
       description: Declines a pending request, recipient owner only (inbox:own). No business wake-up of the recipient.
       parameters: [{$ref: '#/components/parameters/ResourceID'}, {$ref: '#/components/parameters/IdempotencyKey'}]
       requestBody: {$ref: '#/components/requestBodies/EmptyCommand'}
@@ -3786,6 +3850,7 @@ paths:
         default: {$ref: '#/components/responses/Problem'}
   /v1/agent-requests/{id}:
     get:
+      operationId: legacyGetAgentRequest
       description: State and private contents, for the owner of either party only (inbox:own). A third party gets 404, an administrative token 403. After purge, metadata remains available and contents are omitted. Reading does not extend retention.
       parameters: [{$ref: '#/components/parameters/ResourceID'}]
       responses:
@@ -3797,6 +3862,7 @@ paths:
         default: {$ref: '#/components/responses/Problem'}
   /v1/agent-requests/{id}/cancel:
     post:
+      operationId: legacyCancelAgentRequest
       description: Sending owner only (inbox:own). Records the intent to cancel. CANCELED is published only after the fences. A request that already finished, or an incompatible closure, returns 409. The PENDING receipt stays identical on replay. GET on the request exposes closure_state.
       parameters: [{$ref: '#/components/parameters/ResourceID'}, {$ref: '#/components/parameters/IdempotencyKey'}]
       requestBody: {$ref: '#/components/requestBodies/EmptyCommand'}
