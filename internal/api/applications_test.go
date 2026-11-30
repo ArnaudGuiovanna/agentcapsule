@@ -69,7 +69,7 @@ func appFixture(t *testing.T, f *rbacFixture) map[string]string {
 	config := appTestConfig(f.next())
 	approval := approveAppClient(t, f, f.ids["org"], config)
 	f.must(t, "owner", "POST", "/v1/applications", stringify(config), 201, &app)
-	return map[string]string{"app": app.ID, "issuer": app.Issuer, "backend": app.ProvisioningToken, "team": rbacFreshTeam(t, f)["fresh"], "approval": approval.ID}
+	return map[string]string{"app": app.ID, "issuer": app.Issuer, "backend": app.ProvisioningToken, "token@app-backend": app.ProvisioningToken, "team": rbacFreshTeam(t, f)["fresh"], "approval": approval.ID}
 }
 func policyFixture(t *testing.T, f *rbacFixture) map[string]string {
 	v := appFixture(t, f)
@@ -107,13 +107,26 @@ func inviteFixture(t *testing.T, f *rbacFixture) map[string]string {
 	f.must(t, "owner", "POST", "/v1/applications/"+v["app"]+"/invitations", f.resolve(t, appInviteBody, "owner", v), 201, &invitation)
 	v["proof"] = invitation.Proof
 	f.static["applicant"] = signAppToken(t, v["issuer"], "alice", "agentcapsule-api")
+	v["token@app-member"] = f.static["applicant"]
 	return v
 }
 func activationFixture(t *testing.T, f *rbacFixture) map[string]string {
 	v := inviteFixture(t, f)
 	var a controlplane.Activation
 	f.must(t, "applicant", "POST", "/v1/applications/"+v["app"]+"/accept", stringify(controlplane.AcceptInvitation{Proof: v["proof"]}), 200, &a)
-	v["activation"] = a.ID
+	v["activation"], v["member"] = a.ID, a.PrincipalID
+	return v
+}
+
+// managerPolicyFixture is an applied policy of an application whose
+// activated member may invite to it (manager_ids).
+func managerPolicyFixture(t *testing.T, f *rbacFixture) map[string]string {
+	v := activationFixture(t, f)
+	var policy controlplane.AssignmentPolicy
+	f.must(t, "owner", "POST", "/v1/assignment-policies/plan", stringify(controlplane.PolicySpec{ApplicationID: v["app"], AllowedTeams: []string{v["team"]}, ManagerIDs: []string{v["member"]}, OnExhaustion: "refuse",
+		Slots: []controlplane.PolicySlot{{Name: "personal", PoolID: f.ids["pool"], Permissions: []string{"invoke"}}}}), 201, &policy)
+	f.must(t, "owner", "POST", "/v1/assignment-policies/"+policy.ID+"/apply", "{}", 200, nil)
+	v["policy"] = policy.ID
 	return v
 }
 
@@ -125,19 +138,19 @@ var applicationRoutesMatrix = []rbacRoute{
 	{Method: "POST", Path: "/v1/organizations/{org}/application-clients", Success: 201, Want: rbacPlatformOnly, body: `{"issuer":"https://login.example.test/{name}","client_id":"monapp"}`, fresh: rbacName},
 	{Method: "POST", Path: "/v1/organizations/{org}/application-clients/{approval}/withdraw", Success: 200, Want: rbacPlatformOnly, body: "{}", fresh: appFixture, revokes: "principal",
 		Note: "disables the application registered for the client"},
-	{Method: "POST", Path: "/v1/pools/{pool}/expand", Success: 200, Want: "S S S 403 403 403 403 403 403 404 401 401 403", body: `{"count":1}`},
-	{Method: "GET", Path: "/v1/applications", Success: 200, Want: "S S 403 403 403 403 403 403 403 S 401 401 403"},
-	{Method: "POST", Path: "/v1/applications", Success: 201, Want: "S S 403 403 403 403 403 403 403 403 401 401 403", body: "{app_config}", fresh: appConfigFixture,
+	{Method: "POST", Path: "/v1/pools/{pool}/expand", Success: 200, Want: "S S S 403 403 403 403 403 403 404 401 401 403 403 403", body: `{"count":1}`},
+	{Method: "GET", Path: "/v1/applications", Success: 200, Want: "S S 403 403 403 403 403 403 403 S 401 401 403 403 403"},
+	{Method: "POST", Path: "/v1/applications", Success: 201, Want: "S S 403 403 403 403 403 403 403 403 401 401 403 403 403", body: "{app_config}", fresh: appConfigFixture,
 		Note: "the platform operator approved the client for the first organization only"},
 	{Method: "GET", Path: "/v1/applications/{app}", Success: 200, Want: rbacIdentity, fresh: appFixture},
 	{Method: "POST", Path: "/v1/applications/{app}/rotate", Success: 200, Want: rbacIdentity, body: "{}", fresh: appFixture, revokes: "service_token"},
 	{Method: "POST", Path: "/v1/applications/{app}/revoke", Success: 200, Want: rbacIdentity, body: "{}", fresh: appFixture, revokes: "service_token principal"},
 	{Method: "POST", Path: "/v1/assignment-policies/plan", Success: 201, Want: rbacManage, body: appPolicyBody, fresh: appFixture},
 	{Method: "POST", Path: "/v1/assignment-policies/{policy}/apply", Success: 200, Want: rbacManage, body: "{}", fresh: policyFixture},
-	{Method: "POST", Path: "/v1/applications/{app}/invitations", Success: 201, Want: rbacManage, body: appInviteBody, fresh: activePolicyFixture},
-	{Method: "POST", Path: "/v1/applications/{app}/accept", Success: 200, Want: "401 401 401 401 401 401 401 401 401 401 401 401 401", body: `{"proof":"{proof}"}`, fresh: inviteFixture, Note: "requires the recipient's OIDC access token and invitation proof"},
-	{Method: "GET", Path: "/v1/applications/{app}/activations/{activation}", Success: 200, Want: rbacManage, fresh: activationFixture, Note: "also visible to its member and application backend"},
-	{Method: "PUT", Path: "/v1/applications/{app}/activations/{activation}", Success: 200, Want: rbacManage, body: `{"version":2}`, fresh: activationFixture, revokes: "team_membership", Note: "also available to the authorized application backend"},
+	{Method: "POST", Path: "/v1/applications/{app}/invitations", Success: 201, Want: "S S 403 403 403 403 403 403 403 404 401 401 403 S 403", body: appInviteBody, fresh: managerPolicyFixture, Note: "the application member is one of the policy's managers"},
+	{Method: "POST", Path: "/v1/applications/{app}/accept", Success: 200, Want: "401 401 401 401 401 401 401 401 401 401 401 401 401 S 401", body: `{"proof":"{proof}"}`, fresh: inviteFixture, Note: "requires the recipient's OIDC access token and invitation proof: the application member is the recipient"},
+	{Method: "GET", Path: "/v1/applications/{app}/activations/{activation}", Success: 200, Want: "S S 403 403 403 403 403 403 403 404 401 401 403 S S", fresh: activationFixture, Note: "the application columns are its member and backend"},
+	{Method: "PUT", Path: "/v1/applications/{app}/activations/{activation}", Success: 200, Want: "S S 403 403 403 403 403 403 403 404 401 401 403 403 S", body: `{"version":2}`, fresh: activationFixture, revokes: "team_membership", Note: "the application columns are its member and backend"},
 	{Method: "GET", Path: "/v1/access/explain?member={user_principal}&agent={agent}", Success: 200, Want: rbacManage},
 }
 

@@ -43,8 +43,17 @@ import (
 //     organization's identifiers;
 //   - revoked: a member who was assigned, then revoked;
 //   - revoked-token: a revoked token of the technical account;
-//   - platform: the platform operator.
-var rbacActors = []string{"owner", "admin", "operator", "auditor", "user", "team", "former", "unassigned", "service", "foreign", "revoked", "revoked-token", "platform"}
+//   - platform: the platform operator;
+//   - app-member: a member activated through an application, with an OIDC
+//     access token of that application carrying its six scopes, whose
+//     policy gives it the agent with read_metadata, invoke and read_content
+//     through a team. It acts on its own invocations and files. On a route
+//     whose disposable target is an application, it is that application's
+//     member (docs/api/applications.md);
+//   - app-backend: the application's backend, with its provisioning token
+//     (application:sync); on a route whose disposable target is an
+//     application, that application's.
+var rbacActors = []string{"owner", "admin", "operator", "auditor", "user", "team", "former", "unassigned", "service", "foreign", "revoked", "revoked-token", "platform", "app-member", "app-backend"}
 
 // Expected outcomes. Any other token is the exact HTTP status.
 const (
@@ -73,31 +82,31 @@ type rbacRoute struct {
 }
 
 const (
-	rbacPlatformOnly = "403 403 403 403 403 403 403 403 403 403 401 401 S"
-	rbacLegacyOnly   = "403 403 403 403 403 403 403 403 403 403 401 401 403"
-	rbacManage       = "S S 403 403 403 403 403 403 403 404 401 401 403"
-	rbacReadAdmin    = "S S 403 S 403 403 403 403 S 404 401 401 403"
-	rbacCreateAdmin  = "S S 403 403 403 403 403 403 403 S 401 401 403"
-	rbacIdentity     = "S S 403 403 403 403 403 403 403 404 401 401 403"
-	rbacOperate      = "S S S 403 403 403 403 403 S 404 401 401 403"
-	rbacConfigure    = "S S S 403 403 403 403 403 403 404 401 401 403"
-	rbacSeeAgent     = "S S S S S S 404 404 S 404 401 401 400"
-	rbacInvoke       = "403 403 403 403 S S 404 404 S 404 401 401 403"
-	rbacDecideHeld   = "S S S 403 S S 404 404 S 404 401 401 400"
-	rbacRequester    = "S S S S S 404 404 404 S 404 401 401 404"
-	rbacContent      = "404 404 404 404 S 404 404 404 404 404 401 401 403"
-	rbacSender       = "404 404 404 404 S 404 404 404 404 404 401 401 404"
-	rbacLink         = "404 404 404 404 S 404 404 404 404 404 401 401 404"
+	rbacPlatformOnly = "403 403 403 403 403 403 403 403 403 403 401 401 S 403 403"
+	rbacLegacyOnly   = "403 403 403 403 403 403 403 403 403 403 401 401 403 403 403"
+	rbacManage       = "S S 403 403 403 403 403 403 403 404 401 401 403 403 403"
+	rbacReadAdmin    = "S S 403 S 403 403 403 403 S 404 401 401 403 403 403"
+	rbacCreateAdmin  = "S S 403 403 403 403 403 403 403 S 401 401 403 403 403"
+	rbacIdentity     = "S S 403 403 403 403 403 403 403 404 401 401 403 403 403"
+	rbacOperate      = "S S S 403 403 403 403 403 S 404 401 401 403 403 403"
+	rbacConfigure    = "S S S 403 403 403 403 403 403 404 401 401 403 403 403"
+	rbacSeeAgent     = "S S S S S S 404 404 S 404 401 401 400 S 403"
+	rbacInvoke       = "403 403 403 403 S S 404 404 S 404 401 401 403 S 403"
+	rbacDecideHeld   = "S S S 403 S S 404 404 S 404 401 401 400 S 403"
+	rbacRequester    = "S S S S S 404 404 404 S 404 401 401 404 S 403"
+	rbacContent      = "404 404 404 404 S 404 404 404 404 404 401 401 403 S 403"
+	rbacSender       = "404 404 404 404 S 404 404 404 404 404 401 401 404 S 403"
+	rbacLink         = "404 404 404 404 S 404 404 404 404 404 401 401 404 S 404"
 )
 
 var rbacRoutes = append([]rbacRoute{
-	{Method: "GET", Path: "/v1/version", Success: 200, Want: "S S S S S S S S S S S S S", Note: "no authentication"},
+	{Method: "GET", Path: "/v1/version", Success: 200, Want: "S S S S S S S S S S S S S S S", Note: "no authentication"},
 	{Method: "GET", Path: "/v1/platform/diagnostics", Success: 200, Want: rbacPlatformOnly},
 	{Method: "GET", Path: "/v1/platform/session", Success: 200, Want: rbacPlatformOnly},
 	{Method: "POST", Path: "/v1/platform/sessions", Success: 201, Want: rbacPlatformOnly, body: `{"token_sha256":"{digest}"}`, fresh: rbacName},
 	{Method: "POST", Path: "/v1/platform/sessions/{fresh}/revoke", Success: 200, Want: rbacPlatformOnly, body: `{}`, fresh: rbacFreshSession, revokes: "platform_credential"},
-	{Method: "GET", Path: "/v1/health/live", Success: 200, Want: "S S S S S S S S S S S S S", Note: "no authentication"},
-	{Method: "GET", Path: "/v1/health/ready", Success: 200, Want: "S S S S S S S S S S S S S", Note: "no authentication"},
+	{Method: "GET", Path: "/v1/health/live", Success: 200, Want: "S S S S S S S S S S S S S S S", Note: "no authentication"},
+	{Method: "GET", Path: "/v1/health/ready", Success: 200, Want: "S S S S S S S S S S S S S S S", Note: "no authentication"},
 
 	{Method: "GET", Path: "/v1/organizations", Success: 200, Want: rbacPlatformOnly},
 	{Method: "POST", Path: "/v1/organizations", Success: 201, Want: rbacPlatformOnly, body: `{"name":"{name}","initial_owner":{"issuer":"https://client.example","subject":"{name}","display_name":"X"}}`, fresh: rbacName},
@@ -107,14 +116,14 @@ var rbacRoutes = append([]rbacRoute{
 	{Method: "PUT", Path: "/v1/organizations/{org}/quotas", Success: 200, Want: rbacPlatformOnly, body: `{"max_agents":1000}`},
 	{Method: "POST", Path: "/v1/harness-imports", Success: 202, Want: rbacPlatformOnly, body: `{"reference":"ghcr.io/acme/matrix@sha256:{digest}"}`, fresh: rbacName},
 	{Method: "GET", Path: "/v1/harness-imports/{import}", Success: 200, Want: rbacPlatformOnly},
-	{Method: "GET", Path: "/v1/harness-releases", Success: 200, Want: "S S S S 403 403 403 403 S S 401 401 S", Note: "the platform's catalog"},
+	{Method: "GET", Path: "/v1/harness-releases", Success: 200, Want: "S S S S 403 403 403 403 S S 401 401 S 403 403", Note: "the platform's catalog"},
 	{Method: "POST", Path: "/v1/harness-releases/{fresh}/deprecate", Success: 200, Want: rbacPlatformOnly, body: `{}`, fresh: rbacFreshRelease, Note: "a disposable release"},
-	{Method: "GET", Path: "/v1/system-images", Success: 200, Want: "S S S S 403 403 403 403 S S 401 401 S"},
+	{Method: "GET", Path: "/v1/system-images", Success: 200, Want: "S S S S 403 403 403 403 S S 401 401 S 403 403"},
 	{Method: "POST", Path: "/v1/system-images", Success: 201, Want: rbacPlatformOnly, body: `{"reference":"{name}@1","kernel_digest":"sha256:{digest}","initrd_digest":"sha256:{digest}"}`, fresh: rbacName},
-	{Method: "POST", Path: "/v1/templates", Success: 201, Want: "S S S 403 403 403 403 403 403 S 401 401 403", body: rbacTemplateBody, fresh: rbacName},
-	{Method: "POST", Path: "/v1/deployment-plans", Success: 201, Want: "S S S 403 403 403 403 403 403 404 401 401 403", body: `{"template":"matrix-base@1","count":1}`},
-	{Method: "POST", Path: "/v1/deployment-plans/{fresh}/apply", Success: 202, Want: "S S S 403 403 403 403 403 403 404 401 401 403", body: `{}`, fresh: rbacFreshDeployment},
-	{Method: "GET", Path: "/v1/deployments/{deployment}", Success: 200, Want: "S S S 403 403 403 403 403 403 404 401 401 403"},
+	{Method: "POST", Path: "/v1/templates", Success: 201, Want: "S S S 403 403 403 403 403 403 S 401 401 403 403 403", body: rbacTemplateBody, fresh: rbacName},
+	{Method: "POST", Path: "/v1/deployment-plans", Success: 201, Want: "S S S 403 403 403 403 403 403 404 401 401 403 403 403", body: `{"template":"matrix-base@1","count":1}`},
+	{Method: "POST", Path: "/v1/deployment-plans/{fresh}/apply", Success: 202, Want: "S S S 403 403 403 403 403 403 404 401 401 403 403 403", body: `{}`, fresh: rbacFreshDeployment},
+	{Method: "GET", Path: "/v1/deployments/{deployment}", Success: 200, Want: "S S S 403 403 403 403 403 403 404 401 401 403 403 403"},
 	{Method: "POST", Path: "/v1/agents/{fresh}/resize", Success: 202, Want: rbacConfigure, body: `{"vcpus":2,"memory_mib":512}`, fresh: rbacFreshAgent},
 	{Method: "POST", Path: "/v1/agents/{fresh}/volume-growth", Success: 202, Want: rbacConfigure, body: `{"size_mib":192}`, fresh: rbacFreshAgent},
 	{Method: "GET", Path: "/v1/volume-growth/{fresh}", Success: 200, Want: rbacConfigure, fresh: rbacFreshGrowth},
@@ -122,16 +131,16 @@ var rbacRoutes = append([]rbacRoute{
 	{Method: "GET", Path: "/v1/rollouts/{fresh}/members", Success: 200, Want: rbacConfigure, fresh: rbacFreshRollout},
 	{Method: "GET", Path: "/v1/rollouts/{fresh}", Success: 200, Want: rbacConfigure, fresh: rbacFreshRollout},
 	{Method: "POST", Path: "/v1/rollouts/{fresh}/resume", Success: 202, Want: rbacConfigure, body: `{}`, fresh: rbacFreshRollout},
-	{Method: "POST", Path: "/v1/pools", Success: 201, Want: "S S S 403 403 403 403 403 403 404 401 401 403", body: `{"name":"{name}","deployment_id":"{fresh}"}`, fresh: rbacPoolDeployment},
-	{Method: "GET", Path: "/v1/pools/{pool}", Success: 200, Want: "S S S 403 403 403 403 403 403 404 401 401 403"},
-	{Method: "GET", Path: "/v1/organizations/current", Success: 200, Want: "S S S S S S S S S F 401 401 403", hides: []string{"{org}"}, Note: "the caller's own organization"},
+	{Method: "POST", Path: "/v1/pools", Success: 201, Want: "S S S 403 403 403 403 403 403 404 401 401 403 403 403", body: `{"name":"{name}","deployment_id":"{fresh}"}`, fresh: rbacPoolDeployment},
+	{Method: "GET", Path: "/v1/pools/{pool}", Success: 200, Want: "S S S 403 403 403 403 403 403 404 401 401 403 403 403"},
+	{Method: "GET", Path: "/v1/organizations/current", Success: 200, Want: "S S S S S S S S S F 401 401 403 S 403", hides: []string{"{org}"}, Note: "the caller's own organization"},
 
-	{Method: "GET", Path: "/v1/members", Success: 200, Want: "S S 403 S 403 403 403 403 S F 401 401 403", hides: []string{"{user_principal}"}},
+	{Method: "GET", Path: "/v1/members", Success: 200, Want: "S S 403 S 403 403 403 403 S F 401 401 403 403 403", hides: []string{"{user_principal}"}},
 	{Method: "POST", Path: "/v1/members", Success: 201, Want: rbacCreateAdmin, body: `{"issuer":"https://client.example","subject":"{name}","display_name":"X","role":"agent_user"}`, fresh: rbacName},
 	{Method: "POST", Path: "/v1/members/{member}/role", Success: 200, Want: rbacManage, body: `{"role":"auditor"}`, fresh: rbacFreshMember, Note: "a disposable agent_user"},
 	{Method: "POST", Path: "/v1/members/{member}/revoke", revokes: "member", Success: 200, Want: rbacManage, body: `{}`, fresh: rbacFreshMember, Note: "a disposable agent_user"},
 
-	{Method: "GET", Path: "/v1/teams", Success: 200, Want: "S S 403 S 403 403 403 403 S F 401 401 403", hides: []string{"{team}"}},
+	{Method: "GET", Path: "/v1/teams", Success: 200, Want: "S S 403 S 403 403 403 403 S F 401 401 403 403 403", hides: []string{"{team}"}},
 	{Method: "POST", Path: "/v1/teams", Success: 201, Want: rbacCreateAdmin, body: `{"name":"{name}"}`, fresh: rbacName},
 	{Method: "GET", Path: "/v1/teams/{team}", Success: 200, Want: rbacReadAdmin},
 	{Method: "POST", Path: "/v1/teams/{fresh}/disable", revokes: "team", Success: 200, Want: rbacManage, body: `{}`, fresh: rbacFreshTeam, Note: "a disposable team"},
@@ -139,30 +148,30 @@ var rbacRoutes = append([]rbacRoute{
 	{Method: "POST", Path: "/v1/teams/{fresh}/members", Success: 201, Want: rbacManage, body: `{"principal_id":"{member}"}`, fresh: rbacFreshTeamAndMember, Note: "a disposable team and member"},
 	{Method: "POST", Path: "/v1/teams/{fresh}/members/{member}/revoke", revokes: "team_membership", Success: 200, Want: rbacManage, body: `{}`, fresh: rbacFreshTeamMembership, Note: "a disposable team membership"},
 
-	{Method: "GET", Path: "/v1/service-accounts", Success: 200, Want: "S S 403 403 403 403 403 403 403 F 401 401 403", hides: []string{"{spare}"}},
+	{Method: "GET", Path: "/v1/service-accounts", Success: 200, Want: "S S 403 403 403 403 403 403 403 F 401 401 403 403 403", hides: []string{"{spare}"}},
 	{Method: "POST", Path: "/v1/service-accounts", Success: 201, Want: rbacCreateAdmin, body: `{"name":"{name}","role":"agent_user"}`, fresh: rbacName},
 	{Method: "POST", Path: "/v1/service-accounts/{fresh}/disable", revokes: "principal", Success: 200, Want: rbacIdentity, body: `{}`, fresh: rbacFreshServiceAccount, Note: "a disposable agent_user account"},
 	{Method: "GET", Path: "/v1/service-accounts/{spare}/tokens", Success: 200, Want: rbacIdentity, Note: "an agent_user account"},
-	{Method: "POST", Path: "/v1/service-accounts/{spare}/tokens", Success: 201, Want: "S S 403 403 403 403 403 403 403 404 401 401 400", body: `{"scopes":["agent:read"],"expires_at":"{expires}"}`, fresh: rbacName, Note: "an agent_user account"},
+	{Method: "POST", Path: "/v1/service-accounts/{spare}/tokens", Success: 201, Want: "S S 403 403 403 403 403 403 403 404 401 401 400 403 400", body: `{"scopes":["agent:read"],"expires_at":"{expires}"}`, fresh: rbacName, Note: "an agent_user account"},
 	{Method: "POST", Path: "/v1/service-accounts/{spare}/tokens/{token}/revoke", revokes: "service_token", Success: 200, Want: rbacIdentity, body: `{}`, fresh: rbacFreshServiceToken, Note: "a disposable token"},
 
-	{Method: "GET", Path: "/v1/audit", Success: 200, Want: "S S 403 S 403 403 403 403 S F 401 401 403", hides: []string{"{agent}"}},
-	{Method: "GET", Path: "/v1/audit/export?from={from}&to={to}", Success: 200, Want: "S S 403 S 403 403 403 403 S F 401 401 403", fresh: rbacAuditRange, hides: []string{"{agent}"}},
-	{Method: "GET", Path: "/v1/access-revocations/{revocation}", Success: 200, Want: "S S 403 S 403 403 403 403 S 404 401 401 404", Note: "a revocation of the organization"},
+	{Method: "GET", Path: "/v1/audit", Success: 200, Want: "S S 403 S 403 403 403 403 S F 401 401 403 403 403", hides: []string{"{agent}"}},
+	{Method: "GET", Path: "/v1/audit/export?from={from}&to={to}", Success: 200, Want: "S S 403 S 403 403 403 403 S F 401 401 403 403 403", fresh: rbacAuditRange, hides: []string{"{agent}"}},
+	{Method: "GET", Path: "/v1/access-revocations/{revocation}", Success: 200, Want: "S S 403 S 403 403 403 403 S 404 401 401 404 403 403", Note: "a revocation of the organization"},
 
-	{Method: "GET", Path: "/v1/llm/providers", Success: 200, Want: "S S 403 403 403 403 403 403 403 F 401 401 403", hides: []string{"{provider}"}},
+	{Method: "GET", Path: "/v1/llm/providers", Success: 200, Want: "S S 403 403 403 403 403 403 403 F 401 401 403 403 403", hides: []string{"{provider}"}},
 	{Method: "POST", Path: "/v1/llm/providers", Success: 201, Want: rbacCreateAdmin, body: `{"name":"{name}","kind":"openai_compatible","base_url":"https://llm.example.org/v1","secret":"matrix-credential-0123456789"}`, fresh: rbacName},
 	{Method: "POST", Path: "/v1/llm/providers/{fresh}/rotate", revokes: "llm_provider", Success: 200, Want: rbacManage, body: `{"secret":"matrix-credential-rotated-0123"}`, fresh: rbacFreshProvider, Note: "a disposable provider"},
 	{Method: "POST", Path: "/v1/llm/providers/{fresh}/disable", revokes: "llm_provider", Success: 200, Want: rbacManage, body: `{}`, fresh: rbacFreshProvider, Note: "a disposable provider"},
-	{Method: "GET", Path: "/v1/llm/aliases", Success: 200, Want: "S S 403 403 403 403 403 403 403 F 401 401 403", hides: []string{"{alias}"}},
-	{Method: "GET", Path: "/v1/corpora", Success: 200, Want: "S S S S 403 403 403 403 403 F 401 401 403", hides: []string{"{corpus}"}},
+	{Method: "GET", Path: "/v1/llm/aliases", Success: 200, Want: "S S 403 403 403 403 403 403 403 F 401 401 403 403 403", hides: []string{"{alias}"}},
+	{Method: "GET", Path: "/v1/corpora", Success: 200, Want: "S S S S 403 403 403 403 403 F 401 401 403 403 403", hides: []string{"{corpus}"}},
 	{Method: "POST", Path: "/v1/corpora", Success: 201, Want: rbacCreateAdmin, body: `{"name":"{name}","source":{"kind":"github","url":"https://github.com/matrix/school","ref":"main"}}`, fresh: rbacName},
-	{Method: "GET", Path: "/v1/corpora/{corpus}", Success: 200, Want: "S S S S 403 403 403 403 403 404 401 401 403"},
+	{Method: "GET", Path: "/v1/corpora/{corpus}", Success: 200, Want: "S S S S 403 403 403 403 403 404 401 401 403 403 403"},
 	{Method: "POST", Path: "/v1/corpora/{corpus}/builds", Success: 202, Want: rbacManage, body: `{}`},
-	{Method: "GET", Path: "/v1/corpus-builds", Success: 200, Want: "S S S S 403 403 403 403 403 F 401 401 403", hides: []string{"{review}"}},
-	{Method: "GET", Path: "/v1/corpus-builds/{review}", Success: 200, Want: "S S S S 403 403 403 403 403 404 401 401 403"},
+	{Method: "GET", Path: "/v1/corpus-builds", Success: 200, Want: "S S S S 403 403 403 403 403 F 401 401 403 403 403", hides: []string{"{review}"}},
+	{Method: "GET", Path: "/v1/corpus-builds/{review}", Success: 200, Want: "S S S S 403 403 403 403 403 404 401 401 403 403 403"},
 	{Method: "POST", Path: "/v1/corpus-builds/{fresh}/cancel", Success: 200, Want: rbacManage, body: `{}`, fresh: rbacFreshCorpusBuild},
-	{Method: "GET", Path: "/v1/corpus-enrichers", Success: 200, Want: "S S 403 403 403 403 403 403 403 F 401 401 403", hides: []string{"{enricher}"}},
+	{Method: "GET", Path: "/v1/corpus-enrichers", Success: 200, Want: "S S 403 403 403 403 403 403 403 F 401 401 403 403 403", hides: []string{"{enricher}"}},
 	{Method: "POST", Path: "/v1/corpus-enrichers", Success: 201, Want: rbacCreateAdmin, body: `{"name":"{name}","harness":{"name":"matrix-enricher","version":"1"}}`, fresh: rbacName},
 	{Method: "GET", Path: "/v1/corpus-builds/{review}/extensions", Success: 200, Want: rbacManage},
 	{Method: "POST", Path: "/v1/corpus-builds/{review}/extensions", Success: 202, Want: rbacManage, body: `{"enricher_id":"{enricher}"}`},
@@ -172,12 +181,12 @@ var rbacRoutes = append([]rbacRoute{
 	{Method: "GET", Path: "/v1/corpus-builds/{review}/review-file?path=report.json", Success: 200, Want: rbacManage},
 	{Method: "POST", Path: "/v1/corpus-builds/{review}/try", Success: 200, Want: rbacManage, body: `{"agent_id":"{corpus_agent}","mount":"matrix"}`},
 	{Method: "POST", Path: "/v1/corpus-builds/{fresh}/publish", Success: 201, Want: rbacManage, body: `{"version":1}`, fresh: rbacFreshCorpusReview},
-	{Method: "GET", Path: "/v1/corpus-releases", Success: 200, Want: "S S S S 403 403 403 403 403 F 401 401 403", hides: []string{"{corpus_release}"}},
-	{Method: "GET", Path: "/v1/corpus-releases/{corpus_release}", Success: 200, Want: "S S S S 403 403 403 403 403 404 401 401 403"},
+	{Method: "GET", Path: "/v1/corpus-releases", Success: 200, Want: "S S S S 403 403 403 403 403 F 401 401 403 403 403", hides: []string{"{corpus_release}"}},
+	{Method: "GET", Path: "/v1/corpus-releases/{corpus_release}", Success: 200, Want: "S S S S 403 403 403 403 403 404 401 401 403 403 403"},
 	{Method: "POST", Path: "/v1/corpus-releases/{fresh}/deprecate", Success: 200, Want: rbacManage, body: `{}`, fresh: rbacFreshCorpusRelease},
-	{Method: "GET", Path: "/v1/agents/{agent}/corpora", Success: 200, Want: "S S S S 403 403 403 403 403 404 401 401 403"},
+	{Method: "GET", Path: "/v1/agents/{agent}/corpora", Success: 200, Want: "S S S S 403 403 403 403 403 404 401 401 403 403 403"},
 	{Method: "POST", Path: "/v1/agents/{agent}/corpora", Success: 200, Want: rbacConfigure, body: `{"corpora":[]}`},
-	{Method: "GET", Path: "/v1/source-credentials", Success: 200, Want: "S S 403 403 403 403 403 403 403 F 401 401 403", hides: []string{"{source_credential}"}},
+	{Method: "GET", Path: "/v1/source-credentials", Success: 200, Want: "S S 403 403 403 403 403 403 403 F 401 401 403 403 403", hides: []string{"{source_credential}"}},
 	{Method: "POST", Path: "/v1/source-credentials", Success: 201, Want: rbacCreateAdmin, body: `{"name":"{name}","kind":"gitlab","host":"gitlab.example.org","secret":"matrix-forge-token-0123456789"}`, fresh: rbacName},
 	{Method: "POST", Path: "/v1/source-credentials/{fresh}/rotate", Success: 200, Want: rbacManage, body: `{"secret":"matrix-forge-token-rotated-0123"}`, fresh: rbacFreshSourceCredential, Note: "a disposable credential"},
 	{Method: "POST", Path: "/v1/source-credentials/{fresh}/disable", Success: 200, Want: rbacManage, body: `{}`, fresh: rbacFreshSourceCredential, Note: "a disposable credential"},
@@ -190,33 +199,33 @@ var rbacRoutes = append([]rbacRoute{
 	{Method: "GET", Path: "/v1/llm/aliases/{alias}/grants", Success: 200, Want: rbacManage},
 	{Method: "POST", Path: "/v1/llm/aliases/{fresh}/grants", Success: 201, Want: rbacManage, body: `{"agent_id":"{agent}"}`, fresh: rbacFreshAlias, Note: "a disposable alias, to the agent"},
 	{Method: "POST", Path: "/v1/llm/aliases/{fresh}/grants/{grant}/revoke", Success: 200, Want: rbacManage, body: `{}`, fresh: rbacFreshGrant, Note: "a disposable grant"},
-	{Method: "GET", Path: "/v1/llm/calls/unresolved", Success: 200, Want: "S S 403 S 403 403 403 403 403 F 401 401 403", hides: []string{"{call}"}},
+	{Method: "GET", Path: "/v1/llm/calls/unresolved", Success: 200, Want: "S S 403 S 403 403 403 403 403 F 401 401 403 403 403", hides: []string{"{call}"}},
 	{Method: "POST", Path: "/v1/llm/calls/{fresh}/settle", Success: 200, Want: rbacManage, body: `{"input_tokens":10,"output_tokens":5}`, fresh: rbacFreshCall, Note: "a disposable call of unknown outcome"},
 	{Method: "POST", Path: "/v1/llm/calls/{fresh}/release", Success: 200, Want: rbacManage, body: `{}`, fresh: rbacFreshCall, Note: "a disposable call of unknown outcome"},
-	{Method: "GET", Path: "/v1/llm/budgets", Success: 200, Want: "S S 403 403 403 403 403 403 403 F 401 401 403", hides: []string{"{budget}"}},
+	{Method: "GET", Path: "/v1/llm/budgets", Success: 200, Want: "S S 403 403 403 403 403 403 403 F 401 401 403 403 403", hides: []string{"{budget}"}},
 	{Method: "POST", Path: "/v1/llm/budgets", Success: 201, Want: rbacManage, body: `{"alias":"{fresh}","period":"day","limit_tokens":1000,"mode":"soft"}`, fresh: rbacFreshAlias, Note: "for a disposable alias"},
 	{Method: "POST", Path: "/v1/llm/budgets/{fresh}/disable", Success: 200, Want: rbacManage, body: `{}`, fresh: rbacFreshBudget, Note: "a disposable budget"},
-	{Method: "GET", Path: "/v1/llm/usage", Success: 200, Want: "S S 403 S 403 403 403 403 403 S 401 401 403"},
-	{Method: "GET", Path: "/v1/queue", Success: 200, Want: "S S 403 S 403 403 403 403 403 S 401 401 403"},
-	{Method: "GET", Path: "/v1/organizations/current/quotas", Success: 200, Want: "S S 403 S 403 403 403 403 403 F 401 401 403", hides: []string{"{org}"}, Note: "the caller's own organization"},
+	{Method: "GET", Path: "/v1/llm/usage", Success: 200, Want: "S S 403 S 403 403 403 403 403 S 401 401 403 403 403"},
+	{Method: "GET", Path: "/v1/queue", Success: 200, Want: "S S 403 S 403 403 403 403 403 S 401 401 403 403 403"},
+	{Method: "GET", Path: "/v1/organizations/current/quotas", Success: 200, Want: "S S 403 S 403 403 403 403 403 F 401 401 403 403 403", hides: []string{"{org}"}, Note: "the caller's own organization"},
 	{Method: "POST", Path: "/v1/queue/limits", Success: 200, Want: rbacCreateAdmin, body: `{"max_pending_per_agent":100,"max_pending_tenant":1000}`},
 
-	{Method: "GET", Path: "/v1/agents", Success: 200, Want: "S S S S S S F F S F 401 401 403", hides: []string{"{agent}"}},
-	{Method: "POST", Path: "/v1/agents", Success: 202, Want: "S S S 403 403 403 403 403 403 S 401 401 400", body: `{"name":"{name}","harness":{"name":"reference","version":"1.0.0"},"resources":{"vcpus":1,"memory_mib":256,"data_volume_mib":64}}`, fresh: rbacName},
-	{Method: "GET", Path: "/v1/agents/{agent}", Success: 200, Want: "S S S S S S 404 404 S 404 401 401 403"},
+	{Method: "GET", Path: "/v1/agents", Success: 200, Want: "S S S S S S F F S F 401 401 403 S 403", hides: []string{"{agent}"}},
+	{Method: "POST", Path: "/v1/agents", Success: 202, Want: "S S S 403 403 403 403 403 403 S 401 401 400 403 403", body: `{"name":"{name}","harness":{"name":"reference","version":"1.0.0"},"resources":{"vcpus":1,"memory_mib":256,"data_volume_mib":64}}`, fresh: rbacName},
+	{Method: "GET", Path: "/v1/agents/{agent}", Success: 200, Want: "S S S S S S 404 404 S 404 401 401 403 S 403"},
 	{Method: "DELETE", Path: "/v1/agents/{fresh}", Success: 202, Want: rbacManage, fresh: rbacFreshAgent, Note: "a disposable agent"},
 	{Method: "POST", Path: "/v1/agents/{agent}/wake", Success: 202, Want: rbacOperate, body: `{}`},
 	{Method: "POST", Path: "/v1/agents/{agent}/sleep", Success: 202, Want: rbacOperate, body: `{}`},
 	{Method: "POST", Path: "/v1/agents/{agent}/idle-policy", Success: 200, Want: rbacOperate, body: `{"idle_timeout_seconds":0}`},
 	{Method: "POST", Path: "/v1/agents/{agent}/release", Success: 200, Want: rbacConfigure, body: `{"harness":{"name":"reference","version":"1.0.1"}}`},
 	{Method: "GET", Path: "/v1/agents/{agent}/directory", Success: 200, Want: rbacSeeAgent},
-	{Method: "PUT", Path: "/v1/agents/{agent}/directory", Success: 200, Want: "S S S 403 403 403 403 403 403 404 401 401 400", body: `{"visible":true,"description":"Matrix agent.","skills":[10302],"domains":[111]}`},
+	{Method: "PUT", Path: "/v1/agents/{agent}/directory", Success: 200, Want: "S S S 403 403 403 403 403 403 404 401 401 400 403 403", body: `{"visible":true,"description":"Matrix agent.","skills":[10302],"domains":[111]}`},
 	{Method: "GET", Path: "/v1/agents/{agent}/capabilities", Success: 200, Want: rbacSeeAgent},
-	{Method: "PUT", Path: "/v1/agents/{agent}/capabilities", Success: 200, Want: "S S S 403 403 403 403 403 403 404 401 401 400", body: `{"allowed":["llm.invoke","agents.delegate","agents.discover"]}`},
-	{Method: "GET", Path: "/v1/organizations/current/capabilities", Success: 200, Want: "S S 403 S 403 403 403 403 S S 401 401 403", Note: "the caller's own organization"},
+	{Method: "PUT", Path: "/v1/agents/{agent}/capabilities", Success: 200, Want: "S S S 403 403 403 403 403 403 404 401 401 400 403 403", body: `{"allowed":["llm.invoke","agents.delegate","agents.discover"]}`},
+	{Method: "GET", Path: "/v1/organizations/current/capabilities", Success: 200, Want: "S S 403 S 403 403 403 403 S S 401 401 403 403 403", Note: "the caller's own organization"},
 	{Method: "PUT", Path: "/v1/organizations/current/capabilities", Success: 200, Want: rbacCreateAdmin, body: `{"allowed":["llm.invoke","agents.delegate","agents.discover"]}`, Note: "the caller's own organization"},
 	{Method: "GET", Path: "/v1/agents/{agent}/inbound", Success: 200, Want: rbacSeeAgent},
-	{Method: "PUT", Path: "/v1/agents/{agent}/inbound", Success: 200, Want: "S S S 403 403 403 403 403 403 404 401 401 400", body: `{"mode":"manual"}`},
+	{Method: "PUT", Path: "/v1/agents/{agent}/inbound", Success: 200, Want: "S S S 403 403 403 403 403 403 404 401 401 400 403 403", body: `{"mode":"manual"}`},
 
 	{Method: "GET", Path: "/v1/agents/{agent}/assignments", Success: 200, Want: rbacManage},
 	{Method: "POST", Path: "/v1/agents/{agent}/assignments", Success: 201, Want: rbacManage, body: `{"principal_id":"{member}","permissions":["read_metadata"]}`, fresh: rbacFreshMember, Note: "to a disposable member"},
@@ -225,15 +234,15 @@ var rbacRoutes = append([]rbacRoute{
 	{Method: "POST", Path: "/v1/agents/{agent}/assignments/{assignment}/reassign", revokes: "assignment", Success: 201, Want: rbacManage, body: `{"principal_id":"{member}"}`, fresh: rbacFreshReassignment, Note: "a disposable assignment, to a disposable member"},
 
 	{Method: "POST", Path: "/v1/agents/{agent}/messages", Success: 202, Want: rbacInvoke, body: `{"content":[{"type":"text","text":"matrix"}]}`},
-	{Method: "POST", Path: "/v1/agents/{agent}/invocations", Success: 202, Want: "403 403 403 403 S S 404 404 S 404 401 401 400", body: `{"content":[{"type":"text","text":"matrix"}]}`},
-	{Method: "GET", Path: "/v1/agents/{agent}/invocations", Success: 200, Want: "S S S S S F 404 404 S 404 401 401 400", hides: []string{"{inv}"}, Note: "a requester sees only its own"},
+	{Method: "POST", Path: "/v1/agents/{agent}/invocations", Success: 202, Want: "403 403 403 403 S S 404 404 S 404 401 401 400 S 403", body: `{"content":[{"type":"text","text":"matrix"}]}`},
+	{Method: "GET", Path: "/v1/agents/{agent}/invocations", Success: 200, Want: "S S S S S F 404 404 S 404 401 401 400 S 403", hides: []string{"{inv}"}, Note: "a requester sees only its own"},
 	{Method: "GET", Path: "/v1/invocations/{inv}", Success: 200, Want: rbacRequester, Note: "the caller's own, else the user's"},
-	{Method: "GET", Path: "/v1/operations/{inv}", Success: 200, Want: "S S S S S 404 404 404 S 404 401 401 403", Note: "the caller's own, else the user's"},
+	{Method: "GET", Path: "/v1/operations/{inv}", Success: 200, Want: "S S S S S 404 404 404 S 404 401 401 403 S 403", Note: "the caller's own, else the user's"},
 	{Method: "GET", Path: "/v1/invocations/{inv}/events", Success: 200, Want: rbacContent, Note: "the caller's own, else the user's"},
-	{Method: "GET", Path: "/v1/operations/{inv}/events", Success: 200, Want: rbacContent, Note: "the caller's own, else the user's"},
+	{Method: "GET", Path: "/v1/operations/{inv}/events", Success: 200, Want: "404 404 404 404 S 404 404 404 404 404 401 401 403 403 403", Note: "the caller's own, else the user's"},
 	{Method: "GET", Path: "/v1/invocations/{inv}/result", Success: 200, Want: rbacContent, Note: "the caller's own, else the user's"},
 	{Method: "GET", Path: "/v1/operations/{inv}/result", Success: 200, Want: rbacContent, Note: "the caller's own, else the user's"},
-	{Method: "POST", Path: "/v1/invocations/{fresh}/cancel", Success: 200, Want: rbacSender, fresh: rbacFreshScheduled, Note: "a disposable invocation of the user"},
+	{Method: "POST", Path: "/v1/invocations/{fresh}/cancel", Success: 200, Want: rbacSender, fresh: rbacFreshScheduled, Note: "a disposable invocation of the user, the application member's own for it"},
 	{Method: "POST", Path: "/v1/invocations/{fresh}/replay", Success: 202, Want: rbacManage, body: `{}`, fresh: rbacFreshDeadLetter, Note: "a disposable dead letter of the user"},
 
 	{Method: "GET", Path: "/v1/agents/{agent}/requests/{held}/diagnostics", Success: 200, Want: rbacDecideHeld, fresh: rbacFreshHeld},
@@ -241,12 +250,12 @@ var rbacRoutes = append([]rbacRoute{
 	{Method: "POST", Path: "/v1/agents/{agent}/held-requests/{held}/accept", Success: 200, Want: rbacDecideHeld, body: `{}`, fresh: rbacFreshHeld, Note: "a disposable held request"},
 	{Method: "POST", Path: "/v1/agents/{agent}/held-requests/{held}/decline", Success: 200, Want: rbacDecideHeld, body: `{}`, fresh: rbacFreshHeld, Note: "a disposable held request"},
 
-	{Method: "POST", Path: "/v1/agents/{agent}/attachments", Success: 201, Want: "403 403 403 403 S S 404 404 S 404 401 401 404", body: "matrix file", upload: true},
+	{Method: "POST", Path: "/v1/agents/{agent}/attachments", Success: 201, Want: "403 403 403 403 S S 404 404 S 404 401 401 404 S 403", body: "matrix file", upload: true},
 	{Method: "GET", Path: "/v1/attachments/{file}", Success: 200, Want: rbacRequester, Note: "the caller's own, else the user's"},
-	{Method: "DELETE", Path: "/v1/attachments/{fresh}", Success: 200, Want: rbacSender, fresh: rbacFreshFile, Note: "a disposable file of the user"},
+	{Method: "DELETE", Path: "/v1/attachments/{fresh}", Success: 200, Want: rbacSender, fresh: rbacFreshFile, Note: "a disposable file of the user, the application member's own for it"},
 	{Method: "POST", Path: "/v1/attachments/{file}/link", Success: 201, Want: rbacLink, Note: "the caller's own, else the user's"},
 	{Method: "POST", Path: "/v1/invocations/{inv}/result/link", Success: 201, Want: rbacLink, Note: "the caller's own, else the user's"},
-	{Method: "GET", Path: "/v1/downloads/dl_matrix", Success: 200, Want: "404 404 404 404 404 404 404 404 404 404 404 404 404", Note: "the link is the credential: a bearer opens nothing"},
+	{Method: "GET", Path: "/v1/downloads/dl_matrix", Success: 200, Want: "404 404 404 404 404 404 404 404 404 404 404 404 404 404 404", Note: "the link is the credential: a bearer opens nothing"},
 
 	{Method: "GET", Path: "/v1/users", Success: 200, Want: rbacLegacyOnly, Note: "historical owner domain"},
 	{Method: "POST", Path: "/v1/users", Success: 201, Want: rbacLegacyOnly, body: `{"display_name":"X"}`, Note: "historical owner domain"},
@@ -412,6 +421,7 @@ type rbacFixture struct {
 	ids       map[string]string // placeholder -> resource of the first organization
 	own       map[string]map[string]string
 	n         int
+	appIssuer string // the issuer of the application whose member is app-member
 }
 
 func (f *rbacFixture) next() string {
@@ -441,8 +451,22 @@ func (f *rbacFixture) token(t *testing.T, actor string) string {
 				f.jwt[actor] = f.l.sign(t, at, actor+jti, subject, allAgentScopes)
 			}
 		}
+		if f.appIssuer != "" {
+			f.jwt["app-member"] = signAppToken(t, f.appIssuer, "alice", "agentcapsule-api")
+		}
 	}
 	return f.jwt[actor]
+}
+
+// tokenFor is the actor's credential for one call: a route's disposable
+// target may give its own (token@actor), such as the member and the backend
+// of the application it creates.
+func (f *rbacFixture) tokenFor(t *testing.T, actor string, fresh map[string]string) string {
+	t.Helper()
+	if v, ok := fresh["token@"+actor]; ok {
+		return v
+	}
+	return f.token(t, actor)
 }
 
 func (f *rbacFixture) call(t *testing.T, actor, method, path, key, body string) *httptest.ResponseRecorder {
@@ -774,10 +798,14 @@ func rbacFreshReassignment(t *testing.T, f *rbacFixture) map[string]string {
 }
 
 func rbacFreshScheduled(t *testing.T, f *rbacFixture) map[string]string {
-	var inv controlplane.Invocation
+	v := map[string]string{}
 	at := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
-	f.must(t, "user", "POST", "/v1/agents/"+f.ids["agent"]+"/invocations", `{"content":[{"type":"text","text":"later"}],"run_at":"`+at+`"}`, 202, &inv)
-	return map[string]string{"fresh": inv.ID}
+	for key, actor := range map[string]string{"fresh": "user", "fresh@app-member": "app-member"} {
+		var inv controlplane.Invocation
+		f.must(t, actor, "POST", "/v1/agents/"+f.ids["agent"]+"/invocations", `{"content":[{"type":"text","text":"later"}],"run_at":"`+at+`"}`, 202, &inv)
+		v[key] = inv.ID
+	}
+	return v
 }
 
 // rbacFreshDeadLetter is an invocation of the user that died without reaching
@@ -809,7 +837,7 @@ func rbacFreshHeld(t *testing.T, f *rbacFixture) map[string]string {
 }
 
 func rbacFreshFile(t *testing.T, f *rbacFixture) map[string]string {
-	return map[string]string{"fresh": f.upload(t, "user")}
+	return map[string]string{"fresh": f.upload(t, "user"), "fresh@app-member": f.upload(t, "app-member")}
 }
 
 // newRBACFixture builds two organizations. The first holds one agent, its
@@ -965,6 +993,14 @@ func newRBACFixture(t *testing.T) *rbacFixture {
         VALUES ('matrix-mandate',$1,'matrix-event',1000,1000,clock_timestamp()+interval '1 hour')`, f.ids["sender"]); err != nil {
 		t.Fatal(err)
 	}
+
+	// An application whose policy gives the agent to a team with every
+	// permission; its member, activated through it, invokes and uploads.
+	app := activationFixture(t, f)
+	f.appIssuer, f.jwt = app["issuer"], nil
+	f.static["app-backend"] = app["backend"]
+	f.own["app-member"] = map[string]string{"inv": f.invoke(t, "app-member"), "file": f.upload(t, "app-member")}
+	f.complete(t, f.own["app-member"]["inv"])
 	return f
 }
 
@@ -973,6 +1009,9 @@ func (f *rbacFixture) resolve(t *testing.T, s, actor string, fresh map[string]st
 	t.Helper()
 	return rbacPlaceholder.ReplaceAllStringFunc(s, func(p string) string {
 		name := p[1 : len(p)-1]
+		if v, ok := fresh[name+"@"+actor]; ok {
+			return v
+		}
 		if v, ok := fresh[name]; ok {
 			return v
 		}
@@ -1038,7 +1077,7 @@ func TestRBACMatrix(t *testing.T) {
 			if route.Method != "GET" {
 				key = fmt.Sprintf("rbac-%d-%s", i, actor)
 			}
-			r := rbacRequest(t, f.server, route.Method, path, f.token(t, actor), key, body, route.upload)
+			r := rbacRequest(t, f.server, route.Method, path, f.tokenFor(t, actor, fresh), key, body, route.upload)
 			expected := want[j]
 			code := fmt.Sprint(r.Code)
 			if (expected == rbacOK || expected == rbacFiltered) && r.Code == route.Success {

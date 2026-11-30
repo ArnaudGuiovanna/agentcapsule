@@ -12,12 +12,20 @@ info:
 servers:
   - url: https://api.example.invalid
 security:
-  - bearer: []
+  - delegatedBearer: []
+  - serviceBearer: []
+tags:
+  - name: legacy
+    description: >-
+      The historical single-owner accounts and their agents. agentcapsule-api
+      refuses the acp_ tokens these operations accept (ADR 001, D-01): no
+      client may use them, and the SDK leaves them out.
 paths:
   /v1/version:
     get:
       operationId: apiVersion
       security: []
+      x-agentcapsule-clients: [person, server]
       responses:
         '200':
           description: Wire protocol compatibility, available before login
@@ -491,6 +499,7 @@ paths:
         authenticated context. The API rechecks the credential and current
         organization, principal and membership. The tenant comes from authentication.
       security: [{memberOIDC: []}, {delegatedBearer: []}, {serviceBearer: []}]
+      x-agentcapsule-clients: [person]
       responses:
         '200':
           description: Metadata of the current tenant and principal, without private content
@@ -983,6 +992,7 @@ paths:
       operationId: inviteMember
       description: "Invite a recipient to an applied rule. A member:manage administrator or an approved member:invite manager issues the proof."
       security: [{delegatedBearer: []}, {memberOIDC: []}]
+      x-agentcapsule-clients: [person]
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
         - {$ref: '#/components/parameters/IdempotencyKey'}
@@ -1003,6 +1013,7 @@ paths:
       operationId: acceptApplicationInvitation
       description: "Exchange the invitation and a verified recipient access token with member:accept. A second acceptance retains the same activation."
       security: [{memberOIDC: []}]
+      x-agentcapsule-clients: [person]
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
         - {$ref: '#/components/parameters/IdempotencyKey'}
@@ -1023,6 +1034,7 @@ paths:
       operationId: showActivation
       description: "Get provisioning status. Requires member:manage, this application’s backend token with application:sync, or org:read from the member who owns the activation."
       security: [{delegatedBearer: []}, {serviceBearer: []}, {memberOIDC: []}]
+      x-agentcapsule-clients: [person, server]
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
         - {name: activation_id, in: path, required: true, schema: {type: string}}
@@ -1037,6 +1049,7 @@ paths:
       operationId: syncActivation
       description: "Apply a versioned team or departure event. Requires member:manage or this application’s backend token with application:sync. A departed member cannot be reactivated."
       security: [{delegatedBearer: []}, {serviceBearer: []}]
+      x-agentcapsule-clients: [server]
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
         - {name: activation_id, in: path, required: true, schema: {type: string}}
@@ -1077,7 +1090,7 @@ paths:
         org_admin or auditor. Metadata only, for active and revoked members.
         The tenant comes from the authenticated identity. No parameter can
         select it.
-      security: [{delegatedBearer: []}]
+      security: [{delegatedBearer: []}, {serviceBearer: []}]
       parameters:
         - {name: after, in: query, schema: {type: string, maxLength: 100}, description: "Last opaque principal_id received."}
         - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 200, default: 100}}
@@ -1361,6 +1374,7 @@ paths:
       operationId: listCorpora
       summary: List the organization's corpora
       description: Requires corpus:read.
+      security: [{delegatedBearer: []}, {serviceBearer: []}]
       parameters:
         - {name: name, in: query, schema: {$ref: '#/components/schemas/Name'}}
         - {name: after, in: query, schema: {type: string, maxLength: 100}}
@@ -1385,6 +1399,7 @@ paths:
         change afterwards. A credential that is unknown, disabled, or of
         another kind or host answers 422 source_credential_unavailable; a name
         the organization uses answers 409 corpus_name_taken.
+      security: [{delegatedBearer: []}, {serviceBearer: []}]
       parameters: [{$ref: '#/components/parameters/IdempotencyKey'}]
       requestBody:
         required: true
@@ -1412,6 +1427,7 @@ paths:
       operationId: getCorpus
       summary: One corpus
       description: Requires corpus:read.
+      security: [{delegatedBearer: []}, {serviceBearer: []}]
       parameters: [{$ref: '#/components/parameters/ResourceID'}]
       responses:
         '200':
@@ -1434,6 +1450,7 @@ paths:
         organization_quota_exceeded (quota max_corpus_builds or
         max_corpus_storage_mib) and 503 storage_pressure before anything is
         recorded.
+      security: [{delegatedBearer: []}, {serviceBearer: []}]
       parameters: [{$ref: '#/components/parameters/ResourceID'}, {$ref: '#/components/parameters/IdempotencyKey'}]
       requestBody:
         required: true
@@ -1462,6 +1479,7 @@ paths:
       operationId: listCorpusEnrichers
       summary: List harnesses authorized for enrichment
       description: Requires corpus:manage.
+      security: [{delegatedBearer: []}, {serviceBearer: []}]
       responses:
         '200':
           description: List harnesses authorized for enrichment
@@ -1473,6 +1491,7 @@ paths:
       operationId: authorizeCorpusEnricher
       summary: Authorize a signed OCI harness in this organization
       description: Requires corpus:manage.
+      security: [{delegatedBearer: []}, {serviceBearer: []}]
       parameters: [{$ref: '#/components/parameters/IdempotencyKey'}]
       requestBody:
         required: true
@@ -1496,6 +1515,7 @@ paths:
       operationId: listBuildExtensions
       summary: List the extensions of this build
       description: Requires corpus:manage.
+      security: [{delegatedBearer: []}, {serviceBearer: []}]
       parameters: [{$ref: '#/components/parameters/ResourceID'}]
       responses:
         '200':
@@ -1508,6 +1528,7 @@ paths:
       operationId: requestCorpusExtension
       summary: Run an authorized harness on a build in REVIEW
       description: Requires corpus:manage.
+      security: [{delegatedBearer: []}, {serviceBearer: []}]
       parameters: [{$ref: '#/components/parameters/ResourceID'}, {$ref: '#/components/parameters/IdempotencyKey'}]
       requestBody:
         required: true
@@ -1526,6 +1547,7 @@ paths:
       operationId: getCorpusExtension
       summary: Read the status of one enrichment
       description: Requires corpus:manage.
+      security: [{delegatedBearer: []}, {serviceBearer: []}]
       parameters: [{$ref: '#/components/parameters/ResourceID'}]
       responses:
         '200':
@@ -1539,6 +1561,7 @@ paths:
       operationId: listCorpusBuilds
       summary: List builds
       description: Requires corpus:read.
+      security: [{delegatedBearer: []}, {serviceBearer: []}]
       parameters:
         - {name: corpus_id, in: query, schema: {type: string, maxLength: 100}}
         - {name: state, in: query, schema: {$ref: '#/components/schemas/CorpusBuildState'}}
@@ -1561,6 +1584,7 @@ paths:
       operationId: getCorpusBuild
       summary: State, commit, counters and costs of a build
       description: Requires corpus:read.
+      security: [{delegatedBearer: []}, {serviceBearer: []}]
       parameters: [{$ref: '#/components/parameters/ResourceID'}]
       responses:
         '200':
@@ -1579,6 +1603,7 @@ paths:
         REVIEW, its review bundle; removes its try bindings at the agents'
         next boot. A final build answers 409 invalid_transition. Audited
         corpus_build.canceled.
+      security: [{delegatedBearer: []}, {serviceBearer: []}]
       parameters: [{$ref: '#/components/parameters/ResourceID'}, {$ref: '#/components/parameters/IdempotencyKey'}]
       requestBody: {$ref: '#/components/requestBodies/EmptyCommand'}
       responses:
@@ -1600,6 +1625,7 @@ paths:
         the subscription. A step's name is file-<ordinal>; its label is the
         source-relative path. Resume after a cut with the last complete step's
         ID. Subscribe again for the current state after a review is published.
+      security: [{delegatedBearer: []}, {serviceBearer: []}]
       parameters:
         - {$ref: '#/components/parameters/ResourceID'}
         - {$ref: '#/components/parameters/LastEventID'}
@@ -1630,6 +1656,7 @@ paths:
         Requires corpus:manage. INDEX.md, report.json and each document's
         README.md, read out of the image by the worker, at most 8 MiB in
         total. 404 before REVIEW and after the bundle is purged.
+      security: [{delegatedBearer: []}, {serviceBearer: []}]
       parameters: [{$ref: '#/components/parameters/ResourceID'}]
       responses:
         '200':
@@ -1657,6 +1684,7 @@ paths:
       operationId: getCorpusBuildReviewFile
       summary: One file of a build's review bundle
       description: Requires corpus:manage. `corpus-build index` reads path=INDEX.md; `corpus-build files` reads path=report.json and filters it.
+      security: [{delegatedBearer: []}, {serviceBearer: []}]
       parameters:
         - {$ref: '#/components/parameters/ResourceID'}
         - {name: path, in: query, required: true, schema: {type: string, minLength: 1, maxLength: 1024}}
@@ -1677,6 +1705,7 @@ paths:
         of the same corpus. A build not in REVIEW answers 409
         invalid_transition; an agent that cannot mount corpora 422
         corpus_incompatible. Audited corpus_build.tried.
+      security: [{delegatedBearer: []}, {serviceBearer: []}]
       parameters: [{$ref: '#/components/parameters/ResourceID'}, {$ref: '#/components/parameters/IdempotencyKey'}]
       requestBody:
         required: true
@@ -1709,6 +1738,7 @@ paths:
         digest; 409 version_conflict when it holds another; 409
         invalid_transition when the build is not in REVIEW. A build publishes
         at most once. Audited corpus_build.published.
+      security: [{delegatedBearer: []}, {serviceBearer: []}]
       parameters: [{$ref: '#/components/parameters/ResourceID'}, {$ref: '#/components/parameters/IdempotencyKey'}]
       requestBody:
         required: true
@@ -1738,6 +1768,7 @@ paths:
       operationId: listCorpusReleases
       summary: List releases
       description: Requires corpus:read. Deprecated releases only with include_deprecated=true.
+      security: [{delegatedBearer: []}, {serviceBearer: []}]
       parameters:
         - {name: corpus_id, in: query, schema: {type: string, maxLength: 100}}
         - {name: include_deprecated, in: query, schema: {type: boolean, default: false}}
@@ -1760,6 +1791,7 @@ paths:
       operationId: getCorpusRelease
       summary: One release
       description: Requires corpus:read.
+      security: [{delegatedBearer: []}, {serviceBearer: []}]
       parameters: [{$ref: '#/components/parameters/ResourceID'}]
       responses:
         '200':
@@ -1777,6 +1809,7 @@ paths:
         Requires corpus:manage. Agents already bound keep it. Its image
         leaves the host's cache once nothing pins it. Idempotent; audited
         corpus_release.deprecated once.
+      security: [{delegatedBearer: []}, {serviceBearer: []}]
       parameters: [{$ref: '#/components/parameters/ResourceID'}, {$ref: '#/components/parameters/IdempotencyKey'}]
       requestBody: {$ref: '#/components/requestBodies/EmptyCommand'}
       responses:
@@ -1792,6 +1825,7 @@ paths:
       operationId: getAgentCorpora
       summary: An agent's corpus binding
       description: Requires agent:read and corpus:read.
+      security: [{delegatedBearer: []}, {serviceBearer: []}]
       parameters: [{$ref: '#/components/parameters/ResourceID'}]
       responses:
         '200':
@@ -1811,6 +1845,7 @@ paths:
         corpora (422 corpus_incompatible). A running VM keeps its corpora
         until it stops. Audited agent.corpora_changed; no policy version
         change.
+      security: [{delegatedBearer: []}, {serviceBearer: []}]
       parameters: [{$ref: '#/components/parameters/ResourceID'}, {$ref: '#/components/parameters/IdempotencyKey'}]
       requestBody:
         required: true
@@ -2460,7 +2495,7 @@ paths:
       description: >-
         Requires team:read and current role org_owner, org_admin or auditor.
         Lists active and disabled teams. No access to content.
-      security: [{delegatedBearer: []}]
+      security: [{delegatedBearer: []}, {serviceBearer: []}]
       parameters:
         - {name: after, in: query, schema: {type: string, maxLength: 100}, description: "Last team identifier received, excluded from the next page."}
         - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 200, default: 100}}
@@ -2505,7 +2540,7 @@ paths:
       operationId: getTeam
       summary: Read a team of your organization
       description: Requires team:read and current role org_owner, org_admin or auditor. Disabled teams remain readable.
-      security: [{delegatedBearer: []}]
+      security: [{delegatedBearer: []}, {serviceBearer: []}]
       parameters: [{$ref: '#/components/parameters/ResourceID'}]
       responses:
         '200':
@@ -2538,7 +2573,7 @@ paths:
         Requires team:read and role org_owner, org_admin or auditor. Active
         and revoked relations, without issuer, subject, organization role or
         private content.
-      security: [{delegatedBearer: []}]
+      security: [{delegatedBearer: []}, {serviceBearer: []}]
       parameters:
         - {$ref: '#/components/parameters/ResourceID'}
         - {name: after, in: query, schema: {type: string, maxLength: 100}, description: "Last principal_id received, excluded from the next page."}
@@ -2603,6 +2638,10 @@ paths:
     get:
       operationId: legacyListUsers
       description: Service token with user:manage. Account metadata only.
+      security: [{bearer: []}]
+      deprecated: true
+      tags: [legacy]
+      x-agentcapsule-domain: legacy
       parameters:
         - {name: after, in: query, schema: {type: string, maxLength: 100}}
         - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 200, default: 100}}
@@ -2621,6 +2660,10 @@ paths:
     post:
       operationId: legacyCreateUser
       description: Service token with user:manage. Atomic creation of the account and its receipt.
+      security: [{bearer: []}]
+      deprecated: true
+      tags: [legacy]
+      x-agentcapsule-domain: legacy
       parameters: [{$ref: '#/components/parameters/IdempotencyKey'}]
       requestBody:
         required: true
@@ -2648,6 +2691,10 @@ paths:
     post:
       operationId: legacyIssueUserToken
       description: Service token with user:manage. The issued token represents only its user.
+      security: [{bearer: []}]
+      deprecated: true
+      tags: [legacy]
+      x-agentcapsule-domain: legacy
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
         - {$ref: '#/components/parameters/IdempotencyKey'}
@@ -2684,6 +2731,10 @@ paths:
     get:
       operationId: legacyGetMe
       description: Personal token only. A service token has no owner profile.
+      security: [{bearer: []}]
+      deprecated: true
+      tags: [legacy]
+      x-agentcapsule-domain: legacy
       responses:
         '200':
           description: Current profile
@@ -2702,15 +2753,14 @@ paths:
     get:
       operationId: listAgents
       description: >-
-        Legacy domain (acp_ token): the owner sees their agent. An authorized
-        service sees only the technical metadata of legacy agents. Tenant
-        domain (delegated or OIDC access token, scope agent:read): a role org_owner, org_admin,
+        Scope agent:read: a role org_owner, org_admin,
         agent_operator or auditor sees the metadata of all agents of its
         organization. Any other member sees only the agents on which they have
         an active assignment, direct or through a team. An agent of another
         tenant, or one that is not assigned, is absent, never denied. No
         content.
-      security: [{bearer: []}, {memberOIDC: []}, {delegatedBearer: []}, {serviceBearer: []}]
+      security: [{memberOIDC: []}, {delegatedBearer: []}, {serviceBearer: []}]
+      x-agentcapsule-clients: [person]
       parameters:
         - {name: after, in: query, schema: {type: string, maxLength: 100}}
         - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 200, default: 100}}
@@ -2724,19 +2774,17 @@ paths:
                 properties:
                   items:
                     type: array
-                    items:
-                      oneOf: [{$ref: '#/components/schemas/Agent'}, {$ref: '#/components/schemas/TenantAgent'}]
+                    items: {$ref: '#/components/schemas/TenantAgent'}
         default: {$ref: '#/components/responses/Problem'}
     post:
       operationId: createAgent
       description: >-
         Reserves an agent and its provisioning. No host path, UID or secret is
-        accepted. Tenant domain (delegated JWT): requires agent:create and
-        current role org_owner, org_admin or agent_operator. `owner_user_id`
-        must be absent. The agent belongs to the authenticated organization,
+        accepted. Requires agent:create and
+        current role org_owner, org_admin or agent_operator. The agent belongs to the authenticated organization,
         and a tenant can have several agents. Provisioning of the tenant agent
         reuses the existing worker.
-      security: [{bearer: []}, {delegatedBearer: []}, {serviceBearer: []}]
+      security: [{delegatedBearer: []}, {serviceBearer: []}]
       parameters: [{$ref: '#/components/parameters/IdempotencyKey'}]
       requestBody:
         required: true
@@ -2747,7 +2795,6 @@ paths:
               additionalProperties: false
               required: [name, harness, resources]
               properties:
-                owner_user_id: {type: string, description: 'Required for a service. An owner can only designate themselves.'}
                 name: {type: string, minLength: 1, maxLength: 100}
                 harness:
                   type: object
@@ -2767,23 +2814,23 @@ paths:
     get:
       operationId: getAgent
       description: >-
-        Tenant domain: same visibility rule as the list. An agent the caller
+        Same visibility rule as the list. An agent the caller
         has no right on returns 404, identical to a nonexistent agent.
-      security: [{memberOIDC: []}, {bearer: []}, {delegatedBearer: []}, {serviceBearer: []}]
+      security: [{memberOIDC: []}, {delegatedBearer: []}, {serviceBearer: []}]
+      x-agentcapsule-clients: [person]
       parameters: [{$ref: '#/components/parameters/ResourceID'}]
       responses:
         '200':
           description: Technical state. No private memory
           content:
             application/json:
-              schema:
-                oneOf: [{$ref: '#/components/schemas/Agent'}, {$ref: '#/components/schemas/TenantAgent'}]
+              schema: {$ref: '#/components/schemas/TenantAgent'}
         default: {$ref: '#/components/responses/Problem'}
     delete:
       operationId: deleteAgent
-      security: [{bearer: []}, {delegatedBearer: []}, {serviceBearer: []}]
+      security: [{delegatedBearer: []}, {serviceBearer: []}]
       description: >-
-        Owner or administrative service. Tenant domain: requires agent:delete
+        Requires agent:delete
         and current role org_owner or org_admin. Records a durable deletion
         and blocks new admissions. Requests with distinct keys share the same
         operation. The agent must already have been activated. PROVISIONING
@@ -2942,7 +2989,7 @@ paths:
         the organization's quotas on active VMs, vCPUs or RAM, the wake is
         accepted and waits, the agent QUEUED with queue_reason
         organization_quota, until the organization has room (ADR 021).
-      security: [{bearer: []}, {delegatedBearer: []}, {serviceBearer: []}]
+      security: [{delegatedBearer: []}, {serviceBearer: []}]
       parameters: [{$ref: '#/components/parameters/ResourceID'}, {$ref: '#/components/parameters/IdempotencyKey'}]
       requestBody: {$ref: '#/components/requestBodies/EmptyCommand'}
       responses:
@@ -2955,7 +3002,7 @@ paths:
         Durable command, volume kept. Success waits for the physical removal.
         A forced stop is reported by unclean_stop. Tenant domain: same rights
         as wake.
-      security: [{bearer: []}, {delegatedBearer: []}, {serviceBearer: []}]
+      security: [{delegatedBearer: []}, {serviceBearer: []}]
       parameters: [{$ref: '#/components/parameters/ResourceID'}, {$ref: '#/components/parameters/IdempotencyKey'}]
       requestBody: {$ref: '#/components/requestBodies/EmptyCommand'}
       responses:
@@ -2965,12 +3012,12 @@ paths:
     get:
       operationId: getOperation
       description: >-
-        Technical status visible to the owner or to an authorized service. A
-        foreign resource returns 404. Tenant domain (agent:read): visible to
+        Technical status. A
+        foreign resource returns 404. Visible (agent:read) to
         the requester of the operation while it still sees the agent through
         an assignment, or to a role that can read agent metadata. An instruction that a restore lost runs again: its operation
         is PENDING or RUNNING again until the rerun ends.
-      security: [{bearer: []}, {delegatedBearer: []}, {serviceBearer: []}]
+      security: [{memberOIDC: []}, {delegatedBearer: []}, {serviceBearer: []}]
       parameters: [{$ref: '#/components/parameters/ResourceID'}]
       responses:
         '200':
@@ -2983,8 +3030,7 @@ paths:
     post:
       operationId: sendAgentMessage
       description: >-
-        Legacy domain: owner only. Tenant domain (delegated JWT or acps_
-        token): requires agent:invoke and an active assignment with the
+        Requires agent:invoke and an active assignment with the
         `invoke` permission, direct or through a team. No administrative role
         can invoke. An agent the caller cannot see returns 404. A visible
         agent without the invoke right returns 403. The right is read in the
@@ -2993,7 +3039,7 @@ paths:
         encrypted content, the operation, the FIFO event and the HTTP receipt
         in one commit. The content is bound to the requesting principal. This
         endpoint grants no mandate.
-      security: [{bearer: []}, {delegatedBearer: []}, {serviceBearer: []}]
+      security: [{memberOIDC: []}, {delegatedBearer: []}, {serviceBearer: []}]
       parameters: [{$ref: '#/components/parameters/ResourceID'}, {$ref: '#/components/parameters/IdempotencyKey'}]
       requestBody:
         required: true
@@ -3018,6 +3064,7 @@ paths:
         never replays the other endpoint's response. 202 means "durably
         accepted", never "processed".
       security: [{memberOIDC: []}, {delegatedBearer: []}, {serviceBearer: []}]
+      x-agentcapsule-clients: [person]
       parameters: [{$ref: '#/components/parameters/ResourceID'}, {$ref: '#/components/parameters/IdempotencyKey'}]
       requestBody:
         required: true
@@ -3048,6 +3095,7 @@ paths:
         all invocations and the requester. An agent the caller cannot see
         returns 404. Never the instruction or the result.
       security: [{memberOIDC: []}, {delegatedBearer: []}, {serviceBearer: []}]
+      x-agentcapsule-clients: [person]
       parameters:
         - {$ref: '#/components/parameters/ResourceID'}
         - {name: after, in: query, schema: {type: string, maxLength: 100}, description: "Last invocation identifier received."}
@@ -3118,6 +3166,7 @@ paths:
         sees the agent through an assignment, or for a role that can read
         agent metadata. Any other case returns 404. No content.
       security: [{memberOIDC: []}, {delegatedBearer: []}, {serviceBearer: []}]
+      x-agentcapsule-clients: [person]
       parameters: [{$ref: '#/components/parameters/ResourceID'}]
       responses:
         '200':
@@ -3139,7 +3188,8 @@ paths:
         404. Any other invocation that is queued or being delivered is never
         interrupted from here: 409. The result the agent posts afterwards is
         rejected. Idempotent.
-      security: [{delegatedBearer: []}, {serviceBearer: []}]
+      security: [{memberOIDC: []}, {delegatedBearer: []}, {serviceBearer: []}]
+      x-agentcapsule-clients: [person]
       parameters: [{$ref: '#/components/parameters/ResourceID'}, {$ref: '#/components/parameters/IdempotencyKey'}]
       responses:
         '200':
@@ -3283,7 +3333,8 @@ paths:
         live, or never described) or invalid (the OASF schema refused the
         record; error says why). Readable by whoever may read the agent's
         metadata.
-      security: [{delegatedBearer: []}]
+      security: [{memberOIDC: []}, {delegatedBearer: []}, {serviceBearer: []}]
+      x-agentcapsule-clients: [person]
       parameters: [{$ref: '#/components/parameters/ResourceID'}]
       responses:
         '200':
@@ -3305,7 +3356,7 @@ paths:
         right: search results are filtered again by organization and
         visibility, and a request to the agent still needs consent. Hiding the
         agent keeps its description and removes its record. Audited.
-      security: [{delegatedBearer: []}]
+      security: [{delegatedBearer: []}, {serviceBearer: []}]
       parameters: [{$ref: '#/components/parameters/ResourceID'}, {$ref: '#/components/parameters/IdempotencyKey'}]
       requestBody:
         required: true
@@ -3332,7 +3383,8 @@ paths:
         organization and the agent allow, and the effective intersection, which
         the platform channel enforces at each call. Readable by whoever may
         read the agent's metadata.
-      security: [{delegatedBearer: []}, {serviceBearer: []}]
+      security: [{memberOIDC: []}, {delegatedBearer: []}, {serviceBearer: []}]
+      x-agentcapsule-clients: [person]
       parameters: [{$ref: '#/components/parameters/ResourceID'}]
       responses:
         '200':
@@ -3376,7 +3428,8 @@ paths:
         its organization: auto (accepted by policy, delivered at once) or
         manual (held for approval, the default). Readable by whoever may read
         the agent's metadata.
-      security: [{delegatedBearer: []}]
+      security: [{memberOIDC: []}, {delegatedBearer: []}, {serviceBearer: []}]
+      x-agentcapsule-clients: [person]
       parameters: [{$ref: '#/components/parameters/ResourceID'}]
       responses:
         '200':
@@ -3398,7 +3451,7 @@ paths:
         cancels it. A change applies to requests submitted afterwards, bumps
         the organization's policy version and is audited
         (agent.inbound_changed).
-      security: [{delegatedBearer: []}]
+      security: [{delegatedBearer: []}, {serviceBearer: []}]
       parameters: [{$ref: '#/components/parameters/ResourceID'}, {$ref: '#/components/parameters/IdempotencyKey'}]
       requestBody:
         required: true
@@ -3426,6 +3479,8 @@ paths:
       operationId: explainCommunication
       summary: Diagnose a peer request as an authorized recipient
       description: Requires the permission to decide on requests to this recipient. Returns metadata only.
+      security: [{memberOIDC: []}, {delegatedBearer: []}, {serviceBearer: []}]
+      x-agentcapsule-clients: [person]
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
         - {name: request_id, in: path, required: true, schema: {type: string}}
@@ -3462,7 +3517,8 @@ paths:
         operators) or is assigned to it with invoke (agent:invoke). Metadata
         only: the content belongs to the person on whose behalf the sender
         acts, named in requested_by.
-      security: [{delegatedBearer: []}]
+      security: [{memberOIDC: []}, {delegatedBearer: []}, {serviceBearer: []}]
+      x-agentcapsule-clients: [person]
       parameters:
         - {$ref: '#/components/parameters/ResourceID'}
         - {name: after, in: query, schema: {type: string, maxLength: 100}, description: "Last request id received."}
@@ -3492,7 +3548,8 @@ paths:
         invalid_transition. Audited (agent.request_accepted, with the request).
         The initial receipt is kept for the same Idempotency-Key; the same key
         for the opposite decision is 422.
-      security: [{delegatedBearer: []}]
+      security: [{memberOIDC: []}, {delegatedBearer: []}, {serviceBearer: []}]
+      x-agentcapsule-clients: [person]
       parameters:
         - {$ref: '#/components/parameters/ResourceID'}
         - {name: request_id, in: path, required: true, schema: {type: string, minLength: 1, maxLength: 100}}
@@ -3513,7 +3570,8 @@ paths:
         Declines a request this agent holds for approval; the sender is told,
         and nothing is delivered. Same rights, conditions and idempotency as
         accept. Audited (agent.request_declined, with the request).
-      security: [{delegatedBearer: []}]
+      security: [{memberOIDC: []}, {delegatedBearer: []}, {serviceBearer: []}]
+      x-agentcapsule-clients: [person]
       parameters:
         - {$ref: '#/components/parameters/ResourceID'}
         - {name: request_id, in: path, required: true, schema: {type: string, minLength: 1, maxLength: 100}}
@@ -3542,7 +3600,8 @@ paths:
         Content-Length) are checked before the body is read. The API reads
         at most -max-principal-uploads bodies of one principal (2 by default)
         and -max-uploads in all (16) at once.
-      security: [{delegatedBearer: []}, {serviceBearer: []}]
+      security: [{memberOIDC: []}, {delegatedBearer: []}, {serviceBearer: []}]
+      x-agentcapsule-clients: [person]
       parameters:
         - {$ref: '#/components/parameters/ResourceID'}
         - {$ref: '#/components/parameters/IdempotencyKey'}
@@ -3582,7 +3641,8 @@ paths:
         Metadata of a file (agent:read): for its sender while it still sees
         the agent through an assignment, or for a role that can read agent
         metadata. Any other case returns 404. Never the content.
-      security: [{delegatedBearer: []}, {serviceBearer: []}]
+      security: [{memberOIDC: []}, {delegatedBearer: []}, {serviceBearer: []}]
+      x-agentcapsule-clients: [person]
       parameters: [{$ref: '#/components/parameters/ResourceID'}]
       responses:
         '200':
@@ -3599,7 +3659,8 @@ paths:
         only. Its bytes are erased in the same transaction and the metadata
         remains as a tombstone (`purged`). A file already attached to an
         invocation returns 409. Idempotent.
-      security: [{delegatedBearer: []}, {serviceBearer: []}]
+      security: [{memberOIDC: []}, {delegatedBearer: []}, {serviceBearer: []}]
+      x-agentcapsule-clients: [person]
       parameters: [{$ref: '#/components/parameters/ResourceID'}, {$ref: '#/components/parameters/IdempotencyKey'}]
       responses:
         '200':
@@ -3620,7 +3681,8 @@ paths:
         sender only, while they hold read_content on its agent
         (agent:content:read). Any other caller gets 404. Minting stores
         nothing, so it takes no Idempotency-Key: two calls give two links.
-      security: [{delegatedBearer: []}, {serviceBearer: []}]
+      security: [{memberOIDC: []}, {delegatedBearer: []}, {serviceBearer: []}]
+      x-agentcapsule-clients: [person]
       parameters:
         - {$ref: '#/components/parameters/ResourceID'}
         - {name: ttl_seconds, in: query, required: false, schema: {type: integer, minimum: 30, maximum: 900, default: 300}, description: "How long the link works."}
@@ -3641,7 +3703,8 @@ paths:
         Mints a temporary download link to an invocation's result, with the
         rule of the result read: its requester, while they hold read_content
         (agent:content:read). No Idempotency-Key, as for a file's link.
-      security: [{delegatedBearer: []}, {serviceBearer: []}]
+      security: [{memberOIDC: []}, {delegatedBearer: []}, {serviceBearer: []}]
+      x-agentcapsule-clients: [person]
       parameters:
         - {$ref: '#/components/parameters/ResourceID'}
         - {name: ttl_seconds, in: query, required: false, schema: {type: integer, minimum: 30, maximum: 900, default: 300}, description: "How long the link works."}
@@ -3668,6 +3731,7 @@ paths:
         link, or a resource no longer stored, is the same 404. The request log
         records the route pattern, never the link.
       security: []
+      x-agentcapsule-clients: [person]
       parameters:
         - {name: token, in: path, required: true, schema: {type: string, pattern: '^dl_[A-Za-z0-9_-]+$', maxLength: 4096}}
       responses:
@@ -3702,6 +3766,7 @@ paths:
         state and end only. Reading the result through the end event starts
         its retention, as reading /result does.
       security: [{memberOIDC: []}, {delegatedBearer: []}, {serviceBearer: []}]
+      x-agentcapsule-clients: [person]
       parameters:
         - {$ref: '#/components/parameters/ResourceID'}
         - {$ref: '#/components/parameters/LastEventID'}
@@ -3742,6 +3807,7 @@ paths:
         the database still holds stays readable; the rerun's result replaces
         it.
       security: [{memberOIDC: []}, {delegatedBearer: []}, {serviceBearer: []}]
+      x-agentcapsule-clients: [person]
       parameters: [{$ref: '#/components/parameters/ResourceID'}]
       responses:
         '200':
@@ -3755,14 +3821,13 @@ paths:
     get:
       operationId: getOperationResult
       description: >-
-        Private result of a completed instruction. Legacy domain: owner only.
-        A service token returns 403. Tenant domain: reserved to the principal
+        Private result of a completed instruction, reserved to the principal
         who made the request, as long as they still hold `read_content` on the
         agent (agent:content:read). Neither an administrator, nor another
         member, nor a new assignee can open it, and a revoked assignment
         closes it again. An operation with no available result, a foreign one,
         an expired one or a deleted one returns 404.
-      security: [{bearer: []}, {delegatedBearer: []}, {serviceBearer: []}]
+      security: [{memberOIDC: []}, {delegatedBearer: []}, {serviceBearer: []}]
       parameters: [{$ref: '#/components/parameters/ResourceID'}]
       responses:
         '200':
@@ -3777,6 +3842,10 @@ paths:
     get:
       operationId: legacyGetMessagingSettings
       description: Companion settings of the authenticated owner (agent:own).
+      security: [{bearer: []}]
+      deprecated: true
+      tags: [legacy]
+      x-agentcapsule-domain: legacy
       responses:
         '200':
           description: Current settings
@@ -3787,6 +3856,10 @@ paths:
     put:
       operationId: legacySetMessagingSettings
       description: Replaces both settings, owner only. An agent that is not discoverable cannot receive a new request. Publication in ADS remains to be wired up.
+      security: [{bearer: []}]
+      deprecated: true
+      tags: [legacy]
+      x-agentcapsule-domain: legacy
       requestBody:
         required: true
         content:
@@ -3803,6 +3876,10 @@ paths:
     get:
       operationId: legacyListInbox
       description: Metadata of the owner's private requests and messages (inbox:own), by descending date and identifier. No private content in this list.
+      security: [{bearer: []}]
+      deprecated: true
+      tags: [legacy]
+      x-agentcapsule-domain: legacy
       parameters:
         - {name: after, in: query, schema: {type: string, maxLength: 100}}
         - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 100}}
@@ -3822,6 +3899,10 @@ paths:
     get:
       operationId: legacyGetInboxMessage
       description: Private message from the companion, for the owner only (inbox:own). The owner of the peer in the original request gets 404. An administrative service gets 403. The first read starts retention. Later reads do not extend it. After purge or deletion of a related party, 404.
+      security: [{bearer: []}]
+      deprecated: true
+      tags: [legacy]
+      x-agentcapsule-domain: legacy
       parameters: [{$ref: '#/components/parameters/ResourceID'}]
       responses:
         '200':
@@ -3834,6 +3915,10 @@ paths:
     post:
       operationId: legacyAcceptInboxRequest
       description: Accepts a pending request, recipient owner only (inbox:own). The initial receipt is kept for the same Idempotency-Key.
+      security: [{bearer: []}]
+      deprecated: true
+      tags: [legacy]
+      x-agentcapsule-domain: legacy
       parameters: [{$ref: '#/components/parameters/ResourceID'}, {$ref: '#/components/parameters/IdempotencyKey'}]
       requestBody: {$ref: '#/components/requestBodies/EmptyCommand'}
       responses:
@@ -3843,6 +3928,10 @@ paths:
     post:
       operationId: legacyDeclineInboxRequest
       description: Declines a pending request, recipient owner only (inbox:own). No business wake-up of the recipient.
+      security: [{bearer: []}]
+      deprecated: true
+      tags: [legacy]
+      x-agentcapsule-domain: legacy
       parameters: [{$ref: '#/components/parameters/ResourceID'}, {$ref: '#/components/parameters/IdempotencyKey'}]
       requestBody: {$ref: '#/components/requestBodies/EmptyCommand'}
       responses:
@@ -3852,6 +3941,10 @@ paths:
     get:
       operationId: legacyGetAgentRequest
       description: State and private contents, for the owner of either party only (inbox:own). A third party gets 404, an administrative token 403. After purge, metadata remains available and contents are omitted. Reading does not extend retention.
+      security: [{bearer: []}]
+      deprecated: true
+      tags: [legacy]
+      x-agentcapsule-domain: legacy
       parameters: [{$ref: '#/components/parameters/ResourceID'}]
       responses:
         '200':
@@ -3864,6 +3957,10 @@ paths:
     post:
       operationId: legacyCancelAgentRequest
       description: Sending owner only (inbox:own). Records the intent to cancel. CANCELED is published only after the fences. A request that already finished, or an incompatible closure, returns 409. The PENDING receipt stays identical on replay. GET on the request exposes closure_state.
+      security: [{bearer: []}]
+      deprecated: true
+      tags: [legacy]
+      x-agentcapsule-domain: legacy
       parameters: [{$ref: '#/components/parameters/ResourceID'}, {$ref: '#/components/parameters/IdempotencyKey'}]
       requestBody: {$ref: '#/components/requestBodies/EmptyCommand'}
       responses:
@@ -4663,6 +4760,8 @@ components:
         memory_mib: {type: integer, minimum: 128, maximum: 8192}
         data_volume_mib: {type: integer, minimum: 64, maximum: 32768}
     Agent:
+      deprecated: true
+      x-agentcapsule-domain: legacy
       type: object
       required: [id, owner_user_id, name, state, harness_digest, resources, created_at]
       properties:
@@ -5362,6 +5461,8 @@ components:
           enum: [FENCING, RETIRING, CLEANUP_PENDING, COMPLETE]
           description: Present for a deletion. CLEANUP_PENDING stays RUNNING until the durable receipt of key revocation and local volume removal. COMPLETE accompanies SUCCEEDED and the DELETED state.
     User:
+      deprecated: true
+      x-agentcapsule-domain: legacy
       type: object
       required: [id, display_name, role, status, created_at]
       properties:
@@ -5371,6 +5472,8 @@ components:
         status: {type: string, enum: [active, disabled]}
         created_at: {type: string, format: date-time}
     MessagingSettings:
+      deprecated: true
+      x-agentcapsule-domain: legacy
       type: object
       additionalProperties: false
       required: [discoverable, inbound_mode]
@@ -5381,6 +5484,8 @@ components:
       type: string
       enum: [PENDING_APPROVAL, DELIVERING, PROCESSING, REPLIED, DECLINED, EXPIRED, CANCELED, FAILED]
     InboxItem:
+      deprecated: true
+      x-agentcapsule-domain: legacy
       type: object
       required: [id, kind, created_at]
       properties:
@@ -5391,6 +5496,8 @@ components:
         state: {$ref: '#/components/schemas/RequestState'}
         created_at: {type: string, format: date-time}
     PeerPayload:
+      deprecated: true
+      x-agentcapsule-domain: legacy
       type: object
       additionalProperties: false
       required: [content]
@@ -5402,6 +5509,8 @@ components:
           maxItems: 32
           items: {$ref: '#/components/schemas/ContentPart'}
     RequestView:
+      deprecated: true
+      x-agentcapsule-domain: legacy
       type: object
       required: [id, sender_agent_id, recipient_agent_id, state, expires_at]
       properties:
@@ -5449,6 +5558,8 @@ components:
         recorded_at: {type: string, format: date-time}
         confirmed_at: {type: string, format: date-time}
     OwnerMessageView:
+      deprecated: true
+      x-agentcapsule-domain: legacy
       type: object
       required: [id, agent_id, content, created_at]
       properties:
