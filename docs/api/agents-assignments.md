@@ -212,7 +212,7 @@ request IDs on the communication diagnostics route for consent and delivery deta
 Idempotency of `/invocations` is distinct from that of `/messages`: the same key
 on the two routes never replays the response of the other form. Same key and
 same content replays the initial response; same key and different content
-answers 409.
+answers 422 `idempotency_key_reused`.
 
 ### Text and JSON content (EXT-001)
 

@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -589,5 +590,80 @@ func TestOpenAPISchemaShapes(t *testing.T) {
 	upload := asMap(asMap(ops["POST /v1/agents/{id}/attachments"].op["requestBody"])["content"])
 	if got := sortedKeys(upload); !slices.Equal(got, []string{"*/*"}) {
 		t.Error("an attachment is any lowercase type/subtype; the contract declares", got)
+	}
+}
+
+// sinceBaseline lists the operations of the v0.1.18 contract, the last
+// without x-since.
+const sinceBaseline = "testdata/openapi-v0.1.18-operations.txt"
+
+var releaseVersion = regexp.MustCompile(`^v?([0-9]+)\.([0-9]+)\.([0-9]+)$`)
+
+// compareVersions compares two releases, with or without their v.
+func compareVersions(t *testing.T, a, b string) int {
+	t.Helper()
+	parse := func(v string) [3]int {
+		m := releaseVersion.FindStringSubmatch(v)
+		if m == nil {
+			t.Fatalf("%q is not a release version", v)
+		}
+		var out [3]int
+		for i := range out {
+			out[i], _ = strconv.Atoi(m[i+1])
+		}
+		return out
+	}
+	x, y := parse(a), parse(b)
+	for i := range x {
+		if x[i] != y[i] {
+			return x[i] - y[i]
+		}
+	}
+	return 0
+}
+
+// SDK-06: info.version is the release the contract ships in. Within
+// api_major 1 the contract only grows: every operation of v0.1.18 is still
+// there, without x-since; every later one carries x-since, the release
+// that added it, which the SDK compares with the server's before calling.
+func TestOpenAPIVersionAndSince(t *testing.T) {
+	doc := loadOpenAPI(t)
+	version, _ := asMap(doc.root["info"])["version"].(string)
+	// The bound moves with the first release of the next series; the release
+	// workflow checks that info.version is the tag's.
+	if !releaseVersion.MatchString(version) || strings.HasPrefix(version, "v") || compareVersions(t, version, "0.1.18") <= 0 || compareVersions(t, version, "0.2.0") >= 0 {
+		t.Fatalf("info.version %q is not a release of the 0.1 series after v0.1.18", version)
+	}
+	raw, err := os.ReadFile(sinceBaseline)
+	if err != nil {
+		t.Fatal(err)
+	}
+	baseline := map[string]bool{}
+	for _, line := range strings.Split(string(raw), "\n") {
+		if line != "" && !strings.HasPrefix(line, "#") {
+			baseline[line] = true
+		}
+	}
+	if len(baseline) != 173 {
+		t.Fatal("the frozen v0.1.18 list has", len(baseline), "operations, not 173")
+	}
+	documented := map[string]bool{}
+	for _, o := range doc.operations() {
+		documented[o.key()] = true
+		since, marked := o.op["x-since"].(string)
+		switch {
+		case baseline[o.key()] && o.op["x-since"] != nil:
+			t.Errorf("%s: in the v0.1.18 contract, and marked x-since %v", o.key(), o.op["x-since"])
+		case baseline[o.key()]:
+		case !marked || !strings.HasPrefix(since, "v") || !releaseVersion.MatchString(since):
+			t.Errorf("%s: added after v0.1.18 without x-since: \"v<release>\"", o.key())
+		case compareVersions(t, since, "v0.1.18") <= 0 || compareVersions(t, since, version) > 0:
+			t.Errorf("%s: x-since %s is not a release after v0.1.18 and up to %s", o.key(), since, version)
+		}
+	}
+	for _, key := range sortedKeys(baseline) {
+		if !documented[key] {
+			t.Error(key, "was in the v0.1.18 contract: removing it needs api_major 2 (docs/api/README.md)")
+		}
 	}
 }

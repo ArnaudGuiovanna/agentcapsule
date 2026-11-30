@@ -1,14 +1,17 @@
 openapi: 3.1.0
 info:
   title: Agent Capsule API — organizations, accounts, agents and private exchanges
-  version: 0.8.0
+  version: "0.1.19"
   description: >-
     Platform administration of organizations, identity, members and teams
     through signed delegation, plus the legacy accounts and agents API. The
     platform, tenant and legacy domains are separate: a credential gains no
     right in another domain. The legacy domain is closed: agentcapsule-api
     refuses its tokens (ADR 001, D-01). Validation of the two-tenant product
-    journey is still to be done.
+    journey is still to be done. info.version is the release this contract
+    ships in; an operation added after v0.1.18 names the release that added
+    it in x-since, and x-agentcapsule-clients names the TypeScript SDK
+    client that wraps it (docs/api/README.md, contract and versions).
 servers:
   - url: https://api.example.invalid
 security:
