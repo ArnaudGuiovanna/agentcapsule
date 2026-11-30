@@ -15,17 +15,29 @@ type appKey struct {
 	Kty, Kid, N, E string
 }
 
-type registration struct {
-	ID               string   `json:"id"`
-	Tenant           string   `json:"tenant_id"`
-	Issuer           string   `json:"issuer"`
-	ClientID         string   `json:"client_id"`
-	Audience         string   `json:"audience"`
-	RedirectURIs     []string `json:"redirect_uris"`
-	Policies         []string `json:"policy_ids"`
-	Status           string   `json:"status"`
-	VerificationKeys []appKey `json:"verification_keys"`
+// appPolicy is what a manager needs to invite: the policy and its teams.
+type appPolicy struct {
+	ID           string   `json:"id"`
+	AllowedTeams []string `json:"allowed_teams"`
+	ManagerIDs   []string `json:"manager_ids"`
 }
+
+type registration struct {
+	ID               string      `json:"id"`
+	Tenant           string      `json:"tenant_id"`
+	Issuer           string      `json:"issuer"`
+	ClientID         string      `json:"client_id"`
+	Audience         string      `json:"audience"`
+	RedirectURIs     []string    `json:"redirect_uris"`
+	Policies         []string    `json:"policy_ids"`
+	PolicyDetails    []appPolicy `json:"policies"`
+	Status           string      `json:"status"`
+	VerificationKeys []appKey    `json:"verification_keys"`
+}
+
+// appScopes are the scopes a signed-in member's client requests: the
+// identity, then the six an application token can carry.
+var appScopes = []string{"openid", "email", "org:read", "agent:read", "agent:invoke", "agent:content:read", "member:accept", "member:invite"}
 
 func (a registration) discoveryURL() string {
 	return strings.TrimRight(a.Issuer, "/") + "/.well-known/openid-configuration"
@@ -41,11 +53,21 @@ func (cli console) applicationCommand(ctx context.Context, a action, c connectio
 	if a.name == "app verify" {
 		return cli.verifyApplication(ctx, app, issuerCA, r.RequestID)
 	}
-	// Select public fields for the developer handoff, including for disabled registrations.
-	return cli.print(map[string]any{"api_url": c.URL, "application_id": app.ID, "organization_id": app.Tenant, "issuer": app.Issuer,
+	// Select public fields for the developer handoff, including for disabled
+	// registrations (docs/api/app-connection.schema.json).
+	handoff := map[string]any{"api_url": c.URL, "application_id": app.ID, "organization_id": app.Tenant, "issuer": app.Issuer,
 		"discovery_url": app.discoveryURL(), "client_id": app.ClientID, "audience": app.Audience,
 		"redirect_uris": app.RedirectURIs, "policy_ids": app.Policies, "status": app.Status,
-		"response_type": "code", "code_challenge_method": "S256"}, r.RequestID)
+		"response_type": "code", "code_challenge_method": "S256", "scopes": appScopes}
+	if app.PolicyDetails != nil {
+		for _, pol := range app.PolicyDetails {
+			if pol.ID == "" || pol.AllowedTeams == nil || pol.ManagerIDs == nil {
+				return errors.New("invalid application connection response")
+			}
+		}
+		handoff["policies"] = app.PolicyDetails
+	}
+	return cli.print(handoff, r.RequestID)
 }
 
 func httpsEndpoint(raw string) bool {

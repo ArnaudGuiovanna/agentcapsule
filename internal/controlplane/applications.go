@@ -115,20 +115,58 @@ func (a *Accounts) ListApplications(ctx context.Context, p Principal, after stri
 	return items, commit(ctx, tx)
 }
 
-func (a *Accounts) ShowApplication(ctx context.Context, p Principal, id string) (Application, error) {
+// ApplicationPolicy is what a manager needs from an applied policy to
+// invite (policy_id, team_id): signed-in members cannot read teams.
+type ApplicationPolicy struct {
+	ID           string   `json:"id"`
+	AllowedTeams []string `json:"allowed_teams"`
+	ManagerIDs   []string `json:"manager_ids"`
+}
+
+// ApplicationDetail is the owner's view of one registration.
+type ApplicationDetail struct {
+	Application
+	Policies []ApplicationPolicy `json:"policies"`
+}
+
+func (a *Accounts) ShowApplication(ctx context.Context, p Principal, id string) (ApplicationDetail, error) {
 	tx, err := a.store.begin(ctx)
 	if err != nil {
-		return Application{}, err
+		return ApplicationDetail{}, err
 	}
 	defer rollback(tx)
 	if err = appAdmin(ctx, tx, p); err != nil {
-		return Application{}, err
+		return ApplicationDetail{}, err
 	}
 	v, err := readApp(ctx, tx, p.TenantID, id)
 	if err != nil {
-		return v, err
+		return ApplicationDetail{Application: v}, err
 	}
-	return v, commit(ctx, tx)
+	d := ApplicationDetail{Application: v, Policies: []ApplicationPolicy{}}
+	rows, err := tx.Query(ctx, "SELECT id,spec FROM app_policies WHERE tenant_id=$1 AND app_id=$2 AND applied ORDER BY id", p.TenantID, id)
+	if err != nil {
+		return d, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var pol ApplicationPolicy
+		var spec PolicySpec
+		if err = rows.Scan(&pol.ID, &spec); err != nil {
+			return d, err
+		}
+		pol.AllowedTeams, pol.ManagerIDs = spec.AllowedTeams, spec.ManagerIDs
+		if pol.AllowedTeams == nil {
+			pol.AllowedTeams = []string{}
+		}
+		if pol.ManagerIDs == nil {
+			pol.ManagerIDs = []string{}
+		}
+		d.Policies = append(d.Policies, pol)
+	}
+	if err = rows.Err(); err != nil {
+		return d, err
+	}
+	return d, commit(ctx, tx)
 }
 
 type IssuedApplication struct {

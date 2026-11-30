@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:agentcapsule:schema:app-connection:1",
+  "title": "AgentCapsule application connection",
+  "description": "The file `agentcapsule app connection APP_ID --output-file FILE` writes for an application's developer. It holds public configuration only. `data` is the handoff; the SDK accepts the whole file or `data`.",
+  "type": "object",
+  "required": ["version", "observed_at", "data"],
+  "additionalProperties": false,
+  "properties": {
+    "version": {"const": 1},
+    "context": {"type": "string", "description": "The CLI context that read the registration."},
+    "observed_at": {"type": "string", "description": "RFC 3339 time of the read."},
+    "request_id": {"type": "string"},
+    "data": {"$ref": "#/$defs/connection"}
+  },
+  "$defs": {
+    "connection": {
+      "type": "object",
+      "required": ["api_url", "application_id", "organization_id", "issuer", "discovery_url", "client_id", "audience",
+        "redirect_uris", "policy_ids", "status", "response_type", "code_challenge_method", "scopes"],
+      "additionalProperties": false,
+      "properties": {
+        "api_url": {"type": "string", "pattern": "^https://", "description": "The PaaS API origin."},
+        "application_id": {"type": "string", "minLength": 1},
+        "organization_id": {"type": "string", "minLength": 1},
+        "issuer": {"type": "string", "pattern": "^https://", "description": "The OIDC issuer members sign in with."},
+        "discovery_url": {"type": "string", "pattern": "^https://.*/\\.well-known/openid-configuration$"},
+        "client_id": {"type": "string", "minLength": 1, "description": "The public OIDC client of the application."},
+        "audience": {"type": "string", "minLength": 1, "description": "The audience the API requires in access tokens."},
+        "redirect_uris": {"type": "array", "minItems": 1, "items": {"type": "string", "pattern": "^https://"}},
+        "policy_ids": {"type": "array", "items": {"type": "string"}, "description": "Applied assignment policies."},
+        "policies": {
+          "type": "array",
+          "description": "Applied policies with what a manager needs to invite: the policy ID and one of its allowed teams. A signed-in member cannot read teams.",
+          "items": {"$ref": "#/$defs/policy"}
+        },
+        "status": {"enum": ["active", "disabled"]},
+        "response_type": {"const": "code"},
+        "code_challenge_method": {"const": "S256"},
+        "scopes": {
+          "type": "array",
+          "description": "The scopes to request at sign-in.",
+          "items": {"enum": ["openid", "email", "org:read", "agent:read", "agent:invoke", "agent:content:read", "member:accept", "member:invite"]}
+        }
+      }
+    },
+    "policy": {
+      "type": "object",
+      "required": ["id", "allowed_teams", "manager_ids"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"type": "string", "minLength": 1},
+        "allowed_teams": {"type": "array", "items": {"type": "string"}, "description": "Team IDs an invitation of this policy may name."},
+        "manager_ids": {"type": "array", "items": {"type": "string"}, "description": "Members who may invite with this policy from the application."}
+      }
+    }
+  }
+}
