@@ -652,7 +652,11 @@ On reconnect, send the last received event ID in `Last-Event-ID`
 an inline result starts its retention clock.
 
 The server rechecks access on policy changes and every ten seconds. A
-`revoked` event ends the subscription. Idle streams receive a heartbeat
+`revoked` event ends the subscription. Its data says why:
+`{"reason":"credential_expired"}` when the caller's token reached its
+`exp`, by PostgreSQL's clock: sign in again, then reconnect with
+`Last-Event-ID`; `{"reason":"access_changed"}` otherwise. Servers before
+v0.1.19 send `{}`. Idle streams receive a heartbeat
 every 15 seconds. Reconnect after the server's 15-minute deadline.
 
 ## Directory publication (INT-02)

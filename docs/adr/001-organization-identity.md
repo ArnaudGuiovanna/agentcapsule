@@ -521,3 +521,51 @@ concurrent index builds on a dedicated migration connection. Its ledger row
 commits after PostgreSQL reports a valid index. A canceled build can leave an
 invalid index, which a retry repairs after checking its definition. The
 upgrade sequence is in [the host guide](../cli-host.md#rolling-postgresql-upgrades).
+
+## Changes for the SDK APP
+
+The TypeScript SDK's audit (`docs/plan-sdk.md`, lot 1) asked four changes of
+the application access this ADR describes. None widens what an
+application's token may do: its six scopes stay the ceiling.
+
+1. **Unactivated subjects** (SDK-10). A member's token whose subject has no
+   active activation got the 401 of a bad credential, counted against its
+   source's failed authentications: members behind one address who had not
+   accepted their invitation yet could lock the others out, and a client
+   could not tell "accept your invitation" from "sign in again". Now a
+   token that is valid in every respect (signature, issuer, client
+   approval, application, key generation, times, organization) and whose
+   subject never had an activation of that application answers 403
+   `activation_required`. The lookup is of the token's own subject only.
+   It is not a failed authentication: the request limits charge it to the
+   principal the subject becomes on accepting an invitation, and to its
+   organization. A departed member (activation disabled), a revoked
+   application and a withdrawn client keep their 401.
+2. **Enterprise identity providers** (SDK-18). Without a `scope` claim, the
+   verifier reads `scp`, a space-separated string (Microsoft Entra ID) or an
+   array of strings (Okta), under the same six-scope ceiling; `scope`, when
+   present, wins. `iat` and `nbf` may be up to 30 seconds ahead, in the
+   verifier and in PostgreSQL's time check, so that an issuer whose clock
+   runs a little ahead does not refuse every new token; `exp` has no
+   leeway. The `typ` rule is unchanged: RFC 9068's header `at+jwt` or
+   Keycloak's claim `typ: Bearer`. A Microsoft Entra ID v2 access token,
+   header `typ: JWT` and no `typ` claim, is refused: nothing in it tells it
+   from an ID token or another JWT of the same issuer, which could then
+   stand in for an access token.
+3. **Browser access** (SDK-01). The API answers CORS for the origins of the
+   redirect URIs of the active applications only, from a set it keeps in
+   memory and reloads at each organization policy notification and every
+   30 seconds. Preflights cost no SQL and no authentication; no answer
+   allows credentials, since tokens are bearers
+   ([README](../api/README.md)).
+4. **Activations for the backend** (SDK-08). The backend token
+   (`application:sync`) lists its registration's activations, and each
+   activation names the invitation whose acceptance created it (migration
+   `app-activation-invitation`). No new scope.
+
+Tests: `TestApplicationTokenScopes`, `TestApplicationTokenType`,
+`TestApplicationTokenClockLeeway` (unit);
+`TestUnactivatedApplicationSubjectIsAskedToAcceptAnInvitation`,
+`TestUnactivatedApplicationSubjectIsNotAFailedAuthentication`,
+`TestApplicationOriginsFollowRegistrations`,
+`TestApplicationBackendListsItsActivations` (PostgreSQL).

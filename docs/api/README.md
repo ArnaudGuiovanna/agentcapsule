@@ -138,6 +138,61 @@ One caller must not starve the others:
 - `agentcapsule_api_limited_requests_total{limit}` counts the refusals, and
   each failed authentication writes an `authentication_failed` event with a
   pseudonym of its source, never the address ([observability.md](../observability.md#events)).
+- A verified application token whose subject has not accepted an
+  invitation yet answers `403 activation_required`
+  ([applications.md](applications.md#provision-the-member-from-monapp)). It
+  is no failed authentication of its source: it is charged to the
+  principal the subject will become, and to its organization.
+
+**Version** (TypeScript SDK audit, SDK-06). `GET /v1/version` needs no
+credential and is never limited:
+
+```json
+{"api_major":1,"cli_protocol":1,"release":"v0.1.19","api_version":"0.1.19"}
+```
+
+`api_major` changes only when the API removes a route or a field, or
+changes what one means; within it the contract only grows: new operations,
+new optional fields, new enumeration values. `release` is the release the
+server was built for (`development` for an unstamped build), and
+`api_version` the `info.version` of the [contract](../../openapi/openapi.yaml)
+it implements. An operation added after v0.1.18 names its first release in
+the contract's `x-since`. Servers before v0.1.19 send neither `release` nor
+`api_version`. `cli_protocol` is the CLI's.
+
+**Browser access (CORS)** (SDK-01, [ADR 001](../adr/001-organization-identity.md#changes-for-the-sdk-app)).
+The API answers cross-origin requests from the origins of the redirect URIs
+of the registered applications that are active, and from no other origin.
+An application is active while it is not revoked, its signing keys are
+current, the platform operator's approval of its client stands and its
+organization is active. A redirect URI's origin is `https://`, its host in
+lower case and its port unless 443: `https://monapp.acme.test/signin/callback`
+allows `https://monapp.acme.test`.
+
+- A preflight (`OPTIONS` under `/v1/` with `Origin` and
+  `Access-Control-Request-Method`) from an allowed origin, for `GET`,
+  `POST`, `PUT` or `DELETE` and the request headers `Authorization`,
+  `Content-Type`, `Idempotency-Key`, `Last-Event-ID`, `X-Attachment-Name`
+  and `X-Content-SHA256`, answers `204` with
+  `Access-Control-Allow-Origin` (the origin), `Access-Control-Allow-Methods`,
+  `Access-Control-Allow-Headers`, `Access-Control-Max-Age: 600` and
+  `Vary`. Any other preflight answers `403 cors_not_allowed` without a CORS
+  header. A preflight is answered before authentication and the request
+  limits, without SQL, and never counts as a failed authentication.
+- Every other answer to an allowed origin, errors, event streams and
+  downloads included, carries `Access-Control-Allow-Origin` and
+  `Access-Control-Expose-Headers: Retry-After, X-Request-ID,
+  Idempotency-Replayed, WWW-Authenticate, Content-Disposition,
+  X-Content-SHA256`. Every answer under `/v1/` carries `Vary: Origin`.
+- No answer carries `Access-Control-Allow-Credentials`: the credential is a
+  bearer token, never a cookie.
+- Each API process keeps the origins in memory. It loads them at start,
+  again when any organization's policy changes (an application registered,
+  rotated or revoked, a client approval withdrawn), at most once a second,
+  and every 30 seconds; a failed reload keeps the origins it had. A browser
+  may keep a preflight's answer for 10 minutes, but once an application is
+  revoked the next answer to its pages has no `Access-Control-Allow-Origin`,
+  so they cannot read it.
 
 **Tenant audit trail.** `GET /v1/audit` (scope `audit:read`, role `org_owner`,
 `org_admin` or `auditor`) lists the organization's events with an opaque

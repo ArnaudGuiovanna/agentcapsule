@@ -4293,7 +4293,14 @@ components:
     RevokedEvent:
       type: object
       additionalProperties: false
-      description: The caller's rights failed during the subscription; the server then closes.
+      description: >-
+        The caller's rights failed during the subscription; the server then
+        closes. reason is credential_expired when the caller's credential
+        reached its exp, by PostgreSQL's clock: sign in again, then resume
+        with Last-Event-ID. It is access_changed otherwise. Since v0.1.19;
+        older servers send {}.
+      properties:
+        reason: {type: string, enum: [credential_expired, access_changed]}
     PlatformSession:
       type: object
       required: [id, kind, account, expires_at, status]
