@@ -33,3 +33,4 @@ export {
   type TruncatedEvent,
 } from "./person/follow.js";
 export type * from "./person/types.js";
+export * from "./oidc/index.js";
