@@ -136,6 +136,9 @@ describe("requests", () => {
     const t = transport(server);
     await assert.rejects(t.json({ method: "GET", path: "https://elsewhere.test/v1/x" }), AgentCapsuleError);
     await assert.rejects(t.json({ method: "GET", path: "/v1/../admin" }), AgentCapsuleError);
+    for (const path of ["/v1/agents/", "/v1//agents", "/v1/agents/a%2Fb", "/v1/agents/a%5cb", "/v1/agents?x=1"]) {
+      await assert.rejects(t.json({ method: "GET", path }), (e: unknown) => e instanceof AgentCapsuleError && e.code === "invalid_argument", path);
+    }
   });
 });
 

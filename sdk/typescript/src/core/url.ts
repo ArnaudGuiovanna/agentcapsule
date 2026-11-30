@@ -64,9 +64,19 @@ export function apiPath(strings: TemplateStringsArray, ...segments: Array<string
   return out;
 }
 
-/** Throws unless the path is a clean absolute API path under /v1/. */
+/**
+ * Throws unless the path is a canonical API path under /v1/: no query,
+ * fragment, empty or dot segment, trailing slash or encoded slash, which the
+ * API refuses with 400 invalid_path.
+ */
 export function checkApiPath(path: string): string {
-  if (!path.startsWith("/v1/") || /[?#\\\s]/.test(path) || path.includes("//") || path.split("/").some((s) => s === "." || s === "..")) {
+  const segments = path.split("/");
+  if (
+    !path.startsWith("/v1/") ||
+    /[?#\\\s]/.test(path) ||
+    /%2f|%5c/i.test(path) ||
+    segments.slice(1).some((s) => s === "" || s === "." || s === "..")
+  ) {
     throw new AgentCapsuleError("invalid_argument", "an API path is a clean path under /v1/, without query or fragment");
   }
   return path;
