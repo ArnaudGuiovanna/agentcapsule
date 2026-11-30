@@ -289,7 +289,9 @@ func TestAppRegisterPinsConfirmedIssuerKeys(t *testing.T) {
 		t.Fatal("--key-fingerprint accepted with explicit keys")
 	}
 	var problem usageError
-	if err := run(t.Context(), []string{"--context", "test", "app", "show", "app_1", "--key-fingerprint", fingerprint}, nil, io.Discard, io.Discard); !errors.As(err, &problem) {
-		t.Fatal("--key-fingerprint accepted outside app register", err)
+	for _, args := range [][]string{{"--context", "test", "app", "show", "app_1"}, {"context", "use", "test"}, {"identity", "show", "--key-file", "k.pem"}} {
+		if err := run(t.Context(), append(args, "--key-fingerprint", fingerprint), nil, io.Discard, io.Discard); !errors.As(err, &problem) {
+			t.Fatal("--key-fingerprint accepted outside app register", args, err)
+		}
 	}
 }

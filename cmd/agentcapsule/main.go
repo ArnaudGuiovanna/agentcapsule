@@ -108,6 +108,10 @@ func run(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 	if err != nil {
 		return usageError{err}
 	}
+	register := len(pos) >= 2 && pos[0] == "app" && pos[1] == "register"
+	if len(fingerprints) > 0 && !register {
+		return usageError{errors.New("--key-fingerprint applies to app register")}
+	}
 	help := o.take("help") != ""
 	if len(pos) > 0 && pos[0] == "pi" && (len(pos) == 1 || help) || len(pos) > 1 && pos[0] == "help" && pos[1] == "pi" {
 		_, err = io.WriteString(out, piHelp)
@@ -203,12 +207,8 @@ func run(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 	}
 	key := o.take("idempotency-key")
 	var issuerCA string
-	register := len(pos) >= 2 && pos[0] == "app" && pos[1] == "register"
 	if len(pos) >= 2 && pos[0] == "app" && (pos[1] == "verify" || register) {
 		issuerCA = o.take("issuer-ca")
-	}
-	if len(fingerprints) > 0 && !register {
-		return usageError{errors.New("--key-fingerprint applies to app register")}
 	}
 	// Confirm an issuer's keys on a terminal unless the registration reads stdin.
 	var prompt io.Reader

@@ -80,3 +80,14 @@ func TestHelperSourceCarriesTheOIDCAdministration(t *testing.T) {
 		t.Fatal("the OIDC administration must precede the controller")
 	}
 }
+
+func TestRealmAndEnrollmentAskSudoForTheHelperOnly(t *testing.T) {
+	for args, want := range map[string]bool{
+		"host oidc client list": true, "host oidc user create alice": true, "host enrollment issue": true,
+		"host oidc": true, "host pi enable": false, "host operation show host_1": false, "install": false, "host": false,
+	} {
+		if sudoHelperOnly(strings.Fields(args)) != want {
+			t.Errorf("%s: want %v", args, want)
+		}
+	}
+}

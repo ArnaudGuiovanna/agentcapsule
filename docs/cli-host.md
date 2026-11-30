@@ -133,8 +133,9 @@ Keycloak listens on loopback only: its public port is served by
 `agentcapsule-oidc-edge`, which forwards the realms' pages and endpoints and
 nothing of the administration. Manage the realm `agentcapsule` from the
 workstation with `agentcapsule host oidc`, run as root on the host like the
-other host commands (`--ssh admin@host`). No console step is needed to link
-an application.
+other host commands (`--ssh admin@host`). In a local terminal it asks for
+sudo for the helper only, so files it writes stay yours. No console step is
+needed to link an application.
 
 | Command | Effect |
 |---|---|

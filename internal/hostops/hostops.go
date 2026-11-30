@@ -83,6 +83,9 @@ func RunWithInput(ctx context.Context, args []string, input map[string]string, s
 	// The Pi receipt is normally redirected to a file. Sudo prompts on the
 	// controlling terminal and leaves this machine-readable output intact.
 	enablePi := len(forwarded) >= 3 && slices.Equal(forwarded[:3], []string{"host", "pi", "enable"})
+	// The same for the realm and enrollment commands: the CLI keeps the
+	// workstation user's files, such as the enrollment output.
+	helperOnly := enablePi || sudoHelperOnly(forwarded)
 	if followInstall {
 		fmt.Fprintln(stderr, "Preparing the local Agent Capsule installation (system services, storage and a demonstration agent).")
 		if !slices.Contains(forwarded, "--plan-only") {
@@ -105,7 +108,7 @@ func RunWithInput(ctx context.Context, args []string, input map[string]string, s
 		if runtime.GOOS != "linux" {
 			return errors.New("use --ssh USER@HOST to select the Linux KVM host")
 		}
-		cmd, err = localController(ctx, forwarded, encoded, followInstall || (prompt && enablePi), stdin, stdout, stderr)
+		cmd, err = localController(ctx, forwarded, encoded, followInstall || (prompt && helperOnly), stdin, stdout, stderr)
 		if err != nil || cmd == nil {
 			return err
 		}
@@ -127,4 +130,10 @@ func RunWithInput(ctx context.Context, args []string, input map[string]string, s
 		return fmt.Errorf("host command: %w", err)
 	}
 	return nil
+}
+
+// sudoHelperOnly selects the commands whose helper alone asks for sudo in a
+// local terminal.
+func sudoHelperOnly(args []string) bool {
+	return len(args) >= 2 && args[0] == "host" && (args[1] == "oidc" || args[1] == "enrollment")
 }
