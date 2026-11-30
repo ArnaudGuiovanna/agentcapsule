@@ -29,8 +29,8 @@ func TestAWorkerWithAHelperDelegatesWhatNeedsRoot(t *testing.T) {
 		t.Fatal("the host driver does not use the helper", err)
 	}
 	sb, err := c.inspection(false)
-	if err != nil || sb.Delegate == nil || sb.UID != 0 {
-		t.Fatal("inspections do not go to the helper", sb, err)
+	if err != nil || sb.Delegate != c.HelperClient() || sb.UID != c.Registry.InspectionUID || sb.GID != c.Registry.InspectionUID {
+		t.Fatal("expected inspection by the configured helper with the reserved UID and GID", sb, err)
 	}
 	if err = c.CheckAccount(); (os.Geteuid() == 0) != errors.Is(err, ErrRootWithHelper) {
 		t.Fatal(err)
