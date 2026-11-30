@@ -382,6 +382,13 @@ available HTTPS mirror using Ubuntu's signed indexes. A signature or digest
 mismatch requires investigation. [First rehearsal](https://github.com/ArnaudGuiovanna/agentcapsule/actions/runs/46424160995)
 and [CI results for the same commit](https://github.com/ArnaudGuiovanna/agentcapsule/actions/runs/46424108238).
 
+The [next rehearsal](https://github.com/ArnaudGuiovanna/agentcapsule/actions/runs/46434272774)
+verified both guest disks and the signed Linux base on GitHub. When reproducing
+a script failure, use the runner's Python version. The backup tests passed on
+Python 3.14 but failed on 3.12 because the two versions spell the same local
+file URL differently (`+` and `%2B`). Comparing the decoded fixture URLs
+preserves the check of which mirror supplied the file.
+
 Repository settings that the workflow assumes but does not create: a tag
 ruleset that lets only maintainers create `v*` tags and forbids moving or
 deleting them, the `release` environment below, and Actions allowed to create
