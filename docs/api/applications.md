@@ -6,16 +6,16 @@ The sysadmin installs the identity provider. An Acme owner registers one OAuth c
 
 Send requests to the installation's HTTPS URL. The API accepts JSON. All mutations require an `Idempotency-Key` header. Check the HTTP status before interpreting a response. Read `code` from `application/problem+json` on an error.
 
-The platform operator first approves the application's OIDC client, its issuer and client ID, for Acme. A client is approved for one organization at most, and a member's token reaches only the application of the organization its client is approved for. In the bundled Keycloak realm, one issuer for the whole installation, the operator creates each client for one organization and approves it for that organization. [Decision](../adr/001-organization-identity.md#application-clients-approved-by-the-platform-operator-sec-1b-finding-s-10)
+The platform operator first approves the application's OIDC client, its issuer and client ID, for Acme. A client is approved for one organization at most, and a member's token reaches only the application of the organization its client is approved for. In the bundled Keycloak realm, one issuer for the whole installation, the operator creates each client for one organization (`agentcapsule host oidc client create`) and approves it for that organization. [Decision](../adr/001-organization-identity.md#application-clients-approved-by-the-platform-operator-sec-1b-finding-s-10)
 
 | Actor and command | HTTP request | Success |
 |---|---|---|
 | Platform operator, `organization approve-client ORG_ID --file client.json` | `POST /v1/organizations/{id}/application-clients` with `{"issuer":"…","client_id":"monapp"}`, platform credential | 201 approval ID; 200 for a client approved for Acme already |
 | Platform operator, `organization clients ORG_ID` | `GET /v1/organizations/{id}/application-clients` | Acme's approved clients, `approved_by` the platform account or `migration` |
 | Platform operator, `organization withdraw-client ORG_ID APPROVAL_ID` | `POST /v1/organizations/{id}/application-clients/{approval_id}/withdraw` with `{}` | Approval withdrawn; the application registered for the client disabled, with its `revocations` |
-| Acme owner, `app register monapp --config monapp.yaml --output-file backend.json` | `POST /v1/applications`, identity:manage | 201, application ID, OIDC parameters and backend token |
-| Acme owner, `app show <id>` | `GET /v1/applications/{id}` | Public client configuration, pinned public keys, applied policy IDs |
-| Acme owner, `app connection <id> --output-file monapp-public.json` | `GET /v1/applications/{id}` | Developer handoff with HTTPS API and issuer discovery URLs, organization and application IDs, audience, client ID, callbacks, PKCE method and applied policy IDs in `.data` |
+| Acme owner, `app register monapp --config monapp.yaml [--issuer-ca PEM_FILE] [--key-fingerprint SHA256:...] --output-file backend.json` | Without `verification_keys`: HTTPS discovery and JWKS at the issuer, then `POST /v1/applications`, identity:manage | 201, application ID, OIDC parameters and backend token |
+| Acme owner, `app show <id>` | `GET /v1/applications/{id}` | Public client configuration, pinned public keys, applied policy IDs, and `policies` with each one's `allowed_teams` and `manager_ids` |
+| Acme owner, `app connection <id> --output-file monapp-public.json` | `GET /v1/applications/{id}` | Developer handoff with HTTPS API and issuer discovery URLs, organization and application IDs, audience, client ID, callbacks, PKCE method, the scopes to request and the applied policies with their allowed teams and managers in `.data` ([schema](app-connection.schema.json)) |
 | Acme owner, `app verify <id> [--issuer-ca PEM_FILE]` | `GET /v1/applications/{id}`, then HTTPS discovery and JWKS at the issuer | Active registration, matching issuer and pinned RSA signing keys, advertised code flow and PKCE method |
 | Acme owner, `app rotate <id> --output-file backend-next.json` | `POST /v1/applications/{id}/rotate` with `{}` or new `verification_keys` | Updated token, previous backend tokens revoked |
 | Acme owner, `app revoke <id>` | `POST /v1/applications/{id}/revoke` with `{}` | Integration disabled, including current member sessions |
@@ -23,7 +23,7 @@ The platform operator first approves the application's OIDC client, its issuer a
 | Acme owner, `assignment-policy apply --plan <id>` | `POST /v1/assignment-policies/{id}/apply` with `{}` | Effective policy with shared team grants after validation |
 | Acme owner, `access explain --member <id> --agent <id>` | `GET /v1/access/explain?member=<id>&agent=<id>` | Effective permissions, source team/policy/assignment IDs |
 
-Example registration body (replace the key with the real RSA public modulus of the issuer's signing key).
+Example registration body. With `agentcapsule app register`, leave `verification_keys` out: the CLI reads the issuer's discovery document and JWKS over HTTPS, keeps the RS256 signing keys (`use` `sig`, 2,048–8,192 bits), prints each key's `kid` and RFC 7638 SHA-256 fingerprint and adds them once confirmed. Confirm in a terminal, or pass each fingerprint with `--key-fingerprint SHA256:...` (repeat it per key). A missing, extra or unpublished fingerprint refuses the registration. For the bundled realm, `host oidc client create` prints the same fingerprints on the host.
 
 ```json
 {
@@ -36,7 +36,7 @@ Example registration body (replace the key with the real RSA public modulus of t
 }
 ```
 
-Extract `kid`, `n`, `e` and `kty` from the trusted issuer's HTTPS JWKS. The API accepts pinned RS256 signing keys of 2,048–8,192 bits and supports overlapping keys. Configure the exact same redirect URIs at the IdP. Each issuer/client pair identifies one environment and organization. Without the operator's approval for Acme, registration returns 403 `application_client_not_approved`, the same answer whether another organization holds the client or none does. A 409 `invalid_transition` concerns Acme's own applications: the name, or the client already registered. The owner can list registrations with `after` and `limit` (1–100). Export the public connection after applying the policy.
+Without the CLI, or with a registration file that already has `verification_keys`, extract `kid`, `n`, `e` and `kty` from the trusted issuer's HTTPS JWKS and replace the example key. The API accepts pinned RS256 signing keys of 2,048–8,192 bits and supports overlapping keys. Configure the exact same redirect URIs at the IdP. Each issuer/client pair identifies one environment and organization. Without the operator's approval for Acme, registration returns 403 `application_client_not_approved`, the same answer whether another organization holds the client or none does. A 409 `invalid_transition` concerns Acme's own applications: the name, or the client already registered. The owner can list registrations with `after` and `limit` (1–100). Export the public connection after applying the policy.
 
 Withdrawing an approval disables the application registered for its client at once, like `app revoke`; the operator can then approve the client for another organization, and Acme cannot register it again. Installations updated from v0.1.0 keep their registrations: the update approved each one's client for its organization (`approved_by` `migration`). Review them with `organization clients` and withdraw one an organization should not hold.
 
