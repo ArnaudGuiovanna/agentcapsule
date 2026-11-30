@@ -17,7 +17,7 @@ qualification on 2026-11-21. [Acceptance matrix](docs/acceptance.md)
 Qualification on real servers, recovery between two physical hosts and
 release validation remain unfinished.
 
-The [CLI implementation plan](docs/plan-cli.md) covers distribution, platform administration and application onboarding. It defines the HTTP contract for the future SDK APP.
+The [CLI implementation plan](docs/plan-cli.md) covers distribution, platform administration and application onboarding. It defines the HTTP contract for the future SDK APP. The [SDK plan](docs/plan-sdk.md) delivers that SDK APP in TypeScript.
 
 Status words used below:
 
