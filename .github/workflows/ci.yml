@@ -616,3 +616,41 @@ jobs:
           those checks as failed and the worker refuses to start. The Directory and
           the SLIM node (Docker) and the authorities' replica are not installed.
           EOF
+
+  sdk-typescript:
+    name: TypeScript SDK on Node.js ${{ matrix.node }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        # 20.20.2: the oldest line the package supports (engines). 26.13.1:
+        # the current LTS, which the release builds the package with
+        # (NODE_VERSION in release.yml).
+        node: ['20.20.2', '26.13.1']
+    steps:
+      - name: Check out sources
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up pinned Node.js, without any cache
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ matrix.node }}
+          package-manager-cache: false
+
+      - name: Install, build, test, and check the types generated from the contract
+        working-directory: sdk/typescript
+        run: |
+          # The tests read internal/api/telemetry.go: the checkout is the whole tree.
+          npm ci --no-audit --no-fund
+          npm run build
+          npm test
+          npm run check-generated
+
+      - name: Package as the release does, twice, and import both entry points from the tarball
+        if: matrix.node == '26.13.1'
+        run: |
+          # scripts/build-sdk-package.py: the release runs it with --version.
+          python3 scripts/build-sdk-package.py --twice --smoke --output "$RUNNER_TEMP/sdk-package"

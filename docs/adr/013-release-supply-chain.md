@@ -353,3 +353,28 @@ database and the repository's matching logic agreed. They are removed; the
 "OpenSSL 3.5.9" section above describes the entries as they were. Each audit
 now warns 21 days before an entry expires; an expired entry still fails it,
 and no expiry goes beyond 90 days.
+
+## Changes for the SDK APP
+
+### The TypeScript SDK package (SDK-06, lot 8 of the SDK plan)
+
+Decision 6 grows: a release also publishes `agentcapsule-sdk-X.Y.Z.tgz`,
+the npm tarball of `@agentcapsule/sdk`, and `sdk-build.json`. The package is
+built from a `git archive` of the tag, twice, and both builds must have the
+same SHA-256 (decision 4); `SHA256SUMS`, its signature and the provenance
+cover it like every other file (decision 5). The committed `package.json`
+stays `private` with a placeholder version; the release writes the
+publishable one in a staged copy and refuses a runtime dependency.
+
+The release also enforces the version rule: the tag's `MAJOR.MINOR.PATCH`
+must be the contract's `info.version`, and `agentcapsule-api` is stamped
+with the tag (`internal/api.Release`, answered by `GET /v1/version`) as the
+CLI already was (`internal/hostops.Version`).
+
+npm publication is optional, after the GitHub release, and only when the
+repository variable `NPM_PUBLISH` is `true`. It uses npm trusted publishing
+from the `release` environment: no npm token exists, and npm's own
+provenance names the same workflow. Its failure leaves the GitHub release
+published. One exception to decision 1: Node.js is pinned by exact version
+through `actions/setup-node` (pinned by commit), not by the digest of its
+archive. [docs/release.md](../release.md#the-sdk-on-npm)
