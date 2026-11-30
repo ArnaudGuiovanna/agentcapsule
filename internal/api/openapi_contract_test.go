@@ -128,7 +128,7 @@ func schemes(op map[string]any) []string {
 	}
 	out := []string{}
 	for _, requirement := range list {
-		for name := range requirement.(map[string]any) {
+		for name := range asMap(requirement) {
 			out = append(out, name)
 		}
 	}
@@ -145,7 +145,7 @@ func legacyOperation(op map[string]any) bool { return op["x-agentcapsule-domain"
 // agentcapsule-api refuses, is listed on the legacy domain only.
 func TestOpenAPISecurityMatchesTheMatrix(t *testing.T) {
 	doc := loadOpenAPI(t)
-	declared, _ := doc.root["components"].(map[string]any)["securitySchemes"].(map[string]any)
+	declared := asMap(asMap(doc.root["components"])["securitySchemes"])
 	if root := schemes(doc.root); slices.Contains(root, "bearer") {
 		t.Error("the document's default security names the legacy bearer:", root)
 	}
@@ -254,7 +254,7 @@ func TestOpenAPILegacyDomainIsMarked(t *testing.T) {
 	matrix := matrixOperations(t, doc)
 	tags := map[string]bool{}
 	for _, tag := range asList(doc.root["tags"]) {
-		name, _ := tag.(map[string]any)["name"].(string)
+		name, _ := asMap(tag)["name"].(string)
 		tags[name] = true
 	}
 	if !tags["legacy"] {
@@ -282,9 +282,9 @@ func TestOpenAPILegacyDomainIsMarked(t *testing.T) {
 		}
 		doc.reachSchemas(o.op, reached)
 	}
-	schemas, _ := doc.root["components"].(map[string]any)["schemas"].(map[string]any)
+	schemas := asMap(asMap(doc.root["components"])["schemas"])
 	for _, name := range sortedKeys(schemas) {
-		schema, _ := schemas[name].(map[string]any)
+		schema := asMap(schemas[name])
 		legacy := schema["x-agentcapsule-domain"] == "legacy"
 		switch {
 		case reached[name] && legacy:
@@ -422,10 +422,10 @@ func writtenProblemCodes(t *testing.T) []string {
 // answer, so that no error is untyped.
 func TestOpenAPIProblemModel(t *testing.T) {
 	doc := loadOpenAPI(t)
-	components, _ := doc.root["components"].(map[string]any)
-	schemas, _ := components["schemas"].(map[string]any)
-	problem, _ := schemas["Problem"].(map[string]any)
-	props, _ := problem["properties"].(map[string]any)
+	components := asMap(doc.root["components"])
+	schemas := asMap(components["schemas"])
+	problem := asMap(schemas["Problem"])
+	props := asMap(problem["properties"])
 	if got := stringList(problem["required"]); !slices.Equal(got, []string{"code", "status", "title", "type"}) {
 		t.Error("Problem requires", got)
 	}
@@ -442,7 +442,7 @@ func TestOpenAPIProblemModel(t *testing.T) {
 		t.Error("the Problem answer is not the Problem schema:", media["schema"])
 	}
 
-	code, _ := schemas["ProblemCode"].(map[string]any)
+	code := asMap(schemas["ProblemCode"])
 	if code["type"] != "string" || code["enum"] != nil {
 		t.Error("ProblemCode must be an open string, not a closed enum:", code)
 	}
@@ -458,8 +458,7 @@ func TestOpenAPIProblemModel(t *testing.T) {
 		}
 	}
 	for _, o := range doc.operations() {
-		responses, _ := o.op["responses"].(map[string]any)
-		if o.op["x-agentcapsule-clients"] != nil && responses["default"] == nil {
+		if o.op["x-agentcapsule-clients"] != nil && asMap(o.op["responses"])["default"] == nil {
 			t.Error(o.key(), "is wrapped by a client and declares no default answer")
 		}
 	}
@@ -472,7 +471,7 @@ const requestIDRef = "#/components/headers/X-Request-ID"
 // response.
 func TestOpenAPIResponsesDeclareTheRequestID(t *testing.T) {
 	doc := loadOpenAPI(t)
-	components, _ := doc.root["components"].(map[string]any)
+	components := asMap(doc.root["components"])
 	header := asMap(asMap(components["headers"])["X-Request-ID"])
 	if asMap(header["schema"])["pattern"] != "^[0-9a-f]{32}$" {
 		t.Error("components/headers/X-Request-ID does not describe the request ID:", header)
@@ -483,13 +482,13 @@ func TestOpenAPIResponsesDeclareTheRequestID(t *testing.T) {
 			t.Errorf("%s does not reference %s", where, requestIDRef)
 		}
 	}
-	responses, _ := components["responses"].(map[string]any)
+	responses := asMap(components["responses"])
 	for _, name := range sortedKeys(responses) {
 		check("components/responses/"+name, responses[name])
 	}
 	n := 0
 	for _, o := range doc.operations() {
-		answers, _ := o.op["responses"].(map[string]any)
+		answers := asMap(o.op["responses"])
 		for _, status := range sortedKeys(answers) {
 			check(o.key()+" "+status, answers[status])
 			n++
