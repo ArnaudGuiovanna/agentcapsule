@@ -37,6 +37,31 @@ Le PaaS reste l’autorité : il vérifie l’identité, l’appartenance, les a
 
 Les chantiers 1, 2 et 4 démarrent ensemble. L’audit fixe le chantier 3. Les chantiers 5, 6 et 8 suivent le socle. La recette vient en dernier.
 
+## Résultat de l’audit (chantier 1)
+
+L’audit du 30 novembre 2026 relève 19 écarts, dont 5 bloquants. Chaque écart a sa preuve (fichier et ligne, ou requête HTTP réelle contre une base PostgreSQL jetable) et son chantier.
+
+| Écart | Gravité | Correction | Chantier |
+|---|---|---|---|
+| SDK-01 Pas de CORS : un navigateur ne peut pas appeler l’API | Bloquant | CORS limité aux origines des adresses de retour des applications actives, chargées en mémoire | 3 |
+| SDK-02 Le client Keycloak livré n’a ni origines web, ni rotation des jetons de rafraîchissement, ni retour après déconnexion | Bloquant | Réglages du royaume et de `host oidc client create` | 2 |
+| SDK-03 66 opérations sur 173 sans `operationId` | Bloquant | Noms ajoutés, test d’unicité | 3 |
+| SDK-04 Déclarations de sécurité du contrat différentes du code | Bloquant | Sécurité par opération, extension `x-agentcapsule-clients`, deux appelants de plus dans la matrice des droits | 3 |
+| SDK-05 Routes héritées non marquées | Bloquant | `deprecated`, étiquette `legacy`, test | 3 |
+| SDK-06 Pas de règle de version | Majeur | `info.version` = version de release, `release` et `api_version` dans `/v1/version`, `x-since` | 3, 4, 8 |
+| SDK-07 Suivi en direct : `EventSource` inutilisable, flux coupé à l’expiration du jeton | Majeur | Lecteur `fetch`, renouvellement du jeton, raison du `revoked` | 3, 4, 5 |
+| SDK-08 Le serveur de l’application ne peut pas lister ses activations | Majeur | `GET /v1/applications/{id}/activations` | 3, 6 |
+| SDK-09 Modèle d’erreur non décrit | Majeur | Schéma `Problem`, catalogue des codes, `X-Request-ID` | 3, 4 |
+| SDK-10 Échecs d’authentification comptés par adresse ; personne non activée indiscernable | Majeur | 403 `activation_required`, renouvellement anticipé du jeton | 3, 4, 5 |
+| SDK-11 à SDK-19 | Mineurs | Pagination, idempotence, schémas, demandes en attente, CA privée sous Node, limites, formats, fournisseurs d’identité d’entreprise, fichier remis au développeur | 2 à 5 |
+
+Décisions prises sur les options de l’audit :
+- `revoked` porte une raison (`credential_expired` ou `access_changed`).
+- Une personne jamais activée reçoit 403 `activation_required`, sans compter comme un échec d’authentification. Un départ garde son 401.
+- Pas de curseur `next` : le SDK repart du dernier identifiant reçu.
+- L’API accepte la revendication `scp` et tolère 30 s d’écart d’horloge sur `iat` et `nbf`. La règle `typ` ne change pas : les jetons Microsoft Entra ID v2 restent refusés.
+- Aucune commande ne permettait de réémettre une inscription d’opérateur plateforme sur une installation portable : `agentcapsule host enrollment issue` est ajoutée au chantier 2.
+
 ## Hors périmètre et actions du mainteneur
 
 - Fusion dans `main`, publication d’un tag et répétition de release : sur demande explicite du mainteneur ([procédure](release.md#cut-a-release)).
@@ -47,7 +72,7 @@ Les chantiers 1, 2 et 4 démarrent ensemble. L’audit fixe le chantier 3. Les c
 
 | # | État |
 |---|---|
-| 1 | À faire |
+| 1 | Terminé le 30 novembre 2026 |
 | 2 | À faire |
 | 3 | À faire |
 | 4 | À faire |
