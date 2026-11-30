@@ -1,6 +1,7 @@
 package api
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -502,4 +503,91 @@ func TestOpenAPIResponsesDeclareTheRequestID(t *testing.T) {
 func asMap(v any) map[string]any {
 	m, _ := v.(map[string]any)
 	return m
+}
+
+// successRetryAfter lists the successes that carry Retry-After: the
+// accepted commands' first poll (agents.go, instructions.go, messaging.go)
+// and an activation still preparing (applications.go). TestRBACMatrix
+// checks every success it sees against the contract too.
+var successRetryAfter = []string{
+	"POST /v1/agents 202",
+	"DELETE /v1/agents/{id} 202",
+	"POST /v1/agents/{id}/messages 202",
+	"POST /v1/agents/{id}/invocations 202",
+	"GET /v1/applications/{id}/activations/{activation_id} 200",
+	"POST /v1/agent-requests/{id}/cancel 202",
+}
+
+// declaresHeader reports whether a documented answer declares a header.
+func (d *openAPIDoc) declaresHeader(op map[string]any, status, name string) bool {
+	response := d.resolve(asMap(op["responses"])[status])
+	_, ok := asMap(response["headers"])[name]
+	return ok
+}
+
+// closedAllOfMembers lists where a schema of v closes an allOf member with
+// additionalProperties: false, which makes every combined body invalid.
+func (d *openAPIDoc) closedAllOfMembers(where string, v any, out *[]string) {
+	switch v := v.(type) {
+	case map[string]any:
+		members := asList(v["allOf"])
+		for _, member := range members {
+			// A lone member only describes its reference; it combines nothing.
+			if d.resolve(member)["additionalProperties"] == false && (len(members) > 1 || v["properties"] != nil) {
+				*out = append(*out, where)
+			}
+		}
+		for _, k := range sortedKeys(v) {
+			d.closedAllOfMembers(where+"/"+k, v[k], out)
+		}
+	case []any:
+		for i, x := range v {
+			d.closedAllOfMembers(fmt.Sprintf("%s/%d", where, i), x, out)
+		}
+	}
+}
+
+// SDK-13: shapes a generator turns into the SDK's types. A combined schema
+// stays satisfiable; every replayable success declares
+// Idempotency-Replayed, and those that carry Retry-After declare it; the
+// JSON answers of the operations a client wraps are named schemas; an
+// attachment is any media type.
+func TestOpenAPISchemaShapes(t *testing.T) {
+	doc := loadOpenAPI(t)
+	var closed []string
+	doc.closedAllOfMembers("#", doc.root, &closed)
+	for _, where := range closed {
+		t.Error(where, "combines a schema closed by additionalProperties: false: no body can satisfy it")
+	}
+	ops := map[string]contractOperation{}
+	for _, o := range doc.operations() {
+		ops[o.key()] = o
+		replayable := false
+		for _, p := range asList(o.op["parameters"]) {
+			replayable = replayable || asMap(p)["$ref"] == "#/components/parameters/IdempotencyKey"
+		}
+		for _, status := range sortedKeys(asMap(o.op["responses"])) {
+			if replayable && strings.HasPrefix(status, "2") && !doc.declaresHeader(o.op, status, "Idempotency-Replayed") {
+				t.Errorf("%s %s: takes an Idempotency-Key and does not declare Idempotency-Replayed", o.key(), status)
+			}
+			if o.op["x-agentcapsule-clients"] == nil || !strings.HasPrefix(status, "2") {
+				continue
+			}
+			media := asMap(asMap(doc.resolve(asMap(o.op["responses"])[status])["content"])["application/json"])
+			if media != nil && asMap(media["schema"])["$ref"] == nil {
+				t.Errorf("%s %s: a client's answer is an inline schema: name it in components/schemas", o.key(), status)
+			}
+		}
+	}
+	for _, answer := range successRetryAfter {
+		key, status, _ := strings.Cut(answer[strings.Index(answer, " ")+1:], " ")
+		key = answer[:strings.Index(answer, " ")] + " " + key
+		if o, ok := ops[key]; !ok || !doc.declaresHeader(o.op, status, "Retry-After") {
+			t.Error(answer, "carries Retry-After, which the contract does not declare")
+		}
+	}
+	upload := asMap(asMap(ops["POST /v1/agents/{id}/attachments"].op["requestBody"])["content"])
+	if got := sortedKeys(upload); !slices.Equal(got, []string{"*/*"}) {
+		t.Error("an attachment is any lowercase type/subtype; the contract declares", got)
+	}
 }

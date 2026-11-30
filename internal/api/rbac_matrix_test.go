@@ -1064,6 +1064,7 @@ func TestCorpusOfAnotherOrganizationCannotBeMounted(t *testing.T) {
 // A filtered answer must also name none of the route's hidden resources.
 func TestRBACMatrix(t *testing.T) {
 	f := newRBACFixture(t)
+	doc := loadOpenAPI(t)
 	for i, route := range rbacRoutes {
 		want := strings.Fields(route.Want)
 		for j, actor := range rbacActors {
@@ -1088,6 +1089,10 @@ func TestRBACMatrix(t *testing.T) {
 				continue
 			}
 			if r.Code == route.Success {
+				// A success that names when to come back says so in the contract.
+				if _, op := doc.operation(route.Method, path); r.Header().Get("Retry-After") != "" && !doc.declaresHeader(op, fmt.Sprint(r.Code), "Retry-After") {
+					t.Errorf("%s %s as %s: Retry-After, which openapi/openapi.yaml does not declare", route.Method, route.Path, actor)
+				}
 				// A revoking route reports the records it appended.
 				var answer struct {
 					Revocations []controlplane.AccessRevocation `json:"revocations"`
