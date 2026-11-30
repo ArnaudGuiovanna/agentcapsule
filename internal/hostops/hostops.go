@@ -38,6 +38,9 @@ var portable []byte
 //go:embed capabilities.py
 var capabilities []byte
 
+//go:embed oidcadmin.py
+var oidcAdmin []byte
+
 //go:embed trusted_root.json
 var trustedRoot []byte
 
@@ -49,6 +52,13 @@ var sshTarget = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9_.@:\[\]-]*$`)
 // Run handles install, update, restore, self update and host operation commands.
 // --ssh selects a host alias from the operator's own SSH configuration.
 func Run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer, allowPrompt bool) error {
+	return RunWithInput(ctx, args, nil, stdin, stdout, stderr, allowPrompt)
+}
+
+// RunWithInput is Run with private values, such as passwords, for the
+// helper. They travel inside the program on its standard input, as
+// HELPER_INPUT, never as arguments.
+func RunWithInput(ctx context.Context, args []string, input map[string]string, stdin io.Reader, stdout, stderr io.Writer, allowPrompt bool) error {
 	if len(args) == 0 {
 		return errors.New("host command required")
 	}
@@ -102,8 +112,15 @@ func Run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	}
 	root := []byte("import base64\nTRUSTED_ROOT=base64.b64decode('" + base64.StdEncoding.EncodeToString(trustedRoot) + "')")
 	lifecycle := []byte("OIDC_LIFECYCLE=base64.b64decode('" + base64.StdEncoding.EncodeToString(oidclifecycle.ContainerLifecycle) + "')")
-	source := bytes.Join([][]byte{root, lifecycle, setup, diagnostics, capabilities, portable, pi, controller}, []byte("\n"))
+	source := bytes.Join([][]byte{root, lifecycle, setup, diagnostics, capabilities, portable, pi, oidcAdmin, controller}, []byte("\n"))
 	program := "import base64\nHELPER_SOURCE=base64.b64decode('" + base64.StdEncoding.EncodeToString(source) + "')\nexec(compile(HELPER_SOURCE, 'agentcapsule-host', 'exec'))\n"
+	if len(input) > 0 {
+		private, err := json.Marshal(input)
+		if err != nil {
+			return err
+		}
+		program = "import base64\nHELPER_INPUT=base64.b64decode('" + base64.StdEncoding.EncodeToString(private) + "')\n" + program
+	}
 	cmd.Stdin = bytes.NewBufferString(program)
 	cmd.Stdout, cmd.Stderr = stdout, stderr
 	if err = cmd.Run(); err != nil {

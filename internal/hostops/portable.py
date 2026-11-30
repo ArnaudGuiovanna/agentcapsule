@@ -182,6 +182,9 @@ def enter_userspace(argv, version):
     payload = base64.urlsafe_b64encode(json.dumps([version,*argv]).encode()).decode().rstrip("=")
     source = (b"import base64\nHELPER_SOURCE=base64.b64decode('" + base64.b64encode(HELPER_SOURCE)
               + b"')\nexec(compile(HELPER_SOURCE, 'agentcapsule-host', 'exec'))\n")
+    if globals().get("HELPER_INPUT"):
+        # Private inputs travel inside the program, never as arguments.
+        source = b"HELPER_INPUT=__import__('base64').b64decode('" + base64.b64encode(HELPER_INPUT) + b"')\n" + source
     with contextlib.ExitStack() as stack:
         leader = container_leader()
         stack.callback(os.close,leader)
