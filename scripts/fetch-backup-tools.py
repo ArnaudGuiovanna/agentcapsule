@@ -6,8 +6,9 @@ server bundle installs: Ubuntu 24.04's, from the snapshot of
 scripts/build-server-bundle.py, with the libssh2 the bundle installs beside it.
 scripts/verify-archive-shipping.py qualifies rclone 1.60.1, Ubuntu 26.04's
 build (the bundle installs Ubuntu 24.04's build of the same release). This
-script downloads those exact .deb files from that fixed snapshot of the Ubuntu
-archive. It checks each file against the SHA-256 written below, which is the
+script downloads those exact .deb files from the live Ubuntu archive first,
+falling back to the fixed snapshot if the live download is unavailable. It
+checks each file against the SHA-256 written below, which is the
 one of Ubuntu's signed package index. It extracts them with dpkg-deb -x,
 without root and without apt, then runs each tool once. The binaries need
 glibc 2.38 at most, so they run on Ubuntu 24.04 (glibc 2.39).
@@ -31,8 +32,10 @@ import shutil
 import subprocess
 import sys
 import time
+import urllib.error
 import urllib.request
 
+ARCHIVE = "https://archive.ubuntu.com/ubuntu"
 # The Ubuntu archive as it was at this instant. The snapshot keeps every file
 # of that day, also once a newer version replaces it in the archive's pool.
 SNAPSHOT = "https://snapshot.ubuntu.com/ubuntu/20261113T000000Z"
@@ -65,40 +68,53 @@ def sha256(path):
     return h.hexdigest()
 
 
+class DownloadUnavailable(RuntimeError):
+    """The server could not supply the requested file."""
+
+
 def download(url, target, digest, attempts=3):
-    """Download url into target, which then holds exactly the file of that SHA-256."""
+    """Download verified bytes and return their delivery URL."""
     partial = target.with_name(target.name + ".part")
     for attempt in range(1, attempts + 1):
         try:
             with urllib.request.urlopen(url, timeout=60) as response, open(partial, "wb") as f:
                 shutil.copyfileobj(response, f)
+                resolved_url = response.geturl()
             break
         except OSError as error:
             partial.unlink(missing_ok=True)
-            if attempt == attempts:
-                raise RuntimeError(f"cannot download {url}: {error}") from error
+            removed = isinstance(error, urllib.error.HTTPError) and error.code in (404, 410)
+            if removed or attempt == attempts:
+                raise DownloadUnavailable(f"cannot download {url}: {error}") from error
             time.sleep(2 * attempt)
     got = sha256(partial)
     if got != digest:
         partial.unlink()
         raise RuntimeError(f"{url}: SHA-256 {got}, expected {digest}")
     os.replace(partial, target)
+    return resolved_url
 
 
 def obtain(entry, debs, cache):
     """The checked .deb of entry in debs: from the cache when it holds the same file, else downloaded."""
-    _, package, version, pool, digest = entry
+    _, _, _, pool, digest = entry
     name = Path(pool).name
     target = debs / name
     cached = cache / name if cache else None
-    if cached and cached.is_file() and sha256(cached) == digest:
+    if cached and cached.is_file():
         shutil.copyfile(cached, target)
-        return target, "cache"
-    download(f"{SNAPSHOT}/{pool}", target, digest)
+        if sha256(target) == digest:
+            return target, "cache", cached.resolve().as_uri()
+        target.unlink()
+    try:
+        url = download(f"{ARCHIVE}/{pool}", target, digest)
+    except DownloadUnavailable as error:
+        print(f"{error}. Trying the fixed Ubuntu snapshot.", file=sys.stderr)
+        url = download(f"{SNAPSHOT}/{pool}", target, digest)
     if cache:
         cache.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(target, cached)
-    return target, "downloaded"
+    return target, "downloaded", url
 
 
 def run_tool(root, tool, library_path):
@@ -126,10 +142,10 @@ def fetch(output, packages=PACKAGES, cache=None, library_path=()):
         debs.mkdir()
         report = {"snapshot": SNAPSHOT, "packages": [], "tools": {}}
         for entry in packages:
-            tool, package, version, pool, digest = entry
-            deb, source = obtain(entry, debs, cache)
+            tool, package, version, _, digest = entry
+            deb, source, url = obtain(entry, debs, cache)
             subprocess.run(["dpkg-deb", "-x", str(deb), str(output / tool)], check=True)
-            report["packages"].append({"tool": tool, "package": package, "version": version, "url": f"{SNAPSHOT}/{pool}",
+            report["packages"].append({"tool": tool, "package": package, "version": version, "url": url,
                                        "sha256": digest, "source": source})
             print(f"{package} {version}: SHA-256 matches ({source})", file=sys.stderr)
         for tool in sorted({entry[0] for entry in packages}):

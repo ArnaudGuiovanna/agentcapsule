@@ -54,7 +54,7 @@ Do not run `go test ./...` at the repository root with sources outside
 | `test_verify_install.py` | Unit tests of `verify-install.py`'s reading of the worker's preflight |
 | `verify-postgres.py` | Go/race tests against a private, owned PostgreSQL cluster, with crash/WAL recovery; optional live LLM phase |
 | `load-test.py` | Load test of the API and the worker against a private PostgreSQL (or `--dsn`), without KVM or root: invocations at each rate in turn, delivered by real worker passes to the mock runtime; admission latency, queue age, backlog, dead letters, refusals and the limit observed; see [docs/worker.md](../docs/worker.md#load-test) |
-| `fetch-backup-tools.py` | Fetches pgBackRest 2.50 (the server bundle's, Ubuntu 24.04's) and rclone 1.60.1 (Ubuntu 26.04's) from the bundle's fixed snapshot of the Ubuntu archive; checks each SHA-256, extracts them without root or apt and runs each once; see [below](#backup-qualifications) |
+| `fetch-backup-tools.py` | Fetches the pinned pgBackRest 2.50 and rclone 1.60.1 packages from the Ubuntu archive, with the fixed snapshot as fallback. Checks each SHA-256, extracts the tools and runs them. See [backup qualifications](#backup-qualifications). |
 | `test_fetch_backup_tools.py` | Unit tests of `fetch-backup-tools.py`, with small packages built on the spot and no network |
 | `verify-backups.py` | Continuous WAL archiving with pgBackRest to S3 and SFTP (Docker, pinned images): loss bound, restore from each store, no clear text, and the base-backup freshness written for node_exporter; then the standby: replay from the SFTP directory and from S3, a disaster and a promotion (rows lost, promotion time), the new primary's own repository |
 | `test_backup_metrics.py` | Unit tests of `deploy/backup/agentcapsule-backup-metrics.py` (base-backup freshness for node_exporter) |
@@ -217,9 +217,10 @@ python3 scripts/fetch-backup-tools.py --output <tools-dir> \
   [--cache <deb-cache-dir>] [--library-path <dir-with-libpq.so.5>]
 ```
 
-The script downloads the exact .deb files from a fixed snapshot of the Ubuntu
-archive (`snapshot.ubuntu.com`), the snapshot of `build-server-bundle.py`, with
-the libssh2 1.11.0 the bundle installs beside pgBackRest. It checks each file against the SHA-256 written in
+The script downloads the exact .deb files, including the libssh2 1.11.0 used
+by pgBackRest, from `archive.ubuntu.com`. If a download is unavailable, it
+tries the fixed Ubuntu snapshot used by `build-server-bundle.py`.
+It records the URL that supplied each file and checks the SHA-256 written in
 the script, which is the one in Ubuntu's signed package index. It extracts
 them with `dpkg-deb -x`, without root or apt, then runs `pgbackrest version`
 and `rclone version`. Any other SHA-256 or version stops it, and it leaves no

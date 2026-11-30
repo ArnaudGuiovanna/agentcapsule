@@ -450,10 +450,8 @@ jobs:
       - name: Fetch pgBackRest 2.50 and rclone 1.60.1 (SHA-256 checked)
         id: tools
         run: |
-          # The server bundle's pgBackRest (Ubuntu 24.04's) and Ubuntu 26.04's
-          # rclone, from the bundle's snapshot of the Ubuntu archive, checked
-          # against the SHA-256s written in the script and extracted with
-          # dpkg-deb, without apt.
+          # Fetch the pinned packages from the Ubuntu archive, with the fixed
+          # snapshot as fallback. Check each SHA-256 before extraction.
           python3 scripts/fetch-backup-tools.py --output "$RUNNER_TEMP/backup-tools"
 
       - name: Record the toolchain

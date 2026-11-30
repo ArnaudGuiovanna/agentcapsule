@@ -22,6 +22,8 @@ With --guest-cryptsetup, the guest image (product.initrd) is built too, by
 the commit's scripts/build-product-guest.py, twice when --twice is given. Its
 native files (cryptsetup, e2fsprogs, glibc and their libraries) are this
 host's: the image is reproducible only on a host with the same packages.
+Use --guest-native-initrd and --guest-native-record instead to reuse the
+native files of a verified release; the Go guest programs are still rebuilt.
 
 The C toolchain and libraries are this host's (gcc, glibc, libcryptsetup
 headers, the SLIM native library pinned by runtime/interop/profile.json): a
@@ -161,7 +163,7 @@ def slim_library(cache, work):
 
 
 def build_round(variant, round_dir, commit, go, base_env, module_cache, epoch, native_tools, slim_cache,
-                guest_cryptsetup, log, version, cli_targets):
+                guest_args, log, version, cli_targets):
     """Clone the commit and build every binary (and the guest image) in round_dir."""
     # Variant b nests the clone deeper, so that no path of the first round can match.
     src = round_dir / ("src" if variant == "a" else "elsewhere/at/another/depth/src")
@@ -193,9 +195,9 @@ def build_round(variant, round_dir, commit, go, base_env, module_cache, epoch, n
         ldflags += " -X github.com/ArnaudGuiovanna/agentcapsule/internal/hostops.Version=" + version
         run([go, "build", *flags, "-ldflags=" + ldflags, "-o", dist / name, "./cmd/agentcapsule"],
             log, dict(env, CGO_ENABLED="0", GOOS=system, GOARCH=arch), src, umask=umask)
-    if guest_cryptsetup:
+    if guest_args:
         guest = round_dir / "guest"
-        run(["python3", src / "scripts/build-product-guest.py", "--go", go, "--cryptsetup", guest_cryptsetup,
+        run(["python3", src / "scripts/build-product-guest.py", "--go", go, *guest_args,
              "--output", guest], log, env, src, umask=umask)
         for name in GUEST_FILES:
             shutil.copy2(guest / name, dist / name)
@@ -236,12 +238,22 @@ def main(argv=None):
     p.add_argument("--twice", action="store_true", help="build in a second clean environment and compare every digest")
     p.add_argument("--fresh-module-cache", action="store_true", help="give each round an empty module cache")
     p.add_argument("--native-tools", type=Path, help="directory whose usr/include holds the libcryptsetup headers")
-    p.add_argument("--guest-cryptsetup", type=Path, help="cryptsetup executable: also build the guest image with it")
+    guest = p.add_mutually_exclusive_group()
+    guest.add_argument("--guest-cryptsetup", type=Path, help="cryptsetup executable: also build the guest image with it")
+    guest.add_argument("--guest-native-initrd", type=Path, help="reuse the native files from this verified release initrd")
+    p.add_argument("--guest-native-record", type=Path, help="verified build.json for --guest-native-initrd")
     p.add_argument("--slim-cache", type=Path,
                    default=Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "agentcapsule-interop",
                    help="cache of the SLIM native archive, shared with verify-interop.py (default: %(default)s)")
     p.add_argument("--keep-rounds", action="store_true", help="keep the clones and build caches of each round")
     a = p.parse_args(argv)
+    if bool(a.guest_native_initrd) != bool(a.guest_native_record):
+        p.error("--guest-native-initrd and --guest-native-record must be supplied together")
+    guest_args = []
+    if a.guest_native_initrd:
+        guest_args = ["--native-initrd", a.guest_native_initrd.resolve(), "--native-record", a.guest_native_record.resolve()]
+    elif a.guest_cryptsetup:
+        guest_args = ["--cryptsetup", a.guest_cryptsetup.resolve()]
 
     cli_targets = CLI_TARGETS
     if a.linux_dev_version:
@@ -301,7 +313,7 @@ def main(argv=None):
                                                      GOFLAGS="-mod=readonly"), ROOT)
             print(f"round {variant}: building {commit[:12]} in {round_dir}", flush=True)
             dists[variant] = build_round(variant, round_dir, commit, go, base_env, module_cache, epoch,
-                                         a.native_tools, a.slim_cache, a.guest_cryptsetup, log,
+                                         a.native_tools, a.slim_cache, guest_args, log,
                                          build_version or "development", cli_targets)
             record["rounds"][variant] = {
                 "seconds": round(time.monotonic() - started, 1),
@@ -319,9 +331,11 @@ def main(argv=None):
         for name in record["binaries"]:
             record["binaries"][name].update(sha256=sha256(dist / name), size=(dist / name).stat().st_size,
                                             build_info=build_info(go, dist / name, env))
-        if a.guest_cryptsetup:
-            record["guest"] = {"sha256": sha256(dist / "product.initrd"),
-                               "native_files": json.loads((dist / "product-guest.json").read_text())["native_files"]}
+        if guest_args:
+            guest_record = json.loads((dist / "product-guest.json").read_text())
+            record["guest"] = {"sha256": sha256(dist / "product.initrd"), "native_files": guest_record["native_files"]}
+            if a.guest_native_initrd:
+                record["guest"]["native_base_sha256"] = guest_record["native_base_sha256"]
         record["status"] = "failed" if record["reproducible"] is False else "passed"
         save()
     except BaseException as error:

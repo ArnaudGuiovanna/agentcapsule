@@ -73,9 +73,12 @@ class Fetching(unittest.TestCase):
                          self.package("pgbackrest", "libssh2-1t64", "1.11.1-1",
                                       {"usr/lib/x86_64-linux-gnu/libssh2.so.1": ("not a library", 0o644)}),
                          self.package("rclone", "rclone", "1.60.1+dfsg-4", {"usr/bin/rclone": (RCLONE, 0o755)})]
-        snapshot = mock.patch.object(FETCH, "SNAPSHOT", self.archive.as_uri())
-        snapshot.start()
-        self.addCleanup(snapshot.stop)
+        self.snapshot = self.dir / "snapshot"
+        shutil.copytree(self.archive, self.snapshot)
+        for name, directory in [("ARCHIVE", self.archive), ("SNAPSHOT", self.snapshot)]:
+            mirror = mock.patch.object(FETCH, name, directory.as_uri())
+            mirror.start()
+            self.addCleanup(mirror.stop)
         self.env = mock.patch.dict(os.environ, {"NEED_LIBPQ": ""})
         self.env.start()
         self.addCleanup(self.env.stop)
@@ -113,13 +116,42 @@ class Fetching(unittest.TestCase):
         self.assertFalse(out.exists(), "no directory that looks usable")
         self.assertNotIn(Path(pool).name, os.listdir(cache), "the cache keeps only checked files")
 
+    def test_retired_package_is_fetched_from_snapshot_after_one_archive_request(self):
+        package = self.packages[-1]
+        active_url = self.archive.as_uri() + "/" + package[3]
+        snapshot_url = self.snapshot.as_uri() + "/" + package[3]
+        real = FETCH.urllib.request.urlopen
+
+        def only_snapshot(url, timeout):
+            if url == active_url:
+                raise FETCH.urllib.error.HTTPError(url, 404, "removed", {}, None)
+            return real(url, timeout=timeout)
+        with mock.patch.object(FETCH.urllib.request, "urlopen", side_effect=only_snapshot) as request:
+            report = self.fetch(self.dir / "tools", [package])
+        self.assertEqual([call.args[0] for call in request.call_args_list], [active_url, snapshot_url])
+        self.assertEqual(report["packages"][0]["url"], (self.snapshot / package[3]).as_uri())
+        self.assertEqual(report["packages"][0]["sha256"], package[4])
+
+    def test_wrong_bytes_from_live_archive_abort_even_if_the_snapshot_is_correct(self):
+        package = self.packages[-1]
+        (self.archive / package[3]).write_bytes(b"unexpected package bytes")
+        real = FETCH.urllib.request.urlopen
+        with mock.patch.object(FETCH.urllib.request, "urlopen", wraps=real) as request:
+            with self.assertRaisesRegex(RuntimeError, "SHA-256"):
+                self.fetch(self.dir / "tools", [package], cache=self.dir / "cache")
+        self.assertEqual([call.args[0] for call in request.call_args_list], [self.archive.as_uri() + "/" + package[3]])
+        self.assertFalse((self.dir / "tools").exists())
+        self.assertFalse((self.dir / "cache").exists())
+
     def test_the_cache_is_used_when_it_holds_the_same_file_and_replaced_otherwise(self):
         cache = self.dir / "cache"
         self.fetch(self.dir / "first", cache=cache)
         self.assertEqual(sorted(os.listdir(cache)), sorted(Path(p[3]).name for p in self.packages))
-        with mock.patch.object(FETCH, "SNAPSHOT", (self.dir / "nowhere").as_uri()):
+        with mock.patch.object(FETCH.urllib.request, "urlopen", side_effect=AssertionError("unexpected download")):
             report = self.fetch(self.dir / "offline", cache=cache)
         self.assertEqual({p["source"] for p in report["packages"]}, {"cache"})
+        self.assertEqual([p["url"] for p in report["packages"]],
+                         [(cache / Path(entry[3]).name).as_uri() for entry in self.packages])
         damaged = cache / Path(self.packages[2][3]).name
         damaged.write_bytes(b"damaged")
         report = self.fetch(self.dir / "repaired", cache=cache)
@@ -170,7 +202,8 @@ class Fetching(unittest.TestCase):
 
 
 class Pins(unittest.TestCase):
-    def test_every_package_comes_from_a_fixed_snapshot_with_a_sha256(self):
+    def test_official_live_archive_and_fixed_snapshot_supply_the_same_locked_packages(self):
+        self.assertEqual(FETCH.ARCHIVE, "https://archive.ubuntu.com/ubuntu")
         self.assertRegex(FETCH.SNAPSHOT, r"^https://snapshot\.ubuntu\.com/ubuntu/\d{8}T\d{6}Z$")
         names = set()
         for tool, package, version, pool, digest in FETCH.PACKAGES:

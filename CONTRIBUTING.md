@@ -54,7 +54,8 @@ See [scripts/README.md](scripts/README.md) for every runner.
 - CI must pass: formatting and vet, unit and race tests, the PostgreSQL integration
   runner, the OpenAPI validation, the Quint typecheck, repository hygiene, the
   secret scan and the release audit (vulnerabilities, licenses, reproducible build,
-  SBOMs, scans; see [docs/release.md](docs/release.md)).
+  SBOMs, scans; see [docs/release.md](docs/release.md)). Before tagging a
+  release, follow [the release rehearsal and recovery procedure](docs/release.md#cut-a-release).
 - **New dependencies and images.** A new Go module, Python package or container
   image must carry an allowed license (`scripts/license-policy.json`) and an image
   must be pinned by digest. Accept a vulnerability only with a reviewed entry of

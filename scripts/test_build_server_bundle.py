@@ -10,6 +10,7 @@ server bundle carries. test_release_audit.py tests firecracker_sources.
 """
 
 import gzip
+from contextlib import ExitStack
 import hashlib
 import importlib.util
 import io
@@ -393,6 +394,106 @@ class SourcesTest(Temporary):
         write.assert_not_called()
 
 
+class UbuntuBaseTest(Temporary):
+    def setUp(self):
+        super().setUp()
+        self.base, self.out, self.src = (self.dir / n for n in ("base", "out", "src"))
+        for directory in (self.base, self.out, self.src):
+            directory.mkdir()
+        self.names = sorted(set(BUNDLE.PACKAGES + BUNDLE.BASE_UPGRADES + BUNDLE.USERSPACE_PACKAGES))
+        self.records = [dict(package=n, version="1", source="glibc (1:1)", file=n + ".deb", sha256=sha(n.encode()))
+                        for n in self.names]
+        status = "\n\n".join(f"Package: {n}\nStatus: install ok installed\nArchitecture: amd64\nVersion: 1"
+                             for n in self.names)
+        BUNDLE.write_tar(self.base / BUNDLE.USERSPACE, {"./var/lib/dpkg/status": status.encode()}, EPOCH, True)
+        self.debs = {n + ".deb": n.encode() for n in self.names}
+        self.debs["roots.json"] = BUNDLE.json_bytes([n + "=1" for n in BUNDLE.PACKAGES])
+        self.debs["roots-userspace.json"] = BUNDLE.json_bytes([n + "=1" for n in self.names])
+        BUNDLE.write_tar(self.base / BUNDLE.DEBS, self.debs, EPOCH)
+        host = {"snapshot": BUNDLE.SNAPSHOT, "packages": self.records}
+        BUNDLE.write_tar(self.base / BUNDLE.SERVER, {"host-packages.json": BUNDLE.json_bytes(host)}, EPOCH, True)
+        self.guest = {"native_files": {"sbin/mkfs.ext4": {"sha256": sha(b"tool"), "source": "/sbin/mke2fs"}},
+                      "native_base_sha256": sha(b"base cpio")}
+        previous = {"sha256": self.guest["native_base_sha256"], "native_files": self.guest["native_files"]}
+        (self.base / "build.json").write_bytes(BUNDLE.json_bytes({"guest": previous}))
+        self.source = self.base / "agentcapsule-sources-01.tar"
+        self.payload = b"source tar"
+        self.files = {"glibc_1.dsc": self.dsc("1:1"), "glibc_1.orig.tar.xz": self.payload,
+                      "go/old.zip": b"old", "platform-source.tar": b"old", "linux.tar.xz": b"old"}
+        BUNDLE.write_tar(self.source, self.files, EPOCH)
+        self.index = {f.name: BUNDLE.digest(f) for f in self.base.iterdir()}
+
+    def dsc(self, version, file="glibc_1.orig.tar.xz"):
+        return (f"-----BEGIN PGP SIGNED MESSAGE-----\nHash: SHA256\n\nFormat: 3.0 (quilt)\n"
+                f"Source: glibc\nVersion: {version}\nChecksums-Sha256:\n {sha(self.payload)} {len(self.payload)} {file}\n"
+                "-----BEGIN PGP SIGNATURE-----\noriginal signature\n-----END PGP SIGNATURE-----\n").encode()
+
+    def reuse(self, libc="1:1"):
+        verify = Mock(return_value=self.index)
+        with patch.object(BUNDLE.runpy, "run_path", return_value={"verify_cache": verify}):
+            result = BUNDLE.reuse_ubuntu(self.base, self.out, self.src, {"host_packages": {"libc6-dev": libc}}, self.guest)
+        verify.assert_called_once_with(self.base)
+        return result
+
+    def test_reuse_preserves_signed_package_bytes_and_excludes_old_product_sources(self):
+        with patch.object(BUNDLE, "run", side_effect=AssertionError("unexpected command")), \
+                patch.object(BUNDLE, "output", side_effect=AssertionError("unexpected command")):
+            records, files = self.reuse()
+        self.assertEqual(records, self.records)
+        self.assertEqual(set(files), {"glibc_1.dsc", "glibc_1.orig.tar.xz"})
+        self.assertEqual(files["glibc_1.dsc"], self.dsc("1:1"))
+        self.assertEqual(files["glibc_1.orig.tar.xz"].read_bytes(), self.payload)
+        for name in (BUNDLE.USERSPACE, BUNDLE.DEBS):
+            self.assertEqual(BUNDLE.digest(self.out / name), self.index[name])
+
+    def test_rejects_guest_drift_missing_source_and_wrong_package_bytes(self):
+        self.guest["native_files"] = {}
+        with self.assertRaisesRegex(ValueError, "guest native files differ"):
+            self.reuse()
+        self.guest["native_files"] = json.loads((self.base / "build.json").read_bytes())["guest"]["native_files"]
+        self.source.unlink()
+        BUNDLE.write_tar(self.source, {"old.tar": b"old"}, EPOCH)
+        with self.assertRaisesRegex(ValueError, "lacks corresponding sources: glibc=1:1"):
+            self.reuse()
+        (self.base / BUNDLE.DEBS).unlink()
+        self.debs[self.names[0] + ".deb"] = b"other"
+        BUNDLE.write_tar(self.base / BUNDLE.DEBS, self.debs, EPOCH)
+        with self.assertRaisesRegex(ValueError, "package checksum mismatch"):
+            self.reuse()
+        self.assertEqual(list(self.out.iterdir()), [])
+
+    def test_rejects_unsafe_dsc_member_and_changed_tarball(self):
+        with self.assertRaisesRegex(ValueError, "invalid source checksum"):
+            BUNDLE.source_descriptor("glibc_1.dsc", self.dsc("1:1", "../unrelated"))
+        self.source.unlink()
+        self.files["glibc_1.orig.tar.xz"] = b"x" * len(self.payload)
+        BUNDLE.write_tar(self.source, self.files, EPOCH)
+        with self.assertRaisesRegex(ValueError, "source checksum mismatch"):
+            self.reuse()
+
+    def test_new_build_glibc_is_downloaded_exactly_and_packaged_separately(self):
+        filenames = ("glibc_2.dsc", "glibc_1.orig.tar.xz")
+        uris = "\n".join(f"'https://azure.archive.ubuntu.com/ubuntu/pool/main/g/glibc/{n}' {n} 1 hash" for n in filenames)
+
+        def download(*args, cwd):
+            self.assertEqual(args[-2:], ("source", "glibc=1:2"))
+            (cwd / filenames[0]).write_bytes(self.dsc("1:2"))
+            (cwd / filenames[1]).write_bytes(self.payload)
+
+        with patch.object(BUNDLE, "output", return_value=uris) as resolve, patch.object(BUNDLE, "run", download):
+            _, files = self.reuse("1:2")
+        self.assertIn("--print-uris", resolve.call_args.args)
+        self.assertEqual(set(files), {"glibc_1.dsc", "glibc_1.orig.tar.xz", "ubuntu-static-glibc/glibc_2.dsc",
+                                      "ubuntu-static-glibc/glibc_1.orig.tar.xz"})
+
+    def test_new_glibc_refuses_snapshot_before_any_network_download(self):
+        uris = "'https://snapshot.ubuntu.com/ubuntu/x/glibc_2.dsc' glibc_2.dsc 1 hash"
+        with patch.object(BUNDLE, "output", return_value=uris), patch.object(BUNDLE, "run") as download:
+            with self.assertRaisesRegex(ValueError, "live Ubuntu archive"):
+                self.reuse("1:2")
+            download.assert_not_called()
+
+
 class MainTest(Temporary):
     def build(self, **changes):
         record = dict(status="passed", reproducible=True, commit="c" * 40, version="v0.1.0", source_date_epoch=EPOCH)
@@ -421,6 +522,54 @@ class MainTest(Temporary):
             with self.subTest(version=version):
                 with self.assertRaisesRegex(RuntimeError, "the checks passed"):
                     self.main(self.build(version=version))
+
+    def test_reused_ubuntu_is_combined_with_this_builds_sources(self):
+        build = self.build()
+        self.write("build/dist/product-guest.json", b"{}")
+        admin = self.write("build/dist/agentcapsule-admin")
+        licenses = self.write("licenses.txt")
+        go_zip = self.write("new-go-module.zip")
+        destination = self.dir / "out"
+        argv = ["build-server-bundle.py", "--build", str(build), "--kernel", str(self.dir / "kernel"),
+                "--vmm", str(self.dir / "vmm"), "--licenses", str(licenses), "--out", str(destination),
+                "--ubuntu-base", str(self.dir / "base")]
+
+        def reuse(base, out, src, build_record, guest):
+            (out / BUNDLE.USERSPACE).write_bytes(b"signed userspace")
+            return [], {"glibc_1.dsc": b"signed ubuntu source"}
+
+        def output(*args, **kwargs):
+            if args[0] == "git":
+                return "c" * 40
+            if args[0] == "go":
+                return json.dumps({"Path": "example.test/module", "Version": "v2.0.0", "Zip": str(go_zip)})
+            self.assertEqual(args, (admin, "migration-manifest"))
+            return "[]"
+
+        def validate_sources(out, files, epoch):
+            self.assertEqual(files["glibc_1.dsc"], b"signed ubuntu source")
+            self.assertEqual(files["go/example.test/module@v2.0.0.zip"], go_zip)
+            self.assertEqual(files["linux.tar.xz"], self.dir / "kernel/linux.tar.xz")
+            self.assertEqual(files["firecracker-upstream.tgz"], self.dir / "vmm/upstream.tgz")
+            self.assertEqual(files["cargo/current.crate"], b"current VMM crate")
+            self.assertEqual(files["platform-source.tar"].read_bytes(), b"current commit")
+
+        def git_archive(*args, **kwargs):
+            self.assertEqual(args[:4], ("git", "archive", "--format=tar", "-o"))
+            self.assertEqual(args[5], "c" * 40)
+            args[4].write_bytes(b"current commit")
+
+        with ExitStack() as stack:
+            stack.enter_context(patch.object(sys, "argv", argv))
+            replacements = {"runtime_files": lambda *a: {"agentcapsule-admin": admin}, "reuse_ubuntu": reuse,
+                            "image_archive": lambda *a: [], "firecracker_sources": lambda *a: {"cargo/current.crate": b"current VMM crate"},
+                            "run": git_archive, "output": output, "source_archives": validate_sources}
+            for name, replacement in replacements.items():
+                stack.enter_context(patch.object(BUNDLE, name, replacement))
+            for name in ("userspace_archive", "package_archive", "matching_sources"):
+                stack.enter_context(patch.object(BUNDLE, name, side_effect=AssertionError("unexpected snapshot access")))
+            BUNDLE.main()
+        self.assertTrue((destination / BUNDLE.SERVER).is_file())
 
 
 if __name__ == "__main__":

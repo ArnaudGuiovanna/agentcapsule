@@ -42,6 +42,7 @@ import json
 import os
 from pathlib import Path
 import re
+import runpy
 import shutil
 import stat
 import subprocess
@@ -69,24 +70,7 @@ def sha256(path):
 
 # --- cpio (newc) -------------------------------------------------------------
 
-def cpio_entries(data):
-    """Yield (name, mode, content) of a newc cpio archive, as build-product-guest.py writes it."""
-    offset = 0
-    while True:
-        if data[offset:offset + 6] != b"070701":
-            raise ValueError(f"not a newc cpio header at offset {offset}")
-        fields = [int(data[offset + 6 + 8 * i: offset + 14 + 8 * i], 16) for i in range(13)]
-        mode, size, namesize = fields[1], fields[6], fields[11]
-        name_start = offset + 110
-        name = data[name_start:name_start + namesize - 1].decode()
-        content_start = name_start + namesize
-        content_start += -content_start % 4
-        content = data[content_start:content_start + size]
-        offset = content_start + size
-        offset += -offset % 4
-        if name == "TRAILER!!!":
-            return
-        yield name, mode, content
+cpio_entries = runpy.run_path(str(SCRIPTS / "guest_cpio.py"))["entries"]
 
 
 def unpack_cpio(data, target):
@@ -243,6 +227,38 @@ def attribute_native(native_files, image_files, debs):
         packages.setdefault(key, {k: fields[k] for k in ("name", "version", "arch", "source")} | {"files": []})[
             "files"].append(dest)
     return list(packages.values()), unresolved
+
+
+def base_native_packages(record, image_files, original, sbom):
+    """Reuse native package attribution only for identical files from the verified base."""
+    expected = original["guest"]
+    root_id = document_root(sbom)
+    root, = (p for p in sbom["packages"] if p["SPDXID"] == root_id)
+    if (record.get("native_base_sha256") != expected["sha256"]
+            or root["name"] != "product.initrd" or root["versionInfo"] != original["version"]
+            or {"algorithm": "SHA256", "checksumValue": expected["sha256"]} not in root["checksums"]
+            or record["native_files"] != expected["native_files"]):
+        raise ValueError("guest native build record differs from the signed base")
+    native = expected["native_files"]
+    packages, sources, assigned = [], [], set()
+    prefix = "Files in the guest image: "
+    for package in sbom["packages"]:
+        comment = package.get("comment", "")
+        if not comment.startswith(prefix):
+            continue
+        files = comment[len(prefix):].split(", ")
+        for name in files:
+            if name in assigned or name not in native or image_files.get(name) != native[name]["sha256"]:
+                raise ValueError(f"guest file differs from its signed attribution: {name}")
+            assigned.add(name)
+        purl, = (r["referenceLocator"] for r in package["externalRefs"] if r["referenceType"] == "purl")
+        query = urllib.parse.parse_qs(urllib.parse.urlsplit(purl).query)
+        sources.append({"name": package["name"], "version": package["versionInfo"],
+                        "source": query.get("upstream", [package["name"]])[0]})
+        packages.append(package)
+    if not native or set(native) != assigned:
+        raise ValueError("incomplete native package attribution from the signed base")
+    return packages, sources
 
 
 # --- SPDX ---------------------------------------------------------------------
@@ -413,6 +429,7 @@ def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--binary", action="append", default=[], type=Path)
     p.add_argument("--guest-build", type=Path)
+    p.add_argument("--ubuntu-base", type=Path, help="verified release base used to build the guest")
     p.add_argument("--host-assets", type=Path)
     p.add_argument("--harness-package", action="append", default=[], type=Path)
     p.add_argument("--extracted-debs", action="append", default=[], type=Path,
@@ -513,11 +530,20 @@ def main(argv=None):
             tree.mkdir()
             image_files = unpack_cpio(initrd.read_bytes(), tree)
             document = syft_spdx(syft, f"dir:{tree}", "product.initrd", a.version or "untagged", env)
-            natives, unresolved = attribute_native(record["native_files"], image_files, deb_index(a.extracted_debs))
-            packages = [spdx_package(f"SPDXRef-Package-deb-{n['name']}-{hashlib.sha256((n['name'] + n['version']).encode()).hexdigest()[:12]}",
-                                     n["name"], n["version"], deb_purl(n, distro),
-                                     comment="Files in the guest image: " + ", ".join(sorted(n["files"])))
-                        for n in sorted(natives, key=lambda n: n["name"])]
+            if a.ubuntu_base:
+                runpy.run_path(str(SCRIPTS / "fetch-release-base.py"))["verify_cache"](a.ubuntu_base)
+                original = json.loads((a.ubuntu_base / "build.json").read_bytes())
+                base_sbom = json.loads((a.ubuntu_base / "product.initrd.spdx.json").read_bytes())
+                packages, natives = base_native_packages(record, image_files, original, base_sbom)
+                unresolved = []
+            else:
+                if record.get("native_base_sha256"):
+                    raise ValueError("guest built from a release base needs --ubuntu-base for attribution")
+                natives, unresolved = attribute_native(record["native_files"], image_files, deb_index(a.extracted_debs))
+                packages = [spdx_package(f"SPDXRef-Package-deb-{n['name']}-{hashlib.sha256((n['name'] + n['version']).encode()).hexdigest()[:12]}",
+                                         n["name"], n["version"], deb_purl(n, distro),
+                                         comment="Files in the guest image: " + ", ".join(sorted(n["files"])))
+                            for n in sorted(natives, key=lambda n: n["name"])]
             libc = static_libc(distro)
             if libc:
                 packages.append(libc)

@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """Assemble a versioned single-host distribution from qualified release builds.
 
-Run on the release builder with Docker, APT binary and source indices from the
-Ubuntu snapshot, and the outputs of the normal guest/kernel/VMM build scripts.
+Use the signed Ubuntu assets in --ubuntu-base or rebuild them from the pinned
+Ubuntu snapshot. Supply the normal guest/kernel/VMM build outputs in both modes.
 Artifacts, package versions, pinned images, migration names and digests travel
 with the bundle. Preserve corresponding third-party sources and rebuild inputs.
 """
 import argparse
+from contextlib import ExitStack
+from email.parser import Parser
 import gzip
 import hashlib
 import io
@@ -15,10 +17,12 @@ from pathlib import Path
 import os
 import re
 import runpy
+import shlex
 import shutil
 import subprocess
 import tarfile
 import tempfile
+from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 HOST_PROGRAMS = ("agentcapsule-api", "agentcapsule-admin", "agentcapsule-worker", "agentcapsule-authority",
@@ -32,6 +36,8 @@ BASE_UPGRADES = ("systemd", "systemd-sysv", "udev", "libnss-systemd", "libpam-sy
                  "systemd-resolved", "systemd-timesyncd", "dbus", "dbus-user-session")
 SNAPSHOT = "https://snapshot.ubuntu.com/ubuntu/20261113T000000Z"
 USERSPACE = "agentcapsule-userspace-linux-amd64.tar.gz"
+DEBS = "agentcapsule-packages-linux-amd64.tar"
+SERVER = "agentcapsule-server-linux-amd64.tar.gz"
 USERSPACE_PACKAGES = ("systemd-sysv", "dbus", "systemd-container", "libnss-myhostname",
                       "python3", "apt", "ca-certificates", "ubuntu-keyring", "passt", "iproute2")
 
@@ -77,6 +83,13 @@ def tree(directory,prefix):
 
 def json_bytes(value):
     return (json.dumps(value,indent=2,sort_keys=True)+"\n").encode()
+
+
+def source_version(source, binary_version):
+    match = re.fullmatch(r"([a-z0-9][a-z0-9.+-]*)(?: \(([0-9][A-Za-z0-9:.+~-]*)\))?", source)
+    if not match:
+        raise ValueError("invalid Debian package source")
+    return match[1] + "=" + (match[2] or binary_version)
 
 
 def userspace_packages(archive):
@@ -199,10 +212,7 @@ def package_archive(out,src,work,epoch,userspace_roots=()):
         fields=dict(line.split(": ",1) for line in data.splitlines() if ": " in line)
         name,version=fields["Package"],fields["Version"]
         source=fields.get("Source",name)
-        match=re.fullmatch(r"([a-z0-9.+-]+)(?: \(([^()]+)\))?",source)
-        if not match:
-            raise ValueError("invalid Debian package source")
-        sources.add(match[1]+"="+(match[2] or version))
+        sources.add(source_version(source,version))
         records.append(dict(file=deb.name,package=name,version=version,sha256=digest(deb),source=source))
         control=output("dpkg-deb","-f",deb)
         index.append(control+"\nFilename: ./"+deb.name+"\nSize: "+str(deb.stat().st_size)+"\nSHA256: "+records[-1]["sha256"]+"\n")
@@ -215,7 +225,7 @@ def package_archive(out,src,work,epoch,userspace_roots=()):
         if set(userspace_roots) - {r["package"]+"="+r["version"] for r in records}:
             raise ValueError("offline repository lacks an exact userspace package")
         files["roots-userspace.json"]=json_bytes(userspace_roots)
-    write_tar(out/"agentcapsule-packages-linux-amd64.tar",files,epoch)
+    write_tar(out/DEBS,files,epoch)
     # Match ELF files embedded in the guest, and libc linked statically by
     # capsule-adapter, to the exact source versions on the build machine.
     return records,sources
@@ -244,6 +254,155 @@ def matching_sources(sources,guest,src):
     # Source tarballs may exceed GitHub's per-asset limit collectively.
     # Keep packages and original .dsc signatures unmodified.
     return {f.name:f for f in src.iterdir() if f.is_file()}
+
+
+def source_descriptor(name, raw):
+    """Read a Debian source control file, retaining its original signature for redistribution."""
+    contents = raw.decode("utf-8").replace("\r\n", "\n")
+    if contents.startswith("-----BEGIN PGP SIGNED MESSAGE-----"):
+        _, separator, body = contents.partition("\n\n")
+        contents, signature, _ = body.partition("\n-----BEGIN PGP SIGNATURE-----")
+        if not separator or not signature:
+            raise ValueError("invalid signed source descriptor: " + name)
+    descriptor = Parser().parsestr(contents)
+    package, version = descriptor["Source"], descriptor["Version"]
+    if (not re.fullmatch(r"[a-z0-9][a-z0-9.+-]*", package or "") or
+            not re.fullmatch(r"[0-9][A-Za-z0-9:.+~-]*", version or "") or
+            name != package + "_" + version.split(":")[-1] + ".dsc"):
+        raise ValueError("invalid source descriptor: " + name)
+    checksums = {}
+    for line in (descriptor["Checksums-Sha256"] or "").strip().splitlines():
+        match = re.fullmatch(r"([0-9a-f]{64})\s+([0-9]+)\s+(" + re.escape(package) + r"_[A-Za-z0-9.+~_-]+)", line.strip())
+        if not match or match[3].endswith(".dsc") or match[3] in checksums:
+            raise ValueError("invalid source checksum in " + name)
+        checksums[match[3]] = (match[1], int(match[2]))
+    if not checksums:
+        raise ValueError("missing source checksums: " + name)
+    return package + "=" + version, checksums
+
+
+def cached_sources(archives, required, out):
+    """Select only Debian source descriptors and their original, hash-checked files."""
+    files = {}
+    found = set()
+    with ExitStack() as opened:
+        members = {}
+        for archive in archives:
+            tar = opened.enter_context(tarfile.open(archive, "r:"))
+            for member in tar:
+                # Only flat files could belong to a Debian source package.
+                if "/" in member.name or not member.isfile():
+                    continue
+                if member.name in members:
+                    raise ValueError("duplicate cached source file: " + member.name)
+                members[member.name] = (tar, member)
+
+        for name, (tar, member) in members.items():
+            if not name.endswith(".dsc"):
+                continue
+            raw = tar.extractfile(member).read()
+            identity, checksums = source_descriptor(name, raw)
+            found.add(identity)
+            for filename, (expected, size) in checksums.items():
+                if filename not in members:
+                    raise ValueError("missing source file in " + name + ": " + filename)
+                source_tar, source_member = members[filename]
+                if source_member.size != size:
+                    raise ValueError("source size mismatch: " + filename)
+                if filename not in files:
+                    target = out / filename
+                    with target.open("xb") as dst, source_tar.extractfile(source_member) as src:
+                        shutil.copyfileobj(src, dst, 1 << 20)
+                    files[filename] = target
+                if digest(files[filename]) != expected:
+                    raise ValueError("source checksum mismatch: " + filename)
+            files[name] = raw
+    if missing := required - found:
+        raise ValueError("signed Ubuntu base lacks corresponding sources: " + ", ".join(sorted(missing)))
+    return files, found
+
+
+def current_glibc(version, out):
+    """Fetch only the compiler's corresponding glibc source from a live Ubuntu archive."""
+    if not re.fullmatch(r"[0-9][A-Za-z0-9:.+~-]*", version):
+        raise ValueError("invalid build version of libc6-dev")
+    out.mkdir()
+    identity = "glibc=" + version
+    options = ["apt-get", "-o", "APT::Get::AllowUnauthenticated=false", "-o", "Acquire::AllowInsecureRepositories=false",
+               "--only-source", "--download-only"]
+    uris = output(*options, "--print-uris", "source", identity, cwd=out)
+    downloads = set()
+    for line in uris.splitlines():
+        if not line.startswith("'"):
+            continue
+        uri, name, *_ = shlex.split(line)
+        parsed = urlsplit(uri)
+        if (parsed.scheme not in ("http", "https") or
+                not re.fullmatch(r"(?:(?:[a-z0-9-]+\.)?archive|security)\.ubuntu\.com", parsed.netloc) or
+                not re.fullmatch(r"glibc_[A-Za-z0-9.+~_-]+", name)):
+            raise ValueError("expected glibc sources from a live Ubuntu archive")
+        downloads.add(name)
+    descriptor = out / ("glibc_" + version.split(":")[-1] + ".dsc")
+    if descriptor.name not in downloads:
+        raise ValueError("APT did not resolve the build's exact glibc descriptor")
+    run(*options, "source", identity, cwd=out)
+    actual, checksums = source_descriptor(descriptor.name, descriptor.read_bytes())
+    if actual != identity or downloads != {descriptor.name, *checksums}:
+        raise ValueError("APT returned different glibc sources from the build")
+    for name, (expected, size) in checksums.items():
+        if (out / name).stat().st_size != size or digest(out / name) != expected:
+            raise ValueError("glibc source checksum mismatch: " + name)
+    # Both versions may share an upstream tarball. Keep each .dsc together
+    # with all the files dpkg-source expects alongside it.
+    return {out.name + "/" + name: out / name for name in downloads}
+
+
+def reuse_ubuntu(base, out, src, build, guest):
+    """Authenticate the base, then check it against this release's host and guest requirements."""
+    verify = runpy.run_path(str(Path(__file__).with_name("fetch-release-base.py")))["verify_cache"]
+    signed = verify(base)
+    previous = json.loads((base / "build.json").read_bytes())["guest"]
+    if (guest.get("native_base_sha256") != previous["sha256"] or
+            guest["native_files"] != previous["native_files"]):
+        raise ValueError("guest native files differ from the signed Ubuntu base")
+
+    with tarfile.open(base / SERVER) as tar:
+        host = json.load(tar.extractfile("host-packages.json"))
+    if host["snapshot"] != SNAPSHOT:
+        raise ValueError("Ubuntu base uses a different snapshot")
+    records = host["packages"]
+    packages = {r["package"]: r["version"] for r in records}
+    if len(packages) != len(records) or set(PACKAGES + BASE_UPGRADES) - packages.keys():
+        raise ValueError("incomplete host package closure in Ubuntu base")
+    with tarfile.open(base / DEBS) as tar:
+        archived = {m.name: m for m in tar if m.isfile() and m.name.endswith(".deb")}
+        if archived.keys() != {r["file"] for r in records}:
+            raise ValueError("host package inventory differs from the signed .deb archive")
+        for record in records:
+            with tar.extractfile(archived[record["file"]]) as deb:
+                if hashlib.file_digest(deb, "sha256").hexdigest() != record["sha256"]:
+                    raise ValueError("host package checksum mismatch: " + record["file"])
+        roots = json.load(tar.extractfile("roots.json"))
+        userspace_roots = json.load(tar.extractfile("roots-userspace.json"))
+        if sorted(roots) != sorted(name + "=" + packages[name] for name in PACKAGES):
+            raise ValueError("host package roots differ from the signed Ubuntu base")
+    if (userspace_roots != userspace_packages(base / USERSPACE) or
+            set(userspace_roots) - {name + "=" + version for name, version in packages.items()}):
+        raise ValueError("userspace packages differ from the signed Ubuntu base")
+    required = {source_version(r["source"], r["version"]) for r in records}
+    # Statically linked Go/cgo binaries use the compiler's glibc development
+    # package, which need not be installed in the shipped server userspace.
+    libc_version = build["host_packages"]["libc6-dev"]
+    archives = [base / name for name in sorted(signed) if re.fullmatch(r"agentcapsule-sources-\d{2}\.tar", name)]
+    files, identities = cached_sources(archives, required, src)
+    if "glibc=" + libc_version not in identities:
+        files.update(current_glibc(libc_version, src / "ubuntu-static-glibc"))
+    for name in (USERSPACE, DEBS):
+        with (base / name).open("rb") as source, (out / name).open("xb") as dest:
+            shutil.copyfileobj(source, dest, 1 << 20)
+        if digest(out / name) != signed[name]:
+            raise ValueError("copied Ubuntu asset differs from signed release: " + name)
+    return records, files
 
 
 # One Debian package name, with its architecture if any: never a list
@@ -307,6 +466,7 @@ def main():
     for name in ("build","kernel","vmm","out","licenses"):
         p.add_argument("--"+name,type=Path,required=True)
     p.add_argument("--pi-catalog", type=Path, help="offline-signed package catalog from pi_release.py")
+    p.add_argument("--ubuntu-base", type=Path, help="reuse the Ubuntu assets verified by fetch-release-base.py")
     a=p.parse_args()
     build=json.loads((a.build/"build.json").read_bytes())
     if (build["status"]!="passed" or build["reproducible"] is not True or
@@ -326,8 +486,13 @@ def main():
         work=Path(tmp)
         src=work/"source"
         src.mkdir()
-        userspace_roots=userspace_archive(a.out,work,epoch)
-        records,sources=package_archive(a.out,src,work,epoch,userspace_roots)
+        guest=json.loads((a.build/"dist/product-guest.json").read_bytes())
+        if a.ubuntu_base:
+            records,src_files=reuse_ubuntu(a.ubuntu_base,a.out,src,build,guest)
+        else:
+            userspace_roots=userspace_archive(a.out,work,epoch)
+            records,sources=package_archive(a.out,src,work,epoch,userspace_roots)
+            src_files=matching_sources(sources,guest,src)
         images=image_archive(a.out,work,epoch)
         files["offline-images.json"]=json_bytes(images)
         files["host-packages.json"]=json_bytes(dict(snapshot=SNAPSHOT,packages=records))
@@ -339,9 +504,7 @@ def main():
                   "migrations":[p.name for p in sorted((ROOT/"internal/controlplane/migrations").glob("*.sql"))],
                   "sha256":{n:digest(f) if isinstance(f,Path) else hashlib.sha256(f).hexdigest() for n,f in files.items()}}
         files["bundle.json"]=json_bytes(manifest)
-        write_tar(a.out/"agentcapsule-server-linux-amd64.tar.gz",files,epoch,True)
-        guest=json.loads((a.build/"dist/product-guest.json").read_bytes())
-        src_files=matching_sources(sources,guest,src)
+        write_tar(a.out/SERVER,files,epoch,True)
         src_files.update({"linux.tar.xz":a.kernel/"linux.tar.xz","kernel.config":a.kernel/"config",
                           "firecracker-upstream.tgz":a.vmm/"upstream.tgz","volume-lock.patch":a.vmm/"volume-lock.patch"})
         src_files.update(firecracker_sources(a.vmm,work))

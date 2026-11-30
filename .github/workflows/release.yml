@@ -45,7 +45,47 @@ env:
   RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.rehearsal || github.ref_name }}
 
 jobs:
+  pi-packages:
+    name: Build Pi and the converter with Dagger
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: false
+
+      - name: Build and sign the optional Pi and PDF packages without registry credentials
+        env:
+          DAGGER_VERSION: '0.21.11'
+          DAGGER_SHA256: a2d3ef96e7305abc18663a3606d9c1c592278ba3c8f48e01d6be14eef72276ef
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/dagger.tar.gz"
+          curl -fsSL -o "$archive" "https://github.com/dagger/dagger/releases/download/v$DAGGER_VERSION/dagger_v${DAGGER_VERSION}_linux_amd64.tar.gz"
+          echo "$DAGGER_SHA256  $archive" | sha256sum -c -
+          tar -C "$RUNNER_TEMP" -xzf "$archive" dagger
+          packages="$RUNNER_TEMP/pi-packages"
+          mkdir -p "$packages"
+          CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/harness" ./cmd/agentcapsule-harness
+          python3 scripts/pi_release.py prepare --tag "$RELEASE_TAG" --tool "$RUNNER_TEMP/harness" \
+            --dagger "$RUNNER_TEMP/dagger" --catalog "$packages/pi-catalog.json" --packages "$packages"
+
+      - name: Keep the optional packages and their public signatures for publication
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pi-packages
+          retention-days: 7
+          if-no-files-found: error
+          path: ${{ runner.temp }}/pi-packages/
+
   build:
+    needs: pi-packages
     name: Build twice, audit, SBOMs and scans
     runs-on: ubuntu-24.04
     timeout-minutes: 180
@@ -87,52 +127,21 @@ jobs:
           # Only a commit of main is released.
           git merge-base --is-ancestor HEAD origin/main
 
-      - name: Install native headers and the guest image's tools
+      - name: Install compiler tools from the runner's Ubuntu archive
         run: |
-          sudo tee /etc/apt/sources.list.d/ubuntu.sources >/dev/null <<'EOF'
-          Types: deb deb-src
-          URIs: https://snapshot.ubuntu.com/ubuntu/20261113T000000Z
-          Suites: noble noble-updates noble-security
-          Components: main universe
-          Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
-          Check-Valid-Until: no
-          EOF
-          sudo apt-get update
-          # Bring the runner's packages to the snapshot's versions. The guest
-          # image copies glibc, cryptsetup, e2fsprogs and their libraries from
-          # this host, and the server bundle ships the snapshot's sources of
-          # exactly those versions; the runner image can lag behind it.
-          sudo DEBIAN_FRONTEND=noninteractive apt-get upgrade --yes -o Dpkg::Options::=--force-confold
-          packages=(build-essential libcryptsetup-dev cryptsetup-bin e2fsprogs musl-tools cmake pkg-config
-            bison flex libelf-dev libssl-dev bc xz-utils skopeo libseccomp-dev mmdebstrap)
-          # The runner image can also be newer than the snapshot (on 2026-11-26
-          # its libudev1 was, and libudev-dev required the snapshot's). For
-          # each such conflict, bring the installed binaries of that source
-          # package, and only those, to the snapshot's version. Tools from
-          # other repositories (gh, git) keep their versions.
-          for attempt in 1 2 3 4; do
-            if out="$(sudo apt-get install --simulate --no-install-recommends "${packages[@]}" 2>&1)"; then
-              break
-            fi
-            conflicts="$(printf '%s\n' "$out" |
-              sed -n 's/.*Depends: \([^ ]*\) (= \([^)]*\)) but [^ ]* is to be installed$/\1 \2/p' | sort -u)"
-            if [ -z "$conflicts" ] || [ "$attempt" = 4 ]; then
-              printf '%s\n' "$out" >&2
-              exit 1
-            fi
-            while read -r package version; do
-              source="$(apt-cache show "$package=$version" | awk '/^Source:/ && !s {s = $2} END {print s}')"
-              family="$(dpkg-query -W -f='${db:Status-Abbrev} ${Package} ${source:Package}\n' |
-                awk -v s="${source:-$package}" '$1 == "ii" && $3 == s {print $2}' | tr '\n' ' ')"
-              echo "aligning on the snapshot's $version: $package $family"
-              printf 'Package: %s %s\nPin: version %s\nPin-Priority: 1001\n\n' "$package" "$family" "$version" |
-                sudo tee -a /etc/apt/preferences.d/agentcapsule-snapshot >/dev/null
-            done <<< "$conflicts"
-            sudo DEBIAN_FRONTEND=noninteractive apt-get upgrade --yes --allow-downgrades -o Dpkg::Options::=--force-confold
-          done
-          sudo apt-get install --yes --allow-downgrades --no-install-recommends "${packages[@]}"
-          libc="$(dpkg-query -W -f='${Version}' libc6)"
-          test "$libc" = "$(apt-cache policy libc6 | awk '/Candidate:/ {print $2}')"
+          # Current headers and static libc belong to the builder. Native
+          # guest files and installable host packages come from the signed base.
+          sudo sed -i -E 's/^Types: deb[[:space:]]*$/Types: deb deb-src/' /etc/apt/sources.list.d/ubuntu.sources
+          sudo apt-get -o Acquire::Retries=3 update
+          sudo apt-get -o Acquire::Retries=3 install --yes --no-install-recommends \
+            build-essential libc6-dev libcryptsetup-dev e2fsprogs musl-tools cmake pkg-config \
+            bison flex libelf-dev libssl-dev bc xz-utils skopeo libseccomp-dev
+
+      - name: Verify and unpack the signed portable Linux base
+        run: |
+          base="$RUNNER_TEMP/ubuntu-base"
+          python3 scripts/fetch-release-base.py --cache "$base"
+          tar -xOzf "$base/agentcapsule-server-linux-amd64.tar.gz" product.initrd > "$RUNNER_TEMP/base.initrd"
 
       - name: Dependency audit (govulncheck on every Go module, licenses)
         run: |
@@ -146,30 +155,15 @@ jobs:
           TAG: ${{ env.RELEASE_TAG }}
         run: |
           python3 scripts/build-release.py --go "$(command -v go)" --version "$TAG" \
-            --twice --fresh-module-cache --guest-cryptsetup /usr/sbin/cryptsetup \
+            --twice --fresh-module-cache --guest-native-initrd "$RUNNER_TEMP/base.initrd" \
+            --guest-native-record "$RUNNER_TEMP/ubuntu-base/build.json" \
             --output "$RUNNER_TEMP/release/build"
 
-      - name: Build and sign the optional Pi and PDF packages without registry credentials
-        env:
-          DAGGER_VERSION: '0.21.11'
-          DAGGER_SHA256: a2d3ef96e7305abc18663a3606d9c1c592278ba3c8f48e01d6be14eef72276ef
-        run: |
-          set -euo pipefail
-          archive="$RUNNER_TEMP/dagger.tar.gz"
-          curl -fsSL -o "$archive" "https://github.com/dagger/dagger/releases/download/v$DAGGER_VERSION/dagger_v${DAGGER_VERSION}_linux_amd64.tar.gz"
-          echo "$DAGGER_SHA256  $archive" | sha256sum -c -
-          tar -C "$RUNNER_TEMP" -xzf "$archive" dagger
-          release="$RUNNER_TEMP/release"
-          python3 scripts/pi_release.py prepare --tag "$RELEASE_TAG" --tool "$release/build/dist/agentcapsule-harness" \
-            --dagger "$RUNNER_TEMP/dagger" --catalog "$release/pi-catalog.json" --packages "$release/pi-packages"
-
-      - name: Keep the optional packages and their public signatures for publication
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - name: Fetch the signed Pi packages for the SBOM and server catalog
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: pi-packages
-          retention-days: 7
-          if-no-files-found: error
-          path: ${{ runner.temp }}/release/pi-packages/
+          path: ${{ runner.temp }}/release/pi-packages
 
       - name: Build the patched VMM, guest kernel and server distribution
         run: |
@@ -181,8 +175,9 @@ jobs:
           python3 scripts/build-guest-kernel.py --output "$release/kernel"
           rm -rf -- "$release/kernel/source" "$release/kernel/build"
           python3 scripts/build-server-bundle.py --build "$release/build" --out "$release/assets" \
-            --vmm "$release/vmm" --kernel "$release/kernel" --licenses "$release/audit/third-party-licenses.txt" --pi-catalog "$release/pi-catalog.json"
-          cp "$release/pi-catalog.json" "$release/assets/pi-catalog.json"
+            --vmm "$release/vmm" --kernel "$release/kernel" --licenses "$release/audit/third-party-licenses.txt" --ubuntu-base "$RUNNER_TEMP/ubuntu-base" \
+            --pi-catalog "$release/pi-packages/pi-catalog.json"
+          cp "$release/pi-packages/pi-catalog.json" "$release/assets/pi-catalog.json"
 
       - name: SBOMs
         env:
@@ -205,7 +200,7 @@ jobs:
             --harness-package "$RUNNER_TEMP/release/pi-packages/agentcapsule-corpus-builder" \
             --harness-package "$RUNNER_TEMP/release/harness-python/package" \
             --harness-package "$RUNNER_TEMP/release/harness-adapted/package" \
-            --host-assets "$RUNNER_TEMP/release/assets"
+            --host-assets "$RUNNER_TEMP/release/assets" --ubuntu-base "$RUNNER_TEMP/ubuntu-base"
 
       - name: Vulnerability scan (SBOMs and deploy images) and the runtime images' provenance
         env:

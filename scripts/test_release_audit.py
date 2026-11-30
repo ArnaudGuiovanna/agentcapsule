@@ -540,6 +540,29 @@ class GuestSbomTest(Temporary):
         self.assertEqual(packages, [])
         self.assertIn("differs from the build record", unresolved[0]["reason"])
 
+    def test_reused_guest_packages_are_bound_to_the_signed_image_and_each_new_file(self):
+        guest = {"sha256": "1" * 64, "native_files": {"sbin/cryptsetup": {"source": "/usr/sbin/cryptsetup",
+                                                                           "sha256": "2" * 64}}}
+        original = {"version": "v0.1.5", "guest": guest}
+        record = {"native_base_sha256": guest["sha256"], "native_files": guest["native_files"]}
+        root = {"name": "product.initrd", "versionInfo": "v0.1.5", "SPDXID": "root",
+                "checksums": [{"algorithm": "SHA256", "checksumValue": guest["sha256"]}]}
+        package = SBOM.spdx_package("pkg", "cryptsetup-bin", "2.7",
+                                    "pkg:deb/ubuntu/cryptsetup-bin@2.7?upstream=cryptsetup",
+                                    comment="Files in the guest image: sbin/cryptsetup")
+        sbom = {"packages": [root, package], "relationships": [
+            {"spdxElementId": "SPDXRef-DOCUMENT", "relationshipType": "DESCRIBES", "relatedSpdxElement": "root"}]}
+        files = {"sbin/cryptsetup": "2" * 64}
+        packages, native = SBOM.base_native_packages(record, files, original, sbom)
+        self.assertEqual(packages, [package])
+        self.assertEqual(native[0]["source"], "cryptsetup")
+        with self.assertRaisesRegex(ValueError, "guest file differs"):
+            SBOM.base_native_packages(record, {"sbin/cryptsetup": "3" * 64}, original, sbom)
+        with self.assertRaisesRegex(ValueError, "signed base"):
+            SBOM.base_native_packages(dict(record, native_base_sha256="4" * 64), files, original, sbom)
+        with self.assertRaisesRegex(ValueError, "incomplete"):
+            SBOM.base_native_packages(record, files, original, dict(sbom, packages=[root]))
+
     def test_a_native_file_is_attributed_to_the_deb_that_holds_it(self):
         source = str((self.dir / "usr/sbin/cryptsetup").resolve())
         entry = {"name": "cryptsetup-bin", "version": "2:2.8.4-1", "arch": "amd64", "source": "cryptsetup",

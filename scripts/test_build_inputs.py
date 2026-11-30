@@ -19,11 +19,6 @@ import unittest
 
 SCRIPTS = Path(__file__).resolve().parent
 sys.dont_write_bytecode = True
-# build-product-guest.py is one of the sources the pinned guest build records
-# (source_sha256 in its artifacts.json): any change to it asks for a new guest
-# image. Its one assert checks the build's own determinism, not an input;
-# replace it with the next guest build.
-GUEST_SOURCES = {"build-product-guest.py"}
 
 
 def load(filename):
@@ -41,7 +36,7 @@ class NoAssertTest(unittest.TestCase):
     def test_no_script_checks_with_assert(self):
         found = []
         for path in sorted(SCRIPTS.glob("*.py")):
-            if path.name.startswith("test_") or path.name in GUEST_SOURCES:
+            if path.name.startswith("test_"):
                 continue
             tree = ast.parse(path.read_text(), filename=str(path))
             found += [f"{path.name}:{node.lineno}" for node in ast.walk(tree) if isinstance(node, ast.Assert)]

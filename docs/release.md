@@ -296,10 +296,11 @@ Not reproducible yet, and why:
   output, and the SLIM bridge the pinned SLIM native library: another Ubuntu
   release or package version gives other digests. `build.json` lists the
   packages to install to rebuild one.
-- **The guest image across hosts.** It holds the build host's cryptsetup,
-  e2fsprogs, glibc and their libraries. Fetching them from a fixed snapshot
-  of the Ubuntu archive, as `scripts/fetch-backup-tools.py` does for the
-  backup tools, would make it reproducible anywhere; it is not done.
+- **The guest image across hosts.** The Go programs in the guest are rebuilt.
+  The release workflow reuses the cryptsetup and filesystem tools, configuration
+  and shared libraries from a verified Linux base. Its native file inventory
+  identifies the bytes, and its SBOM attributes them to Ubuntu packages.
+  A build that takes native files from the host depends on its package versions.
 - **The harness packages.** The Dagger module installs Alpine packages
   (`gcc`, `musl-dev`, `e2fsprogs`) without pinning their versions; their
   reproducibility is not checked.
@@ -309,14 +310,25 @@ Not reproducible yet, and why:
 
 The maintainer:
 
-1. Checks that `main` is green, including the *Release audit* job, and that
-   no allowlist entry covers a vulnerability the code calls: a release would
-   refuse it.
-2. Tags the commit of `main` and pushes the tag:
+1. Record the candidate commit on `main` and check that its CI is green.
+   Run the release workflow as a rehearsal on that same commit before creating
+   the protected tag. The rehearsal exercises the distribution build, Dagger
+   packages, scans and native CLI jobs. Check both the conclusion and the
+   commit SHA in GitHub. If `main` advances, select the verified commit when
+   creating the tag.
 
    ```bash
-   git tag -a v0.1.3 -m "Agent Capsule v0.1.3"
-   git push origin v0.1.3
+   gh workflow run release.yml --ref main -f rehearsal=v0.1.7-rehearsal.1
+   gh run list --workflow release.yml --event workflow_dispatch --limit 3
+   gh run watch RUN_ID --exit-status
+   gh run view RUN_ID --json headSha,conclusion,url
+   ```
+
+2. Tag the verified commit and push the tag:
+
+   ```bash
+   git tag -a v0.1.7 VERIFIED_COMMIT -m "Agent Capsule v0.1.7"
+   git push origin refs/tags/v0.1.7
    ```
 
    Only `vMAJOR.MINOR.PATCH` and `vMAJOR.MINOR.PATCH-PRE` tags start the
@@ -334,11 +346,31 @@ The maintainer:
      and attests the SLSA provenance of every file;
    - **publish** (write access to the repository's contents only), in the
      `release` environment: publishes the release with every file.
-4. Reads `dependency-audit.json` and `vulnerability-scan.json` of the
-   published release (every allowlisted finding is listed with its reason).
+4. Verify the public GitHub release and its assets. Download its `install.sh`
+   by the versioned URL into a clean directory, run it with signature
+   verification enabled, and check that `agentcapsule version` reports
+   the published tag. Read the published dependency and vulnerability reports.
 
 A failed run publishes nothing. Fix the cause on `main`, then tag a new
 version; never move a published tag.
+
+### When a release dependency is unavailable
+
+On 30 November 2026, the product CI passed all 15 jobs and the two-agent
+CLI qualification passed. Five attempts to build v0.1.6 nevertheless stopped
+at the first APT update. Every fresh runner requested the same package lists
+from the same Ubuntu snapshot, which repeatedly returned HTTP 502 or 503.
+The protected tag also fixed the workflow used by every rerun.
+[Failed build](https://github.com/ArnaudGuiovanna/agentcapsule/actions/runs/46386446235/attempts/5)
+
+Read the first failing command and record the URL and HTTP status. A confirmed
+service recovery justifies retrying the same commit. If the same dependency
+keeps failing, stop automatic retries, change how the build obtains that
+dependency, and rehearse the change. The portable Linux base, its package
+inventory and corresponding sources can be reused from a signed release.
+Check their hashes and the signing identity before reuse. Refresh the base
+deliberately when its packages need updating, then scan the resulting release.
+Keep signing and publishing in the protected GitHub release workflow.
 
 Repository settings that the workflow assumes but does not create: a tag
 ruleset that lets only maintainers create `v*` tags and forbids moving or
