@@ -1,6 +1,8 @@
 package api
 
 import (
+	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"sort"
@@ -359,4 +361,145 @@ func hasProperty(v any, name string) bool {
 		}
 	}
 	return false
+}
+
+// problemWriters are the ways internal/api writes a problem's code: problem
+// and quotaProblem with a literal code, and the one body built by hand
+// (failure, for deployment_capacity_exceeded).
+var problemWriters = []*regexp.Regexp{
+	regexp.MustCompile(`\bproblem\(w, [0-9]+, "([a-z_]+)"\)`),
+	regexp.MustCompile(`\bquotaProblem\(w, [0-9]+, "([a-z_]+)", `),
+	regexp.MustCompile(`"code": "([a-z_]+)"`),
+}
+
+var problemCall = regexp.MustCompile(`\bproblem\(w, `)
+
+// writtenProblemCodes scans the API's sources, as TestEveryProblemCodeIsDeclared
+// does, for every code a problem can carry. failure() in server.go is where
+// the control plane's errors become codes, so the scan covers them.
+func writtenProblemCodes(t *testing.T) []string {
+	t.Helper()
+	files, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var codes []string
+	for _, name := range files {
+		if strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		raw, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, w := range problemWriters {
+			for _, m := range w.FindAllStringSubmatch(string(raw), -1) {
+				codes = append(codes, m[1])
+			}
+		}
+		// Any other way of writing a code would escape the scan; problem
+		// itself hands its code on to quotaProblem.
+		src := strings.ReplaceAll(string(raw), `quotaProblem(w, status, code, "")`, "")
+		if len(problemCall.FindAllString(src, -1)) != len(problemWriters[0].FindAllString(src, -1)) ||
+			strings.Count(src, "quotaProblem(w, ") != len(problemWriters[1].FindAllString(src, -1)) {
+			t.Errorf("%s: a problem whose code is not a literal", name)
+		}
+	}
+	sort.Strings(codes)
+	codes = slices.Compact(codes)
+	if len(codes) < 50 {
+		t.Fatal("the scan found too few problem codes:", codes)
+	}
+	return codes
+}
+
+// SDK-09: an error is a named schema the SDK can type. Problem declares
+// every field an answer may carry; its code is a ProblemCode, an open enum
+// (x-extensible-enum) of every code the server writes, kept complete by a
+// scan of the sources. Every operation a client wraps declares a default
+// answer, so that no error is untyped.
+func TestOpenAPIProblemModel(t *testing.T) {
+	doc := loadOpenAPI(t)
+	components, _ := doc.root["components"].(map[string]any)
+	schemas, _ := components["schemas"].(map[string]any)
+	problem, _ := schemas["Problem"].(map[string]any)
+	props, _ := problem["properties"].(map[string]any)
+	if got := stringList(problem["required"]); !slices.Equal(got, []string{"code", "status", "title", "type"}) {
+		t.Error("Problem requires", got)
+	}
+	for _, field := range []string{"type", "title", "status", "code", "quota", "resource", "required", "available"} {
+		if props[field] == nil {
+			t.Error("Problem does not declare", field)
+		}
+	}
+	if ref, _ := asMap(props["code"])["$ref"].(string); ref != "#/components/schemas/ProblemCode" {
+		t.Error("Problem.code is not a ProblemCode:", props["code"])
+	}
+	media := asMap(asMap(asMap(asMap(components["responses"])["Problem"])["content"])["application/problem+json"])
+	if ref, _ := asMap(media["schema"])["$ref"].(string); ref != "#/components/schemas/Problem" {
+		t.Error("the Problem answer is not the Problem schema:", media["schema"])
+	}
+
+	code, _ := schemas["ProblemCode"].(map[string]any)
+	if code["type"] != "string" || code["enum"] != nil {
+		t.Error("ProblemCode must be an open string, not a closed enum:", code)
+	}
+	declared, written := stringList(code["x-extensible-enum"]), writtenProblemCodes(t)
+	for _, c := range written {
+		if !slices.Contains(declared, c) {
+			t.Errorf("the server writes %q, which ProblemCode does not list", c)
+		}
+	}
+	for _, c := range declared {
+		if !slices.Contains(written, c) {
+			t.Errorf("ProblemCode lists %q, which the server never writes", c)
+		}
+	}
+	for _, o := range doc.operations() {
+		responses, _ := o.op["responses"].(map[string]any)
+		if o.op["x-agentcapsule-clients"] != nil && responses["default"] == nil {
+			t.Error(o.key(), "is wrapped by a client and declares no default answer")
+		}
+	}
+}
+
+const requestIDRef = "#/components/headers/X-Request-ID"
+
+// SDK-09: every answer carries X-Request-ID (ServeHTTP sets it first), and
+// the contract says so once, in components/headers, referenced by every
+// response.
+func TestOpenAPIResponsesDeclareTheRequestID(t *testing.T) {
+	doc := loadOpenAPI(t)
+	components, _ := doc.root["components"].(map[string]any)
+	header := asMap(asMap(components["headers"])["X-Request-ID"])
+	if asMap(header["schema"])["pattern"] != "^[0-9a-f]{32}$" {
+		t.Error("components/headers/X-Request-ID does not describe the request ID:", header)
+	}
+	check := func(where string, response any) {
+		headers := asMap(doc.resolve(response)["headers"])
+		if ref, _ := asMap(headers["X-Request-ID"])["$ref"].(string); ref != requestIDRef {
+			t.Errorf("%s does not reference %s", where, requestIDRef)
+		}
+	}
+	responses, _ := components["responses"].(map[string]any)
+	for _, name := range sortedKeys(responses) {
+		check("components/responses/"+name, responses[name])
+	}
+	n := 0
+	for _, o := range doc.operations() {
+		answers, _ := o.op["responses"].(map[string]any)
+		for _, status := range sortedKeys(answers) {
+			check(o.key()+" "+status, answers[status])
+			n++
+		}
+	}
+	if n < 300 {
+		t.Fatal("too few responses:", n)
+	}
+}
+
+// asMap reads a YAML mapping; nil when v is not one.
+func asMap(v any) map[string]any {
+	m, _ := v.(map[string]any)
+	return m
 }

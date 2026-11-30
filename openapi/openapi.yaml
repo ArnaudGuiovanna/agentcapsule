@@ -29,6 +29,7 @@ paths:
       responses:
         '200':
           description: Wire protocol compatibility, available before login
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema:
@@ -37,6 +38,7 @@ paths:
                 properties:
                   api_major: {type: integer}
                   cli_protocol: {type: integer}
+        default: {$ref: '#/components/responses/Problem'}
   /v1/platform/diagnostics:
     get:
       operationId: platformDiagnostics
@@ -44,6 +46,7 @@ paths:
       responses:
         '200':
           description: Timestamped aggregate counters and host observations without tenant identifiers or content
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema:
@@ -72,6 +75,7 @@ paths:
       responses:
         '200':
           description: Current individually named platform credential
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema: {$ref: '#/components/schemas/PlatformSession'}
@@ -106,6 +110,7 @@ paths:
       responses:
         '201':
           description: Session active for twelve hours, revocations show authority replication state when configured
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema: {$ref: '#/components/schemas/PlatformSession'}
@@ -126,6 +131,7 @@ paths:
       responses:
         '200':
           description: Credential revoked on the primary
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema:
@@ -151,6 +157,7 @@ paths:
       responses:
         '202':
           description: Pending CPU and memory profile for this agent
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json: {schema: {$ref: '#/components/schemas/Rollout'}}
         default: {$ref: '#/components/responses/Problem'}
@@ -170,6 +177,7 @@ paths:
       responses:
         '202':
           description: Begin a canary rollout of an immutable template revision
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json: {schema: {$ref: '#/components/schemas/Rollout'}}
         default: {$ref: '#/components/responses/Problem'}
@@ -183,6 +191,7 @@ paths:
       responses:
         '200':
           description: Observe desired template and authenticated boots
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json: {schema: {$ref: '#/components/schemas/Rollout'}}
         default: {$ref: '#/components/responses/Problem'}
@@ -198,6 +207,7 @@ paths:
       responses:
         '202':
           description: Resume a paused rollout from its durable step
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json: {schema: {$ref: '#/components/schemas/Rollout'}}
         default: {$ref: '#/components/responses/Problem'}
@@ -213,6 +223,7 @@ paths:
       responses:
         '200':
           description: Report requested and last verified template per member
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json: {schema: {$ref: '#/components/schemas/RolloutMembers'}}
         default: {$ref: '#/components/responses/Problem'}
@@ -227,6 +238,7 @@ paths:
       responses:
         '200':
           description: List approved system images installed on the host
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json: {schema: {$ref: '#/components/schemas/AvailableSystemImages'}}
         default: {$ref: '#/components/responses/Problem'}
@@ -243,6 +255,7 @@ paths:
       responses:
         '201':
           description: Approve an immutable name and version for a kernel and initrd
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json: {schema: {$ref: '#/components/schemas/SystemImage'}}
         default: {$ref: '#/components/responses/Problem'}
@@ -261,6 +274,7 @@ paths:
       responses:
         '201':
           description: Publish an immutable organization template
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json: {schema: {$ref: '#/components/schemas/TemplateRevision'}}
         default: {$ref: '#/components/responses/Problem'}
@@ -279,6 +293,7 @@ paths:
       responses:
         '201':
           description: Plan a deployment against current host capacity and organization quotas
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json: {schema: {$ref: '#/components/schemas/DeploymentPlan'}}
         default: {$ref: '#/components/responses/Problem'}
@@ -295,6 +310,7 @@ paths:
       responses:
         '202':
           description: Apply the pinned plan atomically and enqueue provisioning
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json: {schema: {$ref: '#/components/schemas/DeploymentStatus'}}
         default: {$ref: '#/components/responses/Problem'}
@@ -309,6 +325,7 @@ paths:
       responses:
         '200':
           description: Show provisioning and active VM counts
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json: {schema: {$ref: '#/components/schemas/DeploymentStatus'}}
         default: {$ref: '#/components/responses/Problem'}
@@ -327,6 +344,7 @@ paths:
       responses:
         '201':
           description: Create an assignable pool from an applied deployment
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json: {schema: {$ref: '#/components/schemas/AgentPool'}}
         default: {$ref: '#/components/responses/Problem'}
@@ -349,6 +367,7 @@ paths:
       responses:
         '200':
           description: Enlarged inventory
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema: {$ref: '#/components/schemas/AgentPool'}
@@ -363,6 +382,7 @@ paths:
       responses:
         '200':
           description: Read the inventory of an organization pool
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json: {schema: {$ref: '#/components/schemas/AgentPool'}}
         default: {$ref: '#/components/responses/Problem'}
@@ -382,6 +402,7 @@ paths:
       responses:
         '202':
           description: Reserve additional capacity for a private encrypted volume
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json: {schema: {$ref: '#/components/schemas/VolumeGrowth'}}
         default: {$ref: '#/components/responses/Problem'}
@@ -395,6 +416,7 @@ paths:
       responses:
         '200':
           description: Read the stage and archive of a volume growth request
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json: {schema: {$ref: '#/components/schemas/VolumeGrowth'}}
         default: {$ref: '#/components/responses/Problem'}
@@ -403,7 +425,9 @@ paths:
       operationId: getLiveness
       security: []
       responses:
-        '200': {description: "Process available"}
+        '200':
+          description: "Process available"
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
   /v1/health/ready:
     get:
       operationId: getReadiness
@@ -419,6 +443,7 @@ paths:
       responses:
         '200':
           description: "Database, schema and authority service available"
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema:
@@ -443,6 +468,7 @@ paths:
       responses:
         '200':
           description: Page sorted by identifier, with active and disabled organizations
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema:
@@ -478,6 +504,7 @@ paths:
         '201':
           description: Organization created, or initial receipt replayed
           headers:
+            X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}
             Idempotency-Replayed: {schema: {type: boolean}, description: "Present and true on replay"}
           content:
             application/json:
@@ -503,6 +530,7 @@ paths:
       responses:
         '200':
           description: Metadata of the current tenant and principal, without private content
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema:
@@ -516,6 +544,7 @@ paths:
         '401': {$ref: '#/components/responses/Problem'}
         '403': {$ref: '#/components/responses/Problem'}
         '503': {$ref: '#/components/responses/Problem'}
+        default: {$ref: '#/components/responses/Problem'}
   /v1/organizations/current/capabilities:
     get:
       operationId: getOrganizationCapabilities
@@ -527,6 +556,7 @@ paths:
       responses:
         '200':
           description: Organization capability policy
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema: {$ref: '#/components/schemas/CapabilityPolicy'}
@@ -549,6 +579,7 @@ paths:
       responses:
         '200':
           description: Policy set, or initial response replayed
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema: {$ref: '#/components/schemas/CapabilityPolicy'}
@@ -565,6 +596,7 @@ paths:
       responses:
         '200':
           description: Organization metadata
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Organization'}
@@ -593,6 +625,7 @@ paths:
         '200':
           description: Organization disabled, or initial receipt replayed
           headers:
+            X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}
             Idempotency-Replayed: {schema: {type: boolean}, description: "Present and true on replay"}
           content:
             application/json:
@@ -610,6 +643,7 @@ paths:
       responses:
         '200':
           description: Quotas and usage
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema: {$ref: '#/components/schemas/OrganizationQuotaStatus'}
@@ -640,6 +674,7 @@ paths:
         '200':
           description: Quotas saved, or initial response replayed
           headers:
+            X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}
             Idempotency-Replayed: {schema: {type: boolean}, description: "Present and true on replay"}
           content:
             application/json:
@@ -666,6 +701,7 @@ paths:
       responses:
         '200':
           description: Approved clients, by ID
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema:
@@ -699,11 +735,13 @@ paths:
       responses:
         '201':
           description: Client approved
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema: {$ref: '#/components/schemas/ApplicationClient'}
         '200':
           description: Client already approved for this organization, or initial response replayed
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema: {$ref: '#/components/schemas/ApplicationClient'}
@@ -733,6 +771,7 @@ paths:
       responses:
         '200':
           description: Approval withdrawn
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema:
@@ -755,6 +794,7 @@ paths:
       responses:
         '200':
           description: Quotas and usage
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema: {$ref: '#/components/schemas/OrganizationQuotaStatus'}
@@ -789,12 +829,14 @@ paths:
       responses:
         '200':
           description: The package is already a release
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema: {$ref: '#/components/schemas/HarnessImport'}
         '202':
           description: Import accepted or in flight, or initial receipt replayed
           headers:
+            X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}
             Idempotency-Replayed: {schema: {type: boolean}}
           content:
             application/json:
@@ -812,6 +854,7 @@ paths:
       responses:
         '200':
           description: Import
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema: {$ref: '#/components/schemas/HarnessImport'}
@@ -833,6 +876,7 @@ paths:
       responses:
         '200':
           description: Releases
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema:
@@ -855,6 +899,7 @@ paths:
         '200':
           description: Release deprecated, or initial receipt replayed
           headers:
+            X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}
             Idempotency-Replayed: {schema: {type: boolean}}
           content:
             application/json:
@@ -872,6 +917,7 @@ paths:
       responses:
         '200':
           description: Success
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema: {$ref: '#/components/schemas/ApplicationPage'}
@@ -890,6 +936,7 @@ paths:
       responses:
         '201':
           description: Success
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema: {$ref: '#/components/schemas/IssuedApplication'}
@@ -904,6 +951,7 @@ paths:
       responses:
         '200':
           description: Success
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Application'}
@@ -924,6 +972,7 @@ paths:
       responses:
         '200':
           description: Success
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema: {$ref: '#/components/schemas/IssuedApplication'}
@@ -944,6 +993,7 @@ paths:
       responses:
         '200':
           description: Success
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Application'}
@@ -963,6 +1013,7 @@ paths:
       responses:
         '201':
           description: Success
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema: {$ref: '#/components/schemas/AssignmentPolicy'}
@@ -983,6 +1034,7 @@ paths:
       responses:
         '200':
           description: Success
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema: {$ref: '#/components/schemas/AssignmentPolicy'}
@@ -1004,6 +1056,7 @@ paths:
       responses:
         '201':
           description: Success
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema: {$ref: '#/components/schemas/AppInvitation'}
@@ -1025,6 +1078,7 @@ paths:
       responses:
         '200':
           description: Success
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema: {$ref: '#/components/schemas/AppActivation'}
@@ -1041,6 +1095,7 @@ paths:
       responses:
         '200':
           description: Success
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema: {$ref: '#/components/schemas/AppActivation'}
@@ -1062,6 +1117,7 @@ paths:
       responses:
         '200':
           description: Success
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema: {$ref: '#/components/schemas/AppActivation'}
@@ -1077,6 +1133,7 @@ paths:
       responses:
         '200':
           description: Success
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema: {$ref: '#/components/schemas/AccessExplanation'}
@@ -1097,6 +1154,7 @@ paths:
       responses:
         '200':
           description: Page sorted by principal_id
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema:
@@ -1129,6 +1187,7 @@ paths:
         '201':
           description: Member registered, or initial receipt replayed
           headers:
+            X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}
             Idempotency-Replayed: {schema: {type: boolean}, description: "Present and true on replay"}
           content:
             application/json:
@@ -1160,6 +1219,7 @@ paths:
         '200':
           description: Role changed, or initial receipt replayed after rights are rechecked
           headers:
+            X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}
             Idempotency-Replayed: {schema: {type: boolean}, description: "Present and true on replay"}
           content:
             application/json:
@@ -1182,6 +1242,7 @@ paths:
         '200':
           description: Member revoked, or initial receipt replayed after rights are rechecked
           headers:
+            X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}
             Idempotency-Replayed: {schema: {type: boolean}, description: "Present and true on replay"}
           content:
             application/json:
@@ -1213,6 +1274,7 @@ paths:
       responses:
         '200':
           description: Page of events
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema:
@@ -1242,6 +1304,7 @@ paths:
         '200':
           description: The events of the range
           headers:
+            X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}
             Content-Disposition: {schema: {type: string}, description: 'attachment; filename="audit-export.json"'}
           content:
             application/json:
@@ -1278,6 +1341,7 @@ paths:
       responses:
         '200':
           description: The revocation
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema: {$ref: '#/components/schemas/AccessRevocation'}
@@ -1294,6 +1358,7 @@ paths:
       responses:
         '200':
           description: Page sorted by identifier
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema:
@@ -1382,6 +1447,7 @@ paths:
       responses:
         '200':
           description: Page sorted by identifier
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema:
@@ -1416,6 +1482,7 @@ paths:
       responses:
         '201':
           description: Created
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Corpus'}
@@ -1432,6 +1499,7 @@ paths:
       responses:
         '200':
           description: Corpus
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Corpus'}
@@ -1466,6 +1534,7 @@ paths:
         '202':
           description: Build accepted, or initial receipt replayed
           headers:
+            X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}
             Idempotency-Replayed: {schema: {type: boolean}}
           content:
             application/json:
@@ -1483,6 +1552,7 @@ paths:
       responses:
         '200':
           description: List harnesses authorized for enrichment
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema: {type: object, required: [items], properties: {next: {type: string}, items: {type: array, items: {$ref: '#/components/schemas/CorpusEnricher'}}}}
@@ -1501,11 +1571,13 @@ paths:
       responses:
         '201':
           description: Authorize a signed OCI harness in this organization
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema: {$ref: '#/components/schemas/CorpusEnricher'}
         '200':
           description: Authorize a signed OCI harness in this organization
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema: {$ref: '#/components/schemas/CorpusEnricher'}
@@ -1520,6 +1592,7 @@ paths:
       responses:
         '200':
           description: List the extensions of this build
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema: {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/CorpusExtension'}}}}
@@ -1538,6 +1611,7 @@ paths:
       responses:
         '202':
           description: Run an authorized harness on a build in REVIEW
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema: {$ref: '#/components/schemas/CorpusExtension'}
@@ -1552,6 +1626,7 @@ paths:
       responses:
         '200':
           description: Read the status of one enrichment
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema: {$ref: '#/components/schemas/CorpusExtension'}
@@ -1570,6 +1645,7 @@ paths:
       responses:
         '200':
           description: Page, newest first
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema:
@@ -1589,6 +1665,7 @@ paths:
       responses:
         '200':
           description: Build
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema: {$ref: '#/components/schemas/CorpusBuild'}
@@ -1609,6 +1686,7 @@ paths:
       responses:
         '200':
           description: Canceled, or initial receipt replayed
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema: {$ref: '#/components/schemas/CorpusBuild'}
@@ -1632,6 +1710,7 @@ paths:
       responses:
         '200':
           description: Build progress, with a heartbeat after 15 seconds of silence.
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             text/event-stream:
               schema: {type: string}
@@ -1661,6 +1740,7 @@ paths:
       responses:
         '200':
           description: Bundle
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema:
@@ -1691,6 +1771,7 @@ paths:
       responses:
         '200':
           description: The file as stored; Cache-Control no-store
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             text/markdown: {schema: {type: string}}
             application/json: {schema: {type: object}}
@@ -1721,6 +1802,7 @@ paths:
       responses:
         '200':
           description: Bound at the next boot
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema: {$ref: '#/components/schemas/AgentCorpora'}
@@ -1753,11 +1835,13 @@ paths:
       responses:
         '200':
           description: The version already holds this digest
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema: {$ref: '#/components/schemas/CorpusRelease'}
         '201':
           description: Published
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema: {$ref: '#/components/schemas/CorpusRelease'}
@@ -1777,6 +1861,7 @@ paths:
       responses:
         '200':
           description: Page sorted by corpus, then version
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema:
@@ -1796,6 +1881,7 @@ paths:
       responses:
         '200':
           description: Release
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema: {$ref: '#/components/schemas/CorpusRelease'}
@@ -1815,6 +1901,7 @@ paths:
       responses:
         '200':
           description: Deprecated, or initial receipt replayed
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema: {$ref: '#/components/schemas/CorpusRelease'}
@@ -1830,6 +1917,7 @@ paths:
       responses:
         '200':
           description: Binding
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema: {$ref: '#/components/schemas/AgentCorpora'}
@@ -1860,6 +1948,7 @@ paths:
       responses:
         '200':
           description: Binding replaced (or unchanged), or initial receipt replayed
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema:
@@ -1887,6 +1976,7 @@ paths:
       responses:
         '200':
           description: Page sorted by identifier
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema:
@@ -1975,6 +2065,7 @@ paths:
       responses:
         '200':
           description: Page sorted by alias
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema:
@@ -2163,6 +2254,7 @@ paths:
       responses:
         '200':
           description: Page sorted by identifier
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema:
@@ -2223,6 +2315,7 @@ paths:
       responses:
         '200':
           description: Page sorted by identifier
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema:
@@ -2291,6 +2384,7 @@ paths:
       responses:
         '200':
           description: Aggregates per agent and alias
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema: {$ref: '#/components/schemas/LlmUsage'}
@@ -2311,6 +2405,7 @@ paths:
       responses:
         '200':
           description: Page sorted by identifier
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema:
@@ -2373,6 +2468,7 @@ paths:
       responses:
         '200':
           description: Page sorted by identifier
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema:
@@ -2431,6 +2527,7 @@ paths:
       responses:
         '200':
           description: Page sorted by identifier
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema:
@@ -2466,6 +2563,7 @@ paths:
       responses:
         '201':
           description: Token created. The secret is never returned again
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema: {$ref: '#/components/schemas/IssuedServiceToken'}
@@ -2484,6 +2582,7 @@ paths:
       responses:
         '200':
           description: Token revoked, or initial response replayed
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema: {$ref: '#/components/schemas/ServiceToken'}
@@ -2502,6 +2601,7 @@ paths:
       responses:
         '200':
           description: Page sorted by identifier
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema:
@@ -2545,6 +2645,7 @@ paths:
       responses:
         '200':
           description: Team metadata
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Team'}
@@ -2581,6 +2682,7 @@ paths:
       responses:
         '200':
           description: Page sorted by principal_id
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema:
@@ -2648,6 +2750,7 @@ paths:
       responses:
         '200':
           description: Page of accounts, sorted by identifier
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema:
@@ -2678,6 +2781,7 @@ paths:
       responses:
         '201':
           description: Account created, or initial response replayed
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema: {$ref: '#/components/schemas/User'}
@@ -2711,6 +2815,7 @@ paths:
       responses:
         '201':
           description: Personal token. Private response, not cacheable
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema:
@@ -2738,6 +2843,7 @@ paths:
       responses:
         '200':
           description: Current profile
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema:
@@ -2767,6 +2873,7 @@ paths:
       responses:
         '200':
           description: Page sorted by identifier
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema:
@@ -2822,6 +2929,7 @@ paths:
       responses:
         '200':
           description: Technical state. No private memory
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema: {$ref: '#/components/schemas/TenantAgent'}
@@ -2863,6 +2971,7 @@ paths:
       responses:
         '200':
           description: Page sorted by identifier
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema:
@@ -3022,6 +3131,7 @@ paths:
       responses:
         '200':
           description: Current status, distinct from the command's initial receipt
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Operation'}
@@ -3075,6 +3185,7 @@ paths:
         '202':
           description: Invocation accepted, or initial response replayed
           headers:
+            X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}
             Idempotency-Replayed: {schema: {type: boolean}}
             Retry-After: {schema: {type: integer}}
           content:
@@ -3104,6 +3215,7 @@ paths:
       responses:
         '200':
           description: Page of invocations
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema:
@@ -3124,6 +3236,7 @@ paths:
       responses:
         '200':
           description: Queue status
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema: {$ref: '#/components/schemas/QueueStatus'}
@@ -3151,6 +3264,7 @@ paths:
         '200':
           description: Limits saved, or initial response replayed
           headers:
+            X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}
             Idempotency-Replayed: {schema: {type: boolean}}
           content:
             application/json:
@@ -3171,6 +3285,7 @@ paths:
       responses:
         '200':
           description: Invocation
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Invocation'}
@@ -3195,6 +3310,7 @@ paths:
         '200':
           description: Invocation canceled, or initial response replayed
           headers:
+            X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}
             Idempotency-Replayed: {schema: {type: boolean}}
           content:
             application/json:
@@ -3234,6 +3350,7 @@ paths:
         '202':
           description: The invocation is queued again, or the initial response replayed
           headers:
+            X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}
             Idempotency-Replayed: {schema: {type: boolean}}
           content:
             application/json:
@@ -3269,6 +3386,7 @@ paths:
       responses:
         '200':
           description: Policy saved, or initial response replayed
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema:
@@ -3308,6 +3426,7 @@ paths:
       responses:
         '200':
           description: Release pinned (or already pinned), or initial response replayed
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema:
@@ -3339,6 +3458,7 @@ paths:
       responses:
         '200':
           description: Description and publication state
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema: {$ref: '#/components/schemas/DirectoryEntry'}
@@ -3366,6 +3486,7 @@ paths:
       responses:
         '200':
           description: Description recorded (or unchanged), or initial response replayed
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema: {$ref: '#/components/schemas/DirectoryEntry'}
@@ -3389,6 +3510,7 @@ paths:
       responses:
         '200':
           description: Capability catalog
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema: {$ref: '#/components/schemas/AgentCapabilities'}
@@ -3412,6 +3534,7 @@ paths:
       responses:
         '200':
           description: Policy set (the catalog after it), or initial response replayed
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema: {$ref: '#/components/schemas/AgentCapabilities'}
@@ -3434,6 +3557,7 @@ paths:
       responses:
         '200':
           description: Inbound policy
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema: {$ref: '#/components/schemas/InboundPolicy'}
@@ -3466,6 +3590,7 @@ paths:
       responses:
         '200':
           description: Policy recorded (or unchanged), or initial response replayed
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema: {$ref: '#/components/schemas/InboundPolicy'}
@@ -3487,6 +3612,7 @@ paths:
       responses:
         '200':
           description: Consent, authorization, directory and delivery observations
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema:
@@ -3526,6 +3652,7 @@ paths:
       responses:
         '200':
           description: Page sorted by deadline, then id
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema:
@@ -3620,6 +3747,7 @@ paths:
         '201':
           description: File stored, or initial response replayed (same key, same content)
           headers:
+            X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}
             Idempotency-Replayed: {schema: {type: boolean}}
           content:
             application/json:
@@ -3647,6 +3775,7 @@ paths:
       responses:
         '200':
           description: File
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Attachment'}
@@ -3666,6 +3795,7 @@ paths:
         '200':
           description: File deleted, or initial response replayed
           headers:
+            X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}
             Idempotency-Replayed: {schema: {type: boolean}}
           content:
             application/json:
@@ -3689,6 +3819,7 @@ paths:
       responses:
         '201':
           description: A link to GET without credentials until expires_at
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema: {$ref: '#/components/schemas/DownloadLink'}
@@ -3711,6 +3842,7 @@ paths:
       responses:
         '201':
           description: A link to GET without credentials until expires_at
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema: {$ref: '#/components/schemas/DownloadLink'}
@@ -3741,6 +3873,7 @@ paths:
             Content-Disposition attachment with the file name, X-Content-SHA256,
             Referrer-Policy no-referrer, Cache-Control no-store.
           headers:
+            X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}
             X-Content-SHA256: {schema: {type: string, pattern: '^[0-9a-f]{64}$'}}
           content:
             '*/*':
@@ -3812,6 +3945,7 @@ paths:
       responses:
         '200':
           description: JSON result from the harness
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema: {}
@@ -3832,6 +3966,7 @@ paths:
       responses:
         '200':
           description: JSON result from the harness. It is not part of the technical status visible to an administrator.
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema: {}
@@ -3849,6 +3984,7 @@ paths:
       responses:
         '200':
           description: Current settings
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema: {$ref: '#/components/schemas/MessagingSettings'}
@@ -3868,6 +4004,7 @@ paths:
       responses:
         '200':
           description: Settings saved
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema: {$ref: '#/components/schemas/MessagingSettings'}
@@ -3887,6 +4024,7 @@ paths:
       responses:
         '200':
           description: Page of notifications
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema:
@@ -3907,6 +4045,7 @@ paths:
       responses:
         '200':
           description: Private message
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema: {$ref: '#/components/schemas/OwnerMessageView'}
@@ -3949,6 +4088,7 @@ paths:
       responses:
         '200':
           description: Request and reply available
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
               schema: {$ref: '#/components/schemas/RequestView'}
@@ -3967,6 +4107,7 @@ paths:
         '202':
           description: Intent recorded, or initial receipt replayed
           headers:
+            X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}
             Retry-After: {schema: {type: integer, const: 1}}
             Idempotency-Replayed: {schema: {type: boolean}}
           content:
@@ -4040,6 +4181,20 @@ components:
         runs; a replay whose day's key is gone answers 409
         idempotency_receipt_unreadable, and the request does not run again.
       schema: {type: string, minLength: 1, maxLength: 200, pattern: '^[!-~]+$'}
+  headers:
+    X-Request-ID:
+      description: >-
+        The request's identifier, on every answer, successes and problems
+        alike: 32 lowercase hex digits, chosen by the server. The API's
+        log event of the request carries it; quote it when reporting a
+        problem.
+      schema: {type: string, pattern: '^[0-9a-f]{32}$'}
+    Retry-After:
+      description: The seconds to wait before trying again, or before the first poll.
+      schema: {type: integer, minimum: 1}
+    Idempotency-Replayed:
+      description: Present and true when the answer replays the first one of its Idempotency-Key.
+      schema: {type: boolean, const: true}
   responses:
     InvocationEvents:
       description: >-
@@ -4053,7 +4208,7 @@ components:
         truncated; end last, after which the server closes. revoked ends the
         stream at any point.
       headers:
-        X-Request-ID: {schema: {type: string}}
+        X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}
         Cache-Control: {schema: {type: string, const: no-store}}
         X-Accel-Buffering: {schema: {type: string, const: 'no'}}
       content:
@@ -4070,6 +4225,7 @@ components:
     LlmProviderReceipt:
       description: Provider created/updated, or initial response replayed. Never a credential
       headers:
+        X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}
         Idempotency-Replayed: {schema: {type: boolean}}
       content:
         application/json:
@@ -4077,6 +4233,7 @@ components:
     SourceCredentialReceipt:
       description: Source credential stored, rotated or disabled, or the first answer replayed. Never the secret
       headers:
+        X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}
         Idempotency-Replayed: {schema: {type: boolean}}
       content:
         application/json:
@@ -4084,6 +4241,7 @@ components:
     LlmAliasReceipt:
       description: Alias created/disabled, or initial response replayed
       headers:
+        X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}
         Idempotency-Replayed: {schema: {type: boolean}}
       content:
         application/json:
@@ -4091,6 +4249,7 @@ components:
     LlmBudgetReceipt:
       description: Budget created/disabled, or initial response replayed
       headers:
+        X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}
         Idempotency-Replayed: {schema: {type: boolean}}
       content:
         application/json:
@@ -4098,6 +4257,7 @@ components:
     LlmAliasGrantReceipt:
       description: Grant created/revoked, or initial response replayed
       headers:
+        X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}
         Idempotency-Replayed: {schema: {type: boolean}}
       content:
         application/json:
@@ -4105,6 +4265,7 @@ components:
     LlmCallReceipt:
       description: Call settled/released, or initial response replayed
       headers:
+        X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}
         Idempotency-Replayed: {schema: {type: boolean}}
       content:
         application/json:
@@ -4112,6 +4273,7 @@ components:
     ServiceAccountReceipt:
       description: Service account created/disabled, or initial response replayed
       headers:
+        X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}
         Idempotency-Replayed: {schema: {type: boolean}}
       content:
         application/json:
@@ -4119,6 +4281,7 @@ components:
     AssignmentReceipt:
       description: Assignment created/revoked, or initial response replayed, after current rights are checked
       headers:
+        X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}
         Idempotency-Replayed: {schema: {type: boolean}, description: "Present and true on replay"}
       content:
         application/json:
@@ -4126,6 +4289,7 @@ components:
     TeamReceipt:
       description: Team created/disabled, or initial response replayed, after current rights are checked
       headers:
+        X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}
         Idempotency-Replayed: {schema: {type: boolean}, description: "Present and true on replay"}
       content:
         application/json:
@@ -4133,6 +4297,7 @@ components:
     TeamMembershipReceipt:
       description: Membership recorded/revoked, or initial response replayed. 201 only on the first add or its replay
       headers:
+        X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}
         Idempotency-Replayed: {schema: {type: boolean}, description: "Present and true on replay"}
       content:
         application/json:
@@ -4140,6 +4305,7 @@ components:
     RequestDecision:
       description: Decision recorded, or initial receipt replayed
       headers:
+        X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}
         Idempotency-Replayed: {schema: {type: boolean}, description: "Present and true on replay"}
       content:
         application/json:
@@ -4151,6 +4317,7 @@ components:
               state: {$ref: '#/components/schemas/RequestState'}
     AcceptedOperation:
       description: Command persisted. The initial response stays identical on replay
+      headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
       content:
         application/json:
           schema:
@@ -4169,22 +4336,11 @@ components:
         authentication_rate_limited (too many failed authentications from its
         source address), each with Retry-After in seconds, before any work.
       headers:
-        X-Request-ID: {schema: {type: string}}
+        X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}
         Retry-After: {schema: {type: integer, minimum: 1}, description: "With a 429 or 503 that waiting resolves: the seconds to wait."}
       content:
         application/problem+json:
-          schema:
-            type: object
-            required: [type, title, status, code]
-            properties:
-              type: {type: string, const: 'about:blank'}
-              title: {type: string}
-              status: {type: integer}
-              code: {type: string}
-              quota:
-                type: string
-                enum: [max_agents, max_storage_mib, max_active_vms, max_vcpus, max_memory_mib]
-                description: "With organization_quota_exceeded and quota_below_agent only: the organization's quota concerned (ADR 021)."
+          schema: {$ref: '#/components/schemas/Problem'}
   requestBodies:
     EmptyCommand:
       required: true
@@ -5568,3 +5724,88 @@ components:
         request_id: {type: string}
         content: {$ref: '#/components/schemas/OwnerInstruction/properties/content'}
         created_at: {type: string, format: date-time}
+    Problem:
+      type: object
+      required: [type, title, status, code]
+      description: >-
+        An error, as application/problem+json (RFC 9457). Clients act on
+        code; title is the status's reason phrase. Never an SQL error or
+        private data. A body that is not a problem (a proxy's 502, the 431
+        of a header block past 16 KiB) has no code.
+      properties:
+        type: {type: string, const: 'about:blank'}
+        title: {type: string}
+        status: {type: integer, minimum: 400, maximum: 599}
+        code: {$ref: '#/components/schemas/ProblemCode'}
+        quota:
+          type: string
+          enum: [max_agents, max_storage_mib, max_active_vms, max_vcpus, max_memory_mib]
+          description: "With organization_quota_exceeded and quota_below_agent only: the organization's quota concerned (ADR 021)."
+        resource: {type: string, description: "With deployment_capacity_exceeded only: the resource that is short."}
+        required: {type: integer, description: "With deployment_capacity_exceeded only: how much of resource the deployment needs."}
+        available: {type: [integer, 'null'], description: "With deployment_capacity_exceeded only: how much is left; null for an unlimited organization quota."}
+    ProblemCode:
+      type: string
+      description: >-
+        The stable code of a problem. The list is open: a newer server may
+        answer a code it does not name, which a client handles by the
+        answer's status. A test keeps it equal to the codes the server
+        writes.
+      x-extensible-enum:
+        - agent_already_exists
+        - agent_unavailable
+        - application_client_not_approved
+        - attachment_quota_exceeded
+        - attachment_too_large
+        - attachment_unavailable
+        - attachments_purged
+        - audit_export_too_large
+        - authentication_rate_limited
+        - authentication_required
+        - authority_not_reconciled
+        - authority_unavailable
+        - closure_pending
+        - corpus_incompatible
+        - corpus_name_taken
+        - corpus_unavailable
+        - deployment_capacity_exceeded
+        - expired
+        - forbidden
+        - harness_unavailable
+        - idempotency_key_in_progress
+        - idempotency_key_required
+        - idempotency_key_reused
+        - idempotency_receipt_unreadable
+        - incomplete_body
+        - input_purged
+        - invalid_json
+        - invalid_path
+        - invalid_request
+        - invalid_transition
+        - json_required
+        - media_type_required
+        - method_not_allowed
+        - not_found
+        - organization_name_taken
+        - organization_quota_exceeded
+        - organization_rate_limited
+        - outcome_unknown
+        - pool_exhausted
+        - provider_address_not_allowed
+        - queue_full
+        - quota_below_agent
+        - rate_limited
+        - request_too_large
+        - requester_revoked
+        - source_credential_name_taken
+        - source_credential_unavailable
+        - storage_capacity_unavailable
+        - storage_pressure
+        - stream_capacity
+        - temporarily_unavailable
+        - too_many_organization_streams
+        - too_many_principal_streams
+        - too_many_streams
+        - too_many_uploads
+        - upload_capacity
+        - version_conflict
