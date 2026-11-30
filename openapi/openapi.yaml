@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Agent Capsule API — organizations, accounts, agents and private exchanges
-  version: 0.8.0
+  version: 0.1.19
   description: >-
     Platform administration of organizations, identity, members and teams
     through signed delegation, plus the legacy accounts and agents API. The
@@ -29,6 +29,8 @@ paths:
                 properties:
                   api_major: {type: integer}
                   cli_protocol: {type: integer}
+                  release: {type: string, description: "The release the server was built for, such as v0.1.19; development when unstamped. Sent since v0.1.19; absent from older servers."}
+                  api_version: {type: string, description: "The info.version of the contract the server implements. Sent since v0.1.19; absent from older servers."}
   /v1/platform/diagnostics:
     get:
       operationId: platformDiagnostics
