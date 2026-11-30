@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rsa"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"math/big"
 	"slices"
@@ -59,10 +60,45 @@ type appClaims struct {
 	AuthorizedParty string `json:"azp"`
 	ClientID        string `json:"client_id"`
 	Type            string `json:"typ"`
-	Scope           string `json:"scope"`
-	Email           string `json:"email"`
-	VerifiedEmail   bool   `json:"email_verified"`
+	// Scope is the RFC 9068 claim, a space-separated string; SCP is read
+	// only without it (SDK-18): Microsoft Entra ID's string, Okta's array.
+	Scope         *string  `json:"scope"`
+	SCP           scpClaim `json:"scp"`
+	Email         string   `json:"email"`
+	VerifiedEmail bool     `json:"email_verified"`
 }
+
+// scpClaim is a scp claim: a space-separated string or an array of strings.
+// Any other JSON refuses the token.
+type scpClaim []string
+
+func (s *scpClaim) UnmarshalJSON(raw []byte) error {
+	var text string
+	if err := json.Unmarshal(raw, &text); err == nil {
+		*s = strings.Fields(text)
+		return nil
+	}
+	var list []string
+	if err := json.Unmarshal(raw, &list); err != nil {
+		return ErrAuthentication
+	}
+	*s = list
+	return nil
+}
+
+// scopes are the scopes the token claims: scope when present, else scp.
+func (c appClaims) scopes() []string {
+	if c.Scope != nil {
+		return strings.Fields(*c.Scope)
+	}
+	return c.SCP
+}
+
+// appTokenLeeway is how far ahead of the API's clock, and of PostgreSQL's,
+// an application token's iat and nbf may be: an identity provider whose
+// clock runs a little ahead does not refuse the tokens it just issued. exp
+// has none (SDK-18).
+const appTokenLeeway = 30 * time.Second
 
 // Only the verifier constructs the binding. The same claims are authenticated
 // by the AEAD if serialized in a short-lived private download link.
@@ -101,10 +137,16 @@ func verifyAppToken(v Application, raw string, now time.Time) (appClaims, appBin
 			}
 		}
 		return nil, ErrAuthentication
-	}, jwt.WithValidMethods([]string{"RS256"}), jwt.WithIssuer(v.Issuer), jwt.WithAudience(v.Audience), jwt.WithExpirationRequired(), jwt.WithIssuedAt(), jwt.WithTimeFunc(func() time.Time { return now }))
-	if err != nil || !t.Valid || !validOrganizationText(c.Subject, 255) || !validOrganizationText(c.ID, 200) || c.IssuedAt == nil || c.IssuedAt.Before(v.minimumIAT) || c.ExpiresAt.Sub(c.IssuedAt.Time) > time.Hour || !c.ExpiresAt.After(c.IssuedAt.Time) || c.client() != v.ClientID || c.AuthorizedParty != "" && c.AuthorizedParty != v.ClientID {
+	}, jwt.WithValidMethods([]string{"RS256"}), jwt.WithIssuer(v.Issuer), jwt.WithAudience(v.Audience), jwt.WithExpirationRequired(), jwt.WithIssuedAt(),
+		jwt.WithLeeway(appTokenLeeway), jwt.WithTimeFunc(func() time.Time { return now }))
+	// The leeway is for iat and nbf: exp is checked again without it.
+	if err != nil || !t.Valid || !now.Before(c.ExpiresAt.Time) || !validOrganizationText(c.Subject, 255) || !validOrganizationText(c.ID, 200) || c.IssuedAt == nil || c.IssuedAt.Before(v.minimumIAT) || c.ExpiresAt.Sub(c.IssuedAt.Time) > time.Hour || !c.ExpiresAt.After(c.IssuedAt.Time) || c.client() != v.ClientID || c.AuthorizedParty != "" && c.AuthorizedParty != v.ClientID {
 		return c, b, ErrAuthentication
 	}
+	// An access token says it is one, so that an ID token or another JWT of
+	// the same issuer cannot stand in for it: RFC 9068's header, or
+	// Keycloak's claim. A Microsoft Entra ID v2 access token (header typ
+	// JWT, no typ claim) is refused.
 	typ, _ := t.Header["typ"].(string)
 	if typ != "at+jwt" && c.Type != "Bearer" {
 		return c, b, ErrAuthentication
@@ -113,7 +155,7 @@ func verifyAppToken(v Application, raw string, now time.Time) (appClaims, appBin
 	if c.NotBefore != nil {
 		b.NotBefore = c.NotBefore.Time
 	}
-	for _, scope := range strings.Fields(c.Scope) {
+	for _, scope := range c.scopes() {
 		if slices.Contains([]string{"org:read", "agent:read", "agent:invoke", "agent:content:read", "member:accept", "member:invite"}, scope) {
 			b.Scopes = append(b.Scopes, scope)
 		}
