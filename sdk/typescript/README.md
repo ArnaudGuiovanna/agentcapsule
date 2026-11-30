@@ -80,6 +80,314 @@ Options common to both clients:
 Every call takes a `signal` (an `AbortSignal`) and a `timeoutMs`; an aborted
 call rejects with the signal's reason.
 
+## The signed-in person
+
+`AgentCapsule` is the client of a person signed in to the application, in a
+browser or on the application's server. Its token is the person's OIDC
+access token. It reaches what an application token may reach: the person's
+organization, the agents assigned to them, their invocations and files,
+invitations, and the requests their agents hold for approval.
+Administration (roles, teams, assignments, agents) stays in the CLI.
+
+### Configuration
+
+The administrator hands the developer the output of
+`agentcapsule app connection APP_ID --output-file monapp-public.json`. It
+holds no secret. `parseAppConnection` reads it (the CLI's envelope, its
+`data`, or their JSON text). It refuses a field the sign-in cannot use
+safely: plain HTTP, a redirect URI with a query or a fragment, another flow
+than the authorization code with S256.
+
+```ts
+import { AgentCapsule, OidcClient, Session, parseAppConnection, webStorageStore } from "@agentcapsule/sdk";
+
+const connection = parseAppConnection(handoff); // the JSON of app connection
+const oidc = OidcClient.fromConnection(connection); // add { redirectUri } when several are registered
+```
+
+`AppConnection` gives `apiUrl`, `applicationId`, `organizationId`,
+`issuer`, `discoveryUrl`, `clientId`, `audience`, `redirectUris`,
+`policyIds` and `status`, and, when the handoff lists them, `scopes` and
+each policy's `allowedTeams` and `managerIds` (`policies`).
+
+### Scopes
+
+| Scope | For |
+|---|---|
+| `openid` | the sign-in and its ID token |
+| `email` | the verified e-mail an invitation is matched against |
+| `org:read` | the organization, and the person's own activation |
+| `agent:read` | agents, invocation states, file metadata |
+| `agent:invoke` | invocations, uploads, cancellation, held requests |
+| `agent:content:read` | results, live events, download links |
+| `member:accept` | accepting an invitation |
+| `member:invite` | inviting members: managers only |
+
+`PERSON_SCOPES` holds the first seven, and every sign-in asks for them.
+`startSignIn({ manager: true })` adds `MANAGER_SCOPE`, `member:invite`; the
+API also requires the manager in the policy's `manager_ids`.
+
+### Sign-in in a browser
+
+```ts
+const session = new Session({ oidc, store: webStorageStore(sessionStorage) });
+
+// The sign-in button.
+async function signIn(): Promise<void> {
+  const { url, transaction } = await oidc.startSignIn();
+  sessionStorage.setItem("signin", JSON.stringify(transaction));
+  location.assign(url);
+}
+
+// The page at the registered redirect URI.
+async function callback(): Promise<void> {
+  const saved = sessionStorage.getItem("signin");
+  sessionStorage.removeItem("signin");
+  if (saved === null) throw new Error("no sign-in in progress");
+  await session.finishSignIn(location.href, JSON.parse(saved));
+  history.replaceState(null, "", "/"); // drop the code from the address bar
+}
+
+// Every page.
+await session.restore();
+const client = AgentCapsule.fromConnection(connection, { token: session.tokenProvider });
+```
+
+`startSignIn` reads the issuer's `.well-known/openid-configuration` (HTTPS,
+its `issuer` exactly the registered one) and draws a fresh state, nonce and
+PKCE verifier. The transaction holds the verifier: keep it for this tab only,
+and delete it at the callback. `finishSignIn` checks the exact redirect URI,
+the issuer (`iss`, RFC 9207, required when the issuer advertises it) and the
+state before anything is sent. It then exchanges the code and the verifier,
+and checks the ID token: its RS256 signature against the issuer's key set
+with WebCrypto, `iss`, `aud` and `azp` (the client ID), `exp`, `iat` and
+`nbf` with 30 seconds of clock skew, the nonce, and `at_hash` when present.
+
+### Sign-in on a Node.js server
+
+When the application's server holds the tokens, the browser never sees
+them. Keep one `Session` per person across requests: two sessions
+refreshing the same refresh token at once make the issuer refuse the second.
+
+```ts
+import { AgentCapsule, Session, type SessionStore, type SignInTransaction, type StoredSession } from "@agentcapsule/sdk";
+
+interface ServerSession { id: string; signIn?: SignInTransaction; tokens?: StoredSession }
+
+const sessions = new Map<string, Session>(); // one per signed-in person
+
+function sessionOf(server: ServerSession): Session {
+  let session = sessions.get(server.id);
+  if (!session) {
+    const store: SessionStore = {
+      load: () => server.tokens,
+      save: (tokens) => void (server.tokens = tokens),
+      clear: () => void delete server.tokens,
+    };
+    session = new Session({ oidc, store });
+    sessions.set(server.id, session);
+  }
+  return session;
+}
+
+// GET /login: keep the transaction in the server session, redirect to url.
+async function login(server: ServerSession): Promise<string> {
+  const { url, transaction } = await oidc.startSignIn();
+  server.signIn = transaction;
+  return url;
+}
+
+// GET /callback, the registered redirect URI: requestUrl is the absolute URL.
+async function callback(server: ServerSession, requestUrl: string): Promise<void> {
+  const transaction = server.signIn;
+  delete server.signIn;
+  if (!transaction) throw new Error("no sign-in in progress");
+  await sessionOf(server).finishSignIn(requestUrl, transaction);
+}
+
+// Any later request of that person.
+function clientOf(server: ServerSession): AgentCapsule {
+  return AgentCapsule.fromConnection(connection, { token: sessionOf(server).tokenProvider });
+}
+```
+
+### Token storage
+
+- Memory, without a store, is the safest: after a reload the person signs in
+  again, usually without a password while the issuer's session lasts.
+- `webStorageStore(sessionStorage)` survives reloads and ends with the tab.
+  Any script of the origin can read it: keep a strict Content Security
+  Policy.
+- Do not keep a session with a refresh token in `localStorage` unless the
+  application accepts the risk: it outlives the tab, and every tab shares
+  it, so two tabs refreshing at once make the issuer refuse the second.
+- On a server, keep the tokens in the server's session store.
+
+The session refreshes the access token when less than 60 seconds are left
+(`refreshMarginSeconds`), one refresh at a time. The issuer rotates refresh
+tokens: each refresh gives a new one, and the old one fails. A refused
+refresh token (expired, revoked or used twice) throws `SignInRequiredError`,
+and the session forgets its tokens: start a sign-in again. When the API
+refuses a token with 401, the session refreshes once and the call is sent
+once more; nothing loops. `session.signOut({ postLogoutRedirectUri })`
+forgets the tokens and returns the issuer's logout URL (RP-initiated
+logout).
+
+Never log a token, a sign-in transaction or an invitation proof. The SDK's
+errors carry none of them.
+
+### CORS
+
+The API answers cross-origin calls only from the origins of the redirect
+URIs of registered, active applications: serve the application from the
+origin of its redirect URI. The token endpoint is the issuer's, which must
+allow that origin too (the client's web origins). Download links open
+without CORS.
+
+### First call after sign-in
+
+```ts
+import { ActivationRequiredError } from "@agentcapsule/sdk";
+
+try {
+  await client.currentOrganization();
+} catch (error) {
+  if (error instanceof ActivationRequiredError) showInvitationStep();
+  else throw error;
+}
+```
+
+`ActivationRequiredError` is the API's 403 `activation_required`: the token
+is valid, but the person was never activated through this application.
+Releases that predate this code answer 401 `authentication_required`, like an
+invalid token: after a fresh sign-in, show the invitation step then too, and
+do not retry. Each 401 counts against the failed authentications of the
+source address, shared by everyone behind one NAT.
+
+### Calls
+
+| Method | Route |
+|---|---|
+| `currentOrganization()` | `GET /v1/organizations/current` |
+| `listAgents()`, `listAgentsPage()`, `getAgent(id)` | `GET /v1/agents`, `GET /v1/agents/{id}` |
+| `getAgentCapabilities(id)`, `getAgentDirectory(id)`, `getAgentInbound(id)` | `GET /v1/agents/{id}/capabilities`, `/directory`, `/inbound` |
+| `invoke(agentId, input)` | `POST /v1/agents/{id}/invocations` |
+| `getInvocation(id)`, `listInvocations(agentId, {state})`, `listInvocationsPage(...)` | `GET /v1/invocations/{id}`, `GET /v1/agents/{id}/invocations` |
+| `cancelInvocation(id)` | `POST /v1/invocations/{id}/cancel` |
+| `waitForInvocation(id)` | polls `GET /v1/invocations/{id}` |
+| `getResult(id)`, `createResultLink(id)` | `GET /v1/invocations/{id}/result`, `POST .../result/link` |
+| `follow(id)` | `GET /v1/invocations/{id}/events` |
+| `uploadAttachment(agentId, file)` | `POST /v1/agents/{id}/attachments` |
+| `getAttachment(id)`, `deleteAttachment(id)`, `createAttachmentLink(id)` | `GET`, `DELETE /v1/attachments/{id}`, `POST .../link` |
+| `downloadUrl(link)` | the absolute URL of `/v1/downloads/{token}` |
+| `invite(input)` | `POST /v1/applications/{id}/invitations` |
+| `acceptInvitation(proof)`, `getActivation(id)`, `waitForActivation(id)` | `POST /v1/applications/{id}/accept`, `GET .../activations/{aid}` |
+| `listHeldRequests(agentId)`, `acceptHeldRequest(...)`, `declineHeldRequest(...)` | `GET /v1/agents/{id}/held-requests`, `POST .../{rid}/accept`, `/decline` |
+| `getRequestDiagnostics(agentId, requestId)` | `GET /v1/agents/{id}/requests/{rid}/diagnostics` |
+
+The application calls take the client's `applicationId` (set by
+`fromConnection`), or `{ applicationId }`. Every mutation sends an
+idempotency key (see [Retries and idempotency](#retries-and-idempotency)),
+except the download links, which store nothing.
+
+### Invoke and follow
+
+```ts
+const invocation = await client.invoke(agentId, "Summarize the week");
+const stream = client.follow(invocation.id);
+for await (const event of stream) {
+  if (event.type === "delta" || event.type === "reset") render(stream.text);
+  if (event.type === "end") show(event.state, event.result);
+}
+```
+
+`invoke` takes text, or `{content, attachments, ttl_seconds, run_at,
+work_timeout_seconds}` with text and JSON parts. 202 means durably accepted,
+never processed.
+
+`follow` reads the stream with `fetch` and gives typed events: `state` (a
+repeated one is given once), `delta`, `step`, `reset`, `truncated` and
+`end`. `stream.text` is the current attempt's text: a `reset` drops the
+deltas and steps received before. After a close without `end` or a network
+error, it reconnects with the last event ID; a heartbeat comes every 15
+seconds. When `end` says `result_available`, it reads the result from
+`/result` (`fetchResult: false` to skip). `collect()` reads to the end.
+
+The API sends `revoked` when the person's rights fail a check, and also
+when the token that opened the stream expires. `follow` handles it:
+
+- without a reason (releases before the reason): it refreshes the token and
+  reopens once; a second `revoked` raises `AccessRevokedError`;
+- `credential_expired`: it reopens each time with a new token, and raises
+  `AccessRevokedError` when the token provider gives no new token;
+- `access_changed`: it raises `AccessRevokedError` at once;
+- a reopening answered 401, 403 or 404 raises `AccessRevokedError`.
+
+A 404 on the first connection is an `ApiError`: the person may not read the
+content (no `read_content`). Use `waitForInvocation`, which needs only
+`agent:read`, then. The API allows 4 streams per person and invocation:
+share one.
+
+### Files and download links
+
+```ts
+const file = await client.uploadAttachment(agentId, { data: fileInput.files![0]! });
+await client.invoke(agentId, { content: [{ type: "text", text: "Total these rows" }], attachments: [file.id] });
+
+const link = await client.createResultLink(invocationId, { ttlSeconds: 120 });
+window.open(link.href, "_blank", "noopener");
+```
+
+The upload sends the file's name, media type and SHA-256. A link works for
+30 seconds to 15 minutes, never past the token's expiry, without a token.
+Never retry a link that answers 404: it expired or was revoked.
+
+### Invitations and activation
+
+A manager invites:
+
+```ts
+const invitation = await client.invite({ email: "alice@acme.test", policy_id: policyId, team_id: teamId, expires_at: inTwoDays });
+```
+
+The invitation's `proof` is a secret (`InvitationProof`). Send it to the
+recipient privately: from the application's backend, in a request body or
+a direct message. Never put it in a URL query, a log, an error report or
+analytics. The recipient signs in and accepts:
+
+```ts
+const activation = await client.acceptInvitation(proof);
+const ready = await client.waitForActivation(activation.id, { onUpdate: (a) => progress(a.state, a.reason) });
+```
+
+`waitForActivation` waits the interval the API gives while `preparing` or
+`waiting_capacity`, and throws `ActivationFailedError` for `failed` or
+`disabled`.
+
+### Held requests
+
+When an agent's inbound policy is `manual`, requests from other agents wait
+for approval. A person assigned `invoke` decides them:
+
+```ts
+for await (const request of client.listHeldRequests(agentId)) {
+  await client.acceptHeldRequest(agentId, request.id); // or declineHeldRequest
+}
+```
+
+There is no list across agents: read each agent the person may invoke.
+
+### Errors of the person client
+
+| Class | Code | When |
+|---|---|---|
+| `ActivationRequiredError` (an `ApiError`) | `activation_required` | the person was never activated through the application |
+| `AccessRevokedError` | `access_revoked` | `follow`: the stream's rights are gone (`reason`, `lastEventId`) |
+| `ActivationFailedError` | `activation_failed`, `activation_disabled` | `waitForActivation` (`activation`) |
+| `SignInRequiredError` (an `OidcError`) | `sign_in_required` | nobody signed in, or the issuer refused the code or the refresh token |
+| `OidcError` | `discovery_failed`, `redirect_mismatch`, `state_mismatch`, `issuer_mismatch`, `authorization_denied`, `token_request_failed`, `invalid_id_token`, `logout_unavailable` | a sign-in step failed; `oauthError` is the issuer's OAuth code |
+| `AgentCapsuleError` | `stream_closed` | `collect()` after `close()` |
+
 ## Token provider
 
 The SDK calls the token function before each attempt of each request, with
@@ -202,7 +510,7 @@ Never turn certificate verification off.
   redirect URIs of registered, active applications. Register the
   application's origin through its redirect URI.
 - The SDK sends the bearer token and never a cookie (`credentials: "omit"`).
-  Keep tokens in memory rather than in `localStorage`.
+  Keep tokens in memory or `sessionStorage`; see [Token storage](#token-storage).
 - PKCE helpers (`createPkcePair`, `createState`, `createNonce`) use
   WebCrypto, which a browser offers only to a page served over HTTPS or from
   localhost.
