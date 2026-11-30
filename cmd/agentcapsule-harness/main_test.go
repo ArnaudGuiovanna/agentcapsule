@@ -80,12 +80,23 @@ func TestPublisherSignsWhatThePlatformImports(t *testing.T) {
 	capture(t, "attach", "--key", keyPath, "--bundle", bundle, "--ref", ref, "--local")
 
 	// The publisher checks what the platform will see before handing it over.
-	report := capture(t, "verify", "--ref", ref, "--key", filepath.Join(dir, "publisher.pub"), "--local")
+	export := filepath.Join(dir, "verified")
+	report := capture(t, "verify", "--ref", ref, "--key", keyPath, "--local", "--output", export)
 	if !strings.Contains(report, `"signer": "sha256:`) || !strings.Contains(report, `"name": "echo"`) {
 		t.Fatal("verify did not report the signed package", report)
 	}
-	if err := run([]string{"verify", "--ref", ref, "--key", filepath.Join(dir, "other.pub"), "--local"}); err == nil {
-		t.Fatal("verify accepted a missing key file")
+	if got := capture(t, "digest", "--dir", export); got != signed["digest"] {
+		t.Fatalf("exported package digest = %q, want %q", got, signed["digest"])
+	}
+	if err := run([]string{"verify", "--ref", ref, "--key", keyPath, "--local", "--output", export}); err == nil {
+		t.Fatal("verify replaced an existing directory")
+	}
+	rejected := filepath.Join(dir, "untrusted")
+	if err := run([]string{"verify", "--ref", ref, "--key", filepath.Join(dir, "other.pub"), "--local", "--output", rejected}); err == nil {
+		t.Fatal("verify accepted an unrelated key")
+	}
+	if _, err := os.Stat(rejected); !os.IsNotExist(err) {
+		t.Fatal("failed verification left a package in the output directory", err)
 	}
 
 	pub, err := os.ReadFile(filepath.Join(dir, "publisher.pub"))

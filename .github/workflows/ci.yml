@@ -47,8 +47,7 @@ jobs:
 
       - name: Install native headers
         run: |
-          sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends build-essential libcryptsetup-dev
+          python3 scripts/install-ubuntu-build-deps.py build-essential libcryptsetup-dev
 
       - name: gofmt
         run: |
@@ -154,8 +153,7 @@ jobs:
 
       - name: Install native headers and the guest image's tools
         run: |
-          sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends \
+          python3 scripts/install-ubuntu-build-deps.py \
             build-essential libcryptsetup-dev cryptsetup-bin e2fsprogs
 
       - name: Lint the workflows (actionlint and shellcheck, pinned)
@@ -362,8 +360,7 @@ jobs:
 
       - name: Install native and database dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends \
+          python3 scripts/install-ubuntu-build-deps.py \
             build-essential libcryptsetup-dev postgresql-16 postgresql-client-16 iproute2 nftables
 
       - name: Allow unprivileged user namespaces
@@ -440,8 +437,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends \
+          python3 scripts/install-ubuntu-build-deps.py \
             build-essential postgresql-16 postgresql-client-16
           postgres_executable="$(dpkg-query -L postgresql-16 | awk '/\/bin\/postgres$/ {print; exit}')"
           test -x "$postgres_executable"
@@ -450,7 +446,7 @@ jobs:
       - name: Fetch pgBackRest 2.50 and rclone 1.60.1 (SHA-256 checked)
         id: tools
         run: |
-          # Fetch the pinned packages from the Ubuntu archive, with the fixed
+          # Fetch the pinned packages from the Ubuntu mirrors, with the fixed
           # snapshot as fallback. Check each SHA-256 before extraction.
           python3 scripts/fetch-backup-tools.py --output "$RUNNER_TEMP/backup-tools"
 
@@ -549,9 +545,8 @@ jobs:
         run: |
           cat >> "$GITHUB_STEP_SUMMARY" <<'EOF'
           This job runs scripts/verify-backups.py, scripts/verify-archive-shipping.py
-          and scripts/verify-failover.py with pgBackRest 2.58 and rclone 1.60.1, Ubuntu
-          26.04's packages. PostgreSQL is 16, Ubuntu 24.04's: Ubuntu 26.04's PostgreSQL
-          18 needs a newer glibc than the runner's. SeaweedFS stands for the S3
+          and scripts/verify-failover.py with Ubuntu 24.04's pgBackRest 2.50 and
+          PostgreSQL 16, and Ubuntu 26.04's rclone 1.60.1. SeaweedFS stands for the S3
           provider, without object lock. The failover of the database and the API runs
           on one machine, with archive_timeout scaled to 30 seconds; no failover between
           real hosts is run, and the agents are not part of it (D-05, KVM).
@@ -578,8 +573,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends \
+          python3 scripts/install-ubuntu-build-deps.py \
             build-essential libcryptsetup-dev postgresql-16 postgresql-client-16 iproute2 nftables
           postgres_executable="$(dpkg-query -L postgresql-16 | awk '/\/bin\/postgres$/ {print; exit}')"
           test -x "$postgres_executable"

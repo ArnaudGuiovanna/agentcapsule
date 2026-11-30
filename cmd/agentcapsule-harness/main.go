@@ -278,6 +278,8 @@ func (k *keyFiles) Set(v string) error { *k = append(*k, v); return nil }
 func verifyPackage(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("verify", flag.ContinueOnError)
 	refText := fs.String("ref", "", "package reference pinned by digest")
+	export := fs.String("output", "", "retain the verified package in a new directory")
+	ranges := fs.Bool("range-downloads", false, "fetch large blobs in bounded, retried byte ranges (requires registry range support)")
 	var keys, blobHosts keyFiles
 	fs.Var(&blobHosts, "blob-host", "approved blob redirect host; repeatable")
 	fs.Var(&keys, "key", "trusted publisher public key (PEM); repeatable; requires a signature by one of them")
@@ -316,7 +318,20 @@ func verifyPackage(ctx context.Context, args []string) error {
 	if f.Sandbox, err = inspection(ctx, *unconfined); err != nil {
 		return err
 	}
-	dir, err := os.MkdirTemp("", "agentcapsule-verify-")
+	if *ranges {
+		f.EnableRangeDownloads()
+	}
+	parent := ""
+	if *export != "" {
+		if _, err := os.Lstat(*export); !errors.Is(err, os.ErrNotExist) {
+			if err == nil {
+				return fmt.Errorf("output directory already exists: %s", *export)
+			}
+			return err
+		}
+		parent = filepath.Dir(*export)
+	}
+	dir, err := os.MkdirTemp(parent, "agentcapsule-verify-")
 	if err != nil {
 		return err
 	}
@@ -324,6 +339,11 @@ func verifyPackage(ctx context.Context, args []string) error {
 	pkg, err := f.Fetch(ctx, ref, dir)
 	if err != nil {
 		return err
+	}
+	if *export != "" {
+		if err = os.Rename(dir, *export); err != nil {
+			return err
+		}
 	}
 	out, err := json.MarshalIndent(map[string]any{"reference": ref.String(), "name": pkg.Manifest.Name, "version": pkg.Manifest.Version, "base": pkg.Manifest.Base,
 		"entrypoint": pkg.Manifest.Entrypoint, "rootfs_digest": pkg.RootfsDigest, "rootfs_bytes": pkg.RootfsSize, "signer": pkg.Signer}, "", "  ")

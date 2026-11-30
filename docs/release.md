@@ -301,21 +301,21 @@ Not reproducible yet, and why:
   and shared libraries from a verified Linux base. Its native file inventory
   identifies the bytes, and its SBOM attributes them to Ubuntu packages.
   A build that takes native files from the host depends on its package versions.
-- **The harness packages.** The Dagger module installs Alpine packages
-  (`gcc`, `musl-dev`, `e2fsprogs`) without pinning their versions; their
-  reproducibility is not checked.
+- **The harness packages.** Dagger builds the disks for qualification. The
+  release verifies the qualified disk digests and publisher signatures and
+  binds those same disk bytes to its own version and catalog. Changes to the
+  harness build inputs require a new qualification and updated digests.
 - **The guest kernel and Firecracker.** The release builds them from the recorded sources and configuration. Their separate builds have no two-builder reproducibility result.
 
 ## Cut a release
 
 The maintainer:
 
-1. Record the candidate commit on `main` and check that its CI is green.
-   Run the release workflow as a rehearsal on that same commit before creating
-   the protected tag. The rehearsal exercises the distribution build, Dagger
-   packages, scans and native CLI jobs. Check both the conclusion and the
-   commit SHA in GitHub. If `main` advances, select the verified commit when
-   creating the tag.
+1. Record the candidate commit on `main`. Its CI and release rehearsal can run
+   in parallel. The rehearsal exercises the distribution build, optional package
+   import, scans and native CLI jobs. Wait for both workflows to succeed on
+   the recorded commit before creating the protected tag. If `main` advances,
+   select the verified commit when creating the tag.
 
    ```bash
    gh workflow run release.yml --ref main -f rehearsal=v0.1.7-rehearsal.1
@@ -334,7 +334,7 @@ The maintainer:
    Only `vMAJOR.MINOR.PATCH` and `vMAJOR.MINOR.PATCH-PRE` tags start the
    workflow, and only for a commit of `main`. A tag with a suffix makes a
    prerelease.
-3. Follows the workflow. Its jobs:
+3. Follow the tagged workflow through signing and publication.
    - **build** (read-only token): checks the tag, audits the dependencies
      (`--release`), builds everything twice with fresh module caches and
      compares, writes the SBOMs, scans them and the deploy images, and
@@ -351,8 +351,10 @@ The maintainer:
    verification enabled, and check that `agentcapsule version` reports
    the published tag. Read the published dependency and vulnerability reports.
 
-A failed run publishes nothing. Fix the cause on `main`, then tag a new
-version; never move a published tag.
+If a rehearsal fails, fix the cause on `main` and rehearse the corrected commit
+for the same planned version. If a protected tag already exists and its workflow
+needs a code change, use a new version for the corrected commit. Preserve the
+original tag.
 
 ### When a release dependency is unavailable
 
@@ -371,6 +373,14 @@ inventory and corresponding sources can be reused from a signed release.
 Check their hashes and the signing identity before reuse. Refresh the base
 deliberately when its packages need updating, then scan the resulting release.
 Keep signing and publishing in the protected GitHub release workflow.
+
+Check the entire build when changing a download source. The first v0.1.7
+rehearsal exposed two more live Ubuntu downloads in the harness build and the
+test runner. Keep the qualified harness disks in the registry by digest. For
+runner-only tools, APT should fetch the requested Ubuntu packages from an
+available HTTPS mirror using Ubuntu's signed indexes. A signature or digest
+mismatch requires investigation. [First rehearsal](https://github.com/ArnaudGuiovanna/agentcapsule/actions/runs/46424160995)
+and [CI results for the same commit](https://github.com/ArnaudGuiovanna/agentcapsule/actions/runs/46424108238).
 
 Repository settings that the workflow assumes but does not create: a tag
 ruleset that lets only maintainers create `v*` tags and forbids moving or

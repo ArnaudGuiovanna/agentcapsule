@@ -1,0 +1,25 @@
+{
+  "build_source_archive_sha256": "7e5663f5be124f20d2b6106b6b564b85ed5a90413f4f6d584584bd49ed97f8d6",
+  "host_compatibility": {
+    "commit": "8a8702e82383ab5d3df63f68ab97443185ce24c1",
+    "path": "internal/sandbox/helper_linux.go",
+    "qualified_sha256": "a74b908b880a02a7b0063c535e4cc1aa3e4f3de24b50fcd8f5946df77d118b17",
+    "tested_sha256": "ac3b8e09de437feb85c8976bed23d09002e3274f12eb0775cd145995e5a43ddb"
+  },
+  "host_qualification_sha256": "958d2a56723bfe0ccf698c693912a78617ec3abf3dca5d3c70b6c84cce335f83",
+  "packages": {
+    "agentcapsule-corpus-builder": {
+      "reference": "ghcr.io/arnaudguiovanna/agentcapsule/runtime@sha256:a076f86c96b7c6b42d1fdedd35112324c4d99622daabd40f59a97a56771bb0b9",
+      "rootfs_digest": "sha256:da31439d961925029ec8f072f2bb26f603bf37b5a27a2c88d76b2fda84511d26"
+    },
+    "pi-agent": {
+      "reference": "ghcr.io/arnaudguiovanna/agentcapsule/runtime@sha256:dd86647b17e6242140469b58bfa6e5f2d1e74993912837f0ec9566be9e086b6c",
+      "rootfs_digest": "sha256:e2284b9e6e29467e867843efd3b89ab9e4c0b0d08b6ab9272646cb78c5719b08"
+    }
+  },
+  "publisher_key": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAETw65YOttSVhoi+wBdAl8O21vGz7t\nImFSz7Wiz+8vsZTFXIIj4BIySKWRkc7b5Af/r2ILCrbdNDsdXXkEcECLLg==\n-----END PUBLIC KEY-----\n",
+  "qualification_sha256": "823dcd386301344e5ee35eb10a15e054ad85219fedd2bc9294e97944f8553454",
+  "release": "v0.1.6-dev.1",
+  "schema": "agentcapsule.qualified-harnesses/v1",
+  "sources_sha256": "eb4483ad093f0641558eca2610b28e729cb8a179bd63ade9b1439272a63afc6b"
+}

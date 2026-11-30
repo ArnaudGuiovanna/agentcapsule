@@ -79,6 +79,9 @@ class Fetching(unittest.TestCase):
             mirror = mock.patch.object(FETCH, name, directory.as_uri())
             mirror.start()
             self.addCleanup(mirror.stop)
+        independent = mock.patch.object(FETCH, "MIRRORS", ())
+        independent.start()
+        self.addCleanup(independent.stop)
         self.env = mock.patch.dict(os.environ, {"NEED_LIBPQ": ""})
         self.env.start()
         self.addCleanup(self.env.stop)
@@ -131,6 +134,15 @@ class Fetching(unittest.TestCase):
         self.assertEqual([call.args[0] for call in request.call_args_list], [active_url, snapshot_url])
         self.assertEqual(report["packages"][0]["url"], (self.snapshot / package[3]).as_uri())
         self.assertEqual(report["packages"][0]["sha256"], package[4])
+
+    def test_independent_live_mirror_precedes_the_snapshot(self):
+        sibling = self.dir / "independent"
+        shutil.copytree(self.archive, sibling)
+        package = self.packages[-1]
+        (self.archive / package[3]).unlink()
+        with mock.patch.object(FETCH, "MIRRORS", (sibling.as_uri(),)):
+            report = self.fetch(self.dir / "tools", [package])
+        self.assertEqual(report["packages"][0]["url"], (sibling / package[3]).as_uri())
 
     def test_wrong_bytes_from_live_archive_abort_even_if_the_snapshot_is_correct(self):
         package = self.packages[-1]

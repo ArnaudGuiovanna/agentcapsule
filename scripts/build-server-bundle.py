@@ -22,9 +22,9 @@ import shutil
 import subprocess
 import tarfile
 import tempfile
-from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
+is_pool_url = runpy.run_path(str(Path(__file__).with_name("ubuntu_mirrors.py")))["is_pool_url"]
 HOST_PROGRAMS = ("agentcapsule-api", "agentcapsule-admin", "agentcapsule-worker", "agentcapsule-authority",
                  "agentcapsule-slim-bridge", "agentcapsule-harness", "capsule-adapter", "agentcapsule-worker-helper")
 PACKAGES = ("postgresql-16", "docker.io", "docker-compose-v2", "pgbackrest", "rclone", "curl", "e2fsprogs",
@@ -336,9 +336,7 @@ def current_glibc(version, out):
         if not line.startswith("'"):
             continue
         uri, name, *_ = shlex.split(line)
-        parsed = urlsplit(uri)
-        if (parsed.scheme not in ("http", "https") or
-                not re.fullmatch(r"(?:(?:[a-z0-9-]+\.)?archive|security)\.ubuntu\.com", parsed.netloc) or
+        if (not is_pool_url(uri) or
                 not re.fullmatch(r"glibc_[A-Za-z0-9.+~_-]+", name)):
             raise ValueError("expected glibc sources from a live Ubuntu archive")
         downloads.add(name)

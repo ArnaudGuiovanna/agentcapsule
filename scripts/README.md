@@ -54,7 +54,7 @@ Do not run `go test ./...` at the repository root with sources outside
 | `test_verify_install.py` | Unit tests of `verify-install.py`'s reading of the worker's preflight |
 | `verify-postgres.py` | Go/race tests against a private, owned PostgreSQL cluster, with crash/WAL recovery; optional live LLM phase |
 | `load-test.py` | Load test of the API and the worker against a private PostgreSQL (or `--dsn`), without KVM or root: invocations at each rate in turn, delivered by real worker passes to the mock runtime; admission latency, queue age, backlog, dead letters, refusals and the limit observed; see [docs/worker.md](../docs/worker.md#load-test) |
-| `fetch-backup-tools.py` | Fetches the pinned pgBackRest 2.50 and rclone 1.60.1 packages from the Ubuntu archive, with the fixed snapshot as fallback. Checks each SHA-256, extracts the tools and runs them. See [backup qualifications](#backup-qualifications). |
+| `fetch-backup-tools.py` | Fetches the pinned pgBackRest 2.50 and rclone 1.60.1 packages from Ubuntu mirrors, with the fixed snapshot as fallback. Checks each SHA-256, extracts the tools and runs them. See [backup qualifications](#backup-qualifications). |
 | `test_fetch_backup_tools.py` | Unit tests of `fetch-backup-tools.py`, with small packages built on the spot and no network |
 | `verify-backups.py` | Continuous WAL archiving with pgBackRest to S3 and SFTP (Docker, pinned images): loss bound, restore from each store, no clear text, and the base-backup freshness written for node_exporter; then the standby: replay from the SFTP directory and from S3, a disaster and a promotion (rows lost, promotion time), the new primary's own repository |
 | `test_backup_metrics.py` | Unit tests of `deploy/backup/agentcapsule-backup-metrics.py` (base-backup freshness for node_exporter) |
@@ -219,7 +219,7 @@ python3 scripts/fetch-backup-tools.py --output <tools-dir> \
 
 The script downloads the exact .deb files, including the libssh2 1.11.0 used
 by pgBackRest, from `archive.ubuntu.com`. If a download is unavailable, it
-tries the fixed Ubuntu snapshot used by `build-server-bundle.py`.
+tries independent Ubuntu mirrors, then the fixed snapshot used by `build-server-bundle.py`.
 It records the URL that supplied each file and checks the SHA-256 written in
 the script, which is the one in Ubuntu's signed package index. It extracts
 them with `dpkg-deb -x`, without root or apt, then runs `pgbackrest version`
@@ -307,6 +307,43 @@ model (for example `gemma4:cloud` through Ollama) avoids that.
 required when orchestrating as root); `--inject-io-errors` uses an owned
 loop/dm-error device and requires root. None of these runners claims production
 isolation beyond what each documents in its `--help`.
+
+## Renew the Pi and corpus builder disks
+
+The release workflow runs `pi_release.py prepare --qualified-base scripts/pi-qualified-base.json`.
+The harness client fetches both public packages by OCI digest, verifies their
+publisher and inspects the ext4 files. The release changes the version in
+`harness.yaml` and its checksum, then signs the resulting packages with a new
+release key. Each ext4 keeps the digest recorded at qualification.
+
+When guest code or a build recipe changes, build a candidate from the checkout
+that will be qualified. Save the source inputs that actually went into Dagger
+in a tar archive with paths relative to the repository root.
+
+```sh
+mkdir -p build/pi-candidate
+CGO_ENABLED=0 go build -trimpath -o build/agentcapsule-harness ./cmd/agentcapsule-harness
+python3 scripts/pi_release.py prepare --dagger dagger --tag "$CANDIDATE_TAG" \
+  --tool build/agentcapsule-harness --catalog build/pi-candidate/pi-catalog.json \
+  --packages build/pi-candidate
+python3 scripts/pi_release.py fingerprint --sources "$QUALIFIED_SOURCE_ARCHIVE"
+```
+
+Qualify and scan both candidate disks. Publish the signed candidate packages
+with the normal `pi_release.py publish` command and verify their anonymous
+import. Update the lock with the candidate catalog's two OCI references and
+public key, the two verified ext4 digests, the source fingerprints, and the
+qualification receipt digests. Remove the previous `host_compatibility` entry
+when replacing the base with disks built from the current checkout.
+
+The recorded November 2026 qualification used disks from `v0.1.6-dev.1`
+with host commit `8a8702e82383ab5d3df63f68ab97443185ce24c1`. That host
+revision fixes permissions for the worker's sandbox inspector. The corpus
+guest invokes `/opt/corpus-builder/corpus-guest-tool` for scanning and
+packaging. The changed helper runs only when invoked as `agentcapsule-sandbox`.
+The lock records the precise qualified and tested hashes of
+`internal/sandbox/helper_linux.go` and checks all remaining source inputs
+against the original build.
 
 ## GitHub Actions
 

@@ -7,7 +7,7 @@ scripts/build-server-bundle.py, with the libssh2 the bundle installs beside it.
 scripts/verify-archive-shipping.py qualifies rclone 1.60.1, Ubuntu 26.04's
 build (the bundle installs Ubuntu 24.04's build of the same release). This
 script downloads those exact .deb files from the live Ubuntu archive first,
-falling back to the fixed snapshot if the live download is unavailable. It
+trying independent Ubuntu mirrors and the fixed snapshot if a download is unavailable. It
 checks each file against the SHA-256 written below, which is the
 one of Ubuntu's signed package index. It extracts them with dpkg-deb -x,
 without root and without apt, then runs each tool once. The binaries need
@@ -35,7 +35,8 @@ import time
 import urllib.error
 import urllib.request
 
-ARCHIVE = "https://archive.ubuntu.com/ubuntu"
+from ubuntu_mirrors import ARCHIVE, MIRRORS
+
 # The Ubuntu archive as it was at this instant. The snapshot keeps every file
 # of that day, also once a newer version replaces it in the archive's pool.
 SNAPSHOT = "https://snapshot.ubuntu.com/ubuntu/20261113T000000Z"
@@ -72,12 +73,12 @@ class DownloadUnavailable(RuntimeError):
     """The server could not supply the requested file."""
 
 
-def download(url, target, digest, attempts=3):
+def download(url, target, digest, attempts=3, timeout=60):
     """Download verified bytes and return their delivery URL."""
     partial = target.with_name(target.name + ".part")
     for attempt in range(1, attempts + 1):
         try:
-            with urllib.request.urlopen(url, timeout=60) as response, open(partial, "wb") as f:
+            with urllib.request.urlopen(url, timeout=timeout) as response, open(partial, "wb") as f:
                 shutil.copyfileobj(response, f)
                 resolved_url = response.geturl()
             break
@@ -106,10 +107,13 @@ def obtain(entry, debs, cache):
         if sha256(target) == digest:
             return target, "cache", cached.resolve().as_uri()
         target.unlink()
-    try:
-        url = download(f"{ARCHIVE}/{pool}", target, digest)
-    except DownloadUnavailable as error:
-        print(f"{error}. Trying the fixed Ubuntu snapshot.", file=sys.stderr)
+    for base in dict.fromkeys([ARCHIVE, *MIRRORS]):
+        try:
+            url = download(f"{base}/{pool}", target, digest, attempts=1, timeout=12)
+            break
+        except DownloadUnavailable as error:
+            print(error, file=sys.stderr)
+    else:
         url = download(f"{SNAPSHOT}/{pool}", target, digest)
     if cache:
         cache.mkdir(parents=True, exist_ok=True)

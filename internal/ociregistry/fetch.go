@@ -62,7 +62,8 @@ type Fetcher struct {
 	// Sandbox confines the e2fsprogs programs that inspect a downloaded
 	// image (harnesspkg.InspectRootfs). As root, its UID and GID are
 	// required: a worker sets them from its configuration.
-	Sandbox sandbox.Options
+	Sandbox        sandbox.Options
+	rangeDownloads bool
 }
 
 func NewFetcher(policy Policy, maxRootfs int64) (*Fetcher, error) {
@@ -167,16 +168,6 @@ func checkManifest(raw []byte, maxRootfs int64) ([]descriptor, error) {
 // blob streams one blob to path, refusing more bytes than declared and any
 // digest mismatch. The file is created exclusively and made read-only.
 func (f *Fetcher) blob(ctx context.Context, c *client, repo, scope string, l descriptor, path string) (err error) {
-	resp, err := c.do(ctx, repo, scope, func() (*http.Request, error) {
-		return http.NewRequest(http.MethodGet, c.base()+"/v2/"+repo+"/blobs/"+l.Digest, nil)
-	})
-	if err != nil {
-		return err
-	}
-	defer drain(resp)
-	if resp.StatusCode != http.StatusOK {
-		return statusError(resp, "blob")
-	}
 	out, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return err
@@ -187,14 +178,34 @@ func (f *Fetcher) blob(ctx context.Context, c *client, repo, scope string, l des
 		}
 	}()
 	h := sha256.New()
-	n, err := io.Copy(io.MultiWriter(out, h), io.LimitReader(resp.Body, l.Size+1))
-	if err != nil {
-		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+	dst := io.MultiWriter(out, h)
+	if f.rangeDownloads && l.Size > blobRangeBytes {
+		if err := c.rangedBlob(ctx, repo, scope, l, dst); err != nil {
 			return err
 		}
-		return fmt.Errorf("%w: blob download interrupted", ErrUnavailable)
+	} else {
+		resp, err := c.do(ctx, repo, scope, func() (*http.Request, error) {
+			return http.NewRequest(http.MethodGet, c.base()+"/v2/"+repo+"/blobs/"+l.Digest, nil)
+		})
+		if err != nil {
+			return err
+		}
+		defer drain(resp)
+		if resp.StatusCode != http.StatusOK {
+			return statusError(resp, "blob")
+		}
+		n, err := io.Copy(dst, io.LimitReader(resp.Body, l.Size+1))
+		if err != nil {
+			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+				return err
+			}
+			return fmt.Errorf("%w: blob download interrupted", ErrUnavailable)
+		}
+		if n != l.Size {
+			return fmt.Errorf("%w: blob size or digest", ErrIntegrity)
+		}
 	}
-	if n != l.Size || "sha256:"+hex.EncodeToString(h.Sum(nil)) != l.Digest {
+	if "sha256:"+hex.EncodeToString(h.Sum(nil)) != l.Digest {
 		return fmt.Errorf("%w: blob size or digest", ErrIntegrity)
 	}
 	if err = out.Sync(); err != nil {
