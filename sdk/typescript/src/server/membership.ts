@@ -1,7 +1,9 @@
-// Membership events: their checks, their body and their idempotency key.
+// Membership events: their checks, their body, their idempotency key, and
+// the plan that brings an activation to the application's desired state.
 import { webCrypto } from "../core/encoding.js";
 import { AgentCapsuleError, InvalidResponseError } from "../core/errors.js";
-import type { Activation, MembershipEvent } from "./types.js";
+import { sameEvent } from "./errors.js";
+import type { Activation, DesiredMembership, MembershipEvent, ReconcileStatus } from "./types.js";
 
 const KEY = /^[!-~]{1,200}$/;
 
@@ -62,4 +64,43 @@ export function checkActivation(value: unknown): Activation {
     throw new InvalidResponseError("invalid_response", "AgentCapsule API answered with an activation the SDK cannot read", 200);
   }
   return a as Activation;
+}
+
+/** Checks the desired states: well formed, one per activation. */
+export function checkDesired(desired: Iterable<DesiredMembership>): DesiredMembership[] {
+  if (desired === null || typeof desired !== "object" || typeof (desired as Iterable<unknown>)[Symbol.iterator] !== "function") {
+    throw argument("reconcile takes a list of desired memberships");
+  }
+  const list = [...desired];
+  const seen = new Set<string>();
+  for (const d of list) {
+    if (d === null || typeof d !== "object" || typeof d.activationId !== "string" || d.activationId === "") {
+      throw argument("a desired membership has an activationId");
+    }
+    if (seen.has(d.activationId)) throw argument("a desired membership names an activation twice");
+    seen.add(d.activationId);
+    checkVersion(d.version);
+    checkTeam(d.teamId);
+    if (d.departed !== undefined && typeof d.departed !== "boolean") throw argument("departed is true or false");
+  }
+  return list;
+}
+
+/** The event that records a desired state. */
+export function desiredEvent(d: DesiredMembership): MembershipEvent {
+  return normalizeEvent(d.departed === true ? { version: d.version, disabled: true } : { version: d.version, teamId: d.teamId });
+}
+
+/**
+ * What to do for one activation: nothing (with the reason), or send the
+ * desired state's event. A departed member is never sent a return; a lower
+ * or equal version is never sent, since the API would refuse it.
+ */
+export function plan(d: DesiredMembership, current: Activation | undefined): { status: ReconcileStatus; event?: MembershipEvent } {
+  if (current === undefined) return { status: "missing" };
+  const event = desiredEvent(d);
+  if (current.disabled) return { status: event.disabled === true ? "in_sync" : "departed" };
+  if (event.version < current.version) return { status: "stale" };
+  if (event.version === current.version) return { status: sameEvent(event, current) ? "in_sync" : "conflict" };
+  return { status: "planned", event };
 }

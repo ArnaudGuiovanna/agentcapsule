@@ -11,11 +11,14 @@ import {
   FeatureUnavailableError,
   MemberNotManageableError,
   MembershipEventError,
+  NetworkError,
   ReactivationRefusedError,
   StaleEventError,
   isApiError,
   parseAppConnection,
   type Activation,
+  type DesiredMembership,
+  type ReconcileOutcome,
 } from "@agentcapsule/sdk/server";
 import { json, problem, quickRetry, startServer, type MockServer, type Recorded } from "./helpers.js";
 
@@ -557,6 +560,154 @@ describe("application-server client feature gate", () => {
       assert.ok(api.server.versionRequests.length >= 1);
       // The routes of v0.1.18 still work.
       assert.equal((await api.client().getActivation(act("1"))).id, act("1"));
+    } finally {
+      await api.close();
+    }
+  });
+});
+
+describe("reconciliation", () => {
+  // A: transfer due. B: departure due. C: in step. D: departed, the app
+  // wants it back. E: the API holds a later event. H: same version, another
+  // team. F: promoted to an administrative role. G: unknown. I: untracked.
+  const rows = (): Row[] => [
+    { id: act("a"), version: 1, team: SUPPORT, disabled: false, invitation: ivt("a") },
+    { id: act("b"), version: 1, team: SUPPORT, disabled: false, invitation: ivt("b") },
+    { id: act("c"), version: 2, team: SALES, disabled: false, invitation: ivt("c") },
+    { id: act("d"), version: 3, disabled: true, invitation: ivt("d") },
+    { id: act("e"), version: 4, team: SUPPORT, disabled: false, invitation: ivt("e") },
+    { id: act("f"), version: 1, team: SUPPORT, disabled: false, invitation: ivt("f"), promoted: true },
+    { id: act("h"), version: 2, team: SALES, disabled: false, invitation: ivt("h") },
+    { id: act("i"), version: 1, team: SUPPORT, disabled: false, invitation: ivt("i") },
+  ];
+  const desired: DesiredMembership[] = [
+    { activationId: act("a"), version: 2, teamId: SALES },
+    { activationId: act("b"), version: 2, departed: true, teamId: SUPPORT },
+    { activationId: act("c"), version: 2, teamId: SALES },
+    { activationId: act("d"), version: 4, teamId: SUPPORT },
+    { activationId: act("e"), version: 3, teamId: SALES },
+    { activationId: act("f"), version: 2, teamId: SALES },
+    { activationId: act("g"), version: 2, teamId: SALES },
+    { activationId: act("h"), version: 2, teamId: SUPPORT },
+  ];
+  const statuses = (outcomes: ReconcileOutcome[]) => Object.fromEntries(outcomes.map((o) => [o.activationId.slice(4, 5), o.status]));
+
+  it("sends only the events needed, and a rerun sends nothing new", async () => {
+    const api = await fake(rows());
+    try {
+      const backend = api.client();
+      const report = await backend.reconcile(desired);
+      assert.deepEqual(statuses(report.outcomes), { a: "applied", b: "applied", c: "in_sync", d: "departed", e: "stale", f: "not_manageable", g: "missing", h: "conflict" });
+      assert.deepEqual(report.outcomes.map((o) => o.activationId), desired.map((d) => d.activationId));
+      assert.deepEqual(report.untracked?.map((a) => a.id), [act("i")]);
+      assert.deepEqual(api.puts(), [`PUT ${BASE}/${act("a")}`, `PUT ${BASE}/${act("b")}`, `PUT ${BASE}/${act("f")}`]);
+      const byId = new Map(report.outcomes.map((o) => [o.activationId, o]));
+      const a = byId.get(act("a"))!;
+      assert.deepEqual(a.event, { version: 2, teamId: SALES });
+      assert.equal(a.result?.activation.team_id, SALES);
+      assert.equal(a.activation?.version, 2);
+      const b = byId.get(act("b"))!;
+      assert.deepEqual(b.event, { version: 2, disabled: true });
+      assert.deepEqual(b.result?.revocations.map((r) => r.kind), ["member"]);
+      assert.deepEqual(b.result?.admittedWork, { pending: 1, running: 2 });
+      assert.equal(byId.get(act("e"))!.activation?.version, 4);
+      assert.equal(byId.get(act("h"))!.activation?.team_id, SALES);
+      assert.ok(byId.get(act("f"))!.error instanceof MemberNotManageableError);
+      for (const id of ["c", "d", "e", "g", "h"]) assert.equal(byId.get(act(id))!.event, undefined, id);
+
+      api.server.requests.length = 0;
+      const rerun = await backend.reconcile(desired);
+      assert.deepEqual(statuses(rerun.outcomes), { a: "in_sync", b: "in_sync", c: "in_sync", d: "departed", e: "stale", f: "not_manageable", g: "missing", h: "conflict" });
+      assert.deepEqual(api.puts(), [`PUT ${BASE}/${act("f")}`]);
+    } finally {
+      await api.close();
+    }
+  });
+
+  it("plans without sending on a dry run", async () => {
+    const api = await fake(rows());
+    try {
+      const report = await api.client().reconcile(desired, { dryRun: true });
+      assert.deepEqual(statuses(report.outcomes), { a: "planned", b: "planned", c: "in_sync", d: "departed", e: "stale", f: "planned", g: "missing", h: "conflict" });
+      assert.deepEqual(report.outcomes.find((o) => o.activationId === act("b"))!.event, { version: 2, disabled: true });
+      assert.deepEqual(api.puts(), []);
+    } finally {
+      await api.close();
+    }
+  });
+
+  it("is safe to rerun after a lost answer", async () => {
+    const api = await fake(rows());
+    try {
+      // Without retries, the lost answer fails the outcome, and the rest goes on.
+      api.lose.add(act("a"));
+      const cut = await api.client({ retry: false }).reconcile(desired.slice(0, 3));
+      assert.deepEqual(statuses(cut.outcomes), { a: "failed", b: "applied", c: "in_sync" });
+      assert.ok(cut.outcomes[0]!.error instanceof NetworkError);
+      assert.equal(api.rows.get(act("a"))!.version, 2, "the API applied the event");
+      api.server.requests.length = 0;
+      const rerun = await api.client().reconcile(desired.slice(0, 3));
+      assert.deepEqual(statuses(rerun.outcomes), { a: "in_sync", b: "in_sync", c: "in_sync" });
+      assert.deepEqual(api.puts(), []);
+
+      // With retries, the resend replays the first answer, revocations included.
+      const fresh = await fake(rows());
+      try {
+        fresh.lose.add(act("b"));
+        const report = await fresh.client().reconcile(desired.slice(1, 2));
+        const b = report.outcomes[0]!;
+        assert.equal(b.status, "applied");
+        assert.equal(b.result?.replayed, true);
+        assert.deepEqual(b.result?.revocations.map((r) => r.kind), ["member"]);
+        assert.equal(fresh.puts().length, 2);
+      } finally {
+        await fresh.close();
+      }
+    } finally {
+      await api.close();
+    }
+  });
+
+  it("reads each activation from an installation without the list", async () => {
+    const api = await fake(rows(), BASELINE);
+    try {
+      const report = await api.client().reconcile(desired);
+      assert.deepEqual(statuses(report.outcomes), { a: "applied", b: "applied", c: "in_sync", d: "departed", e: "stale", f: "not_manageable", g: "missing", h: "conflict" });
+      assert.equal(report.untracked, undefined);
+      assert.ok(api.sent().every((line) => !line.includes("?")), "no list request");
+      assert.equal(api.sent().filter((line) => line.startsWith("GET ")).length, desired.length + 1, "one read each, and the 403's classifying read");
+    } finally {
+      await api.close();
+    }
+  });
+
+  it("stops on a rejected backend token", async () => {
+    const api = await fake(rows());
+    api.token = ROTATED;
+    try {
+      await assert.rejects(api.client().reconcile(desired), rejectsWith(BackendTokenRejectedError));
+      await assert.rejects(api.client({ checkCompatibility: false }).reconcile(desired, { dryRun: true }), rejectsWith(BackendTokenRejectedError));
+    } finally {
+      await api.close();
+    }
+  });
+
+  it("refuses duplicate or malformed desired states before any request", async () => {
+    const api = await fake(rows());
+    try {
+      const backend = api.client();
+      const bad: unknown[] = [
+        [desired[0], desired[0]],
+        [{ activationId: "", version: 2 }],
+        [{ activationId: act("a"), version: 0 }],
+        [{ activationId: act("a"), version: 2, teamId: "" }],
+        [{ activationId: act("a"), version: 2, departed: "no" }],
+        [null],
+      ];
+      for (const states of bad) {
+        await assert.rejects(backend.reconcile(states as DesiredMembership[]), (e: unknown) => e instanceof AgentCapsuleError && e.code === "invalid_argument", JSON.stringify(states));
+      }
+      assert.equal(api.sent().length, 0);
     } finally {
       await api.close();
     }

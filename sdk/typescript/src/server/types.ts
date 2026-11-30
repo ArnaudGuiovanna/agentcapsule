@@ -1,5 +1,6 @@
 // The application-server client's types, from the generated contract.
 import type { components } from "../generated/openapi.js";
+import type { AgentCapsuleError } from "../core/errors.js";
 import type { RequestControl } from "../core/transport.js";
 
 type Schemas = components["schemas"];
@@ -92,4 +93,63 @@ export interface ActivationPageOptions {
   limit?: number | undefined;
   /** Only the activation this invitation was accepted into: none, or one. */
   invitationId?: string | undefined;
+}
+
+/** What the application holds for one activation: its latest event. */
+export interface DesiredMembership {
+  activationId: string;
+  /** The version of the application's latest event for this activation. */
+  version: number;
+  /** The member's team; undefined for none. Ignored once departed. */
+  teamId?: string | undefined;
+  /** True once the member left the application. */
+  departed?: boolean | undefined;
+}
+
+/**
+ * Where an activation stands after reconciliation:
+ * - `in_sync`: the activation already matches; nothing was sent.
+ * - `planned`: a dry run; `event` would be sent.
+ * - `applied`: `event` was sent and applied (`result`).
+ * - `stale`: the activation holds a later version: update the
+ *   application's record from `activation`.
+ * - `conflict`: the activation holds the same version with another event.
+ * - `departed`: the member left, and the desired state is not a departure:
+ *   the API never reactivates, so nothing was sent.
+ * - `not_manageable`: the API refused the event with 403 (`error`): the
+ *   member is no longer an active `agent_user`, or the team is not allowed.
+ * - `missing`: the application has no such activation.
+ * - `failed`: reading or sending failed otherwise (`error`): run again later.
+ */
+export type ReconcileStatus = "in_sync" | "planned" | "applied" | "stale" | "conflict" | "departed" | "not_manageable" | "missing" | "failed";
+
+/** The reconciliation of one activation. */
+export interface ReconcileOutcome {
+  activationId: string;
+  status: ReconcileStatus;
+  desired: DesiredMembership;
+  /** The activation as read, or as the API answered the event. */
+  activation: Activation | undefined;
+  /** The event sent (`applied`, `not_manageable`, `failed`) or to send (`planned`). */
+  event: MembershipEvent | undefined;
+  /** The API's answer to the event. */
+  result: SyncResult | undefined;
+  error: AgentCapsuleError | undefined;
+}
+
+export interface ReconcileReport {
+  /** One outcome per desired state, in the order given. */
+  outcomes: ReconcileOutcome[];
+  /**
+   * The application's activations that no desired state names. Undefined
+   * before v0.1.19, which cannot list them.
+   */
+  untracked: Activation[] | undefined;
+}
+
+export interface ReconcileOptions extends RequestControl {
+  /** Reads and plans, and sends nothing. Default false. */
+  dryRun?: boolean | undefined;
+  /** Activations per list request, 1 to 100. Default 100. */
+  pageSize?: number | undefined;
 }

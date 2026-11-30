@@ -1,18 +1,24 @@
 import { BaseClient, type ClientOptions } from "../core/client.js";
 import { isBrowserLike } from "../core/environment.js";
-import { AgentCapsuleError, ApiError, InvalidResponseError } from "../core/errors.js";
+import { AgentCapsuleError, ApiError, FeatureUnavailableError, IncompatibleServerError, InvalidResponseError } from "../core/errors.js";
 import { paginate, toPage, type Page, type PageQuery, type PageResponse } from "../core/pagination.js";
+import { throwIfAborted } from "../core/retry.js";
 import type { ApiResponse, MutationControl, RequestControl, RequestOptions } from "../core/transport.js";
 import { apiPath } from "../core/url.js";
 import type { AppConnection } from "../person/connection.js";
-import { BackendTokenRejectedError, backendError, classifyRefusal } from "./errors.js";
-import { checkActivation, eventBody, eventKey, normalizeEvent } from "./membership.js";
+import { BackendTokenRejectedError, MemberNotManageableError, ReactivationRefusedError, StaleEventError, backendError, classifyRefusal } from "./errors.js";
+import { checkActivation, checkDesired, eventBody, eventKey, normalizeEvent, plan } from "./membership.js";
 import type {
   Activation,
   ActivationList,
   ActivationListOptions,
   ActivationPageOptions,
+  DesiredMembership,
   MembershipEvent,
+  ReconcileOptions,
+  ReconcileOutcome,
+  ReconcileReport,
+  ReconcileStatus,
   SyncResult,
 } from "./types.js";
 
@@ -49,6 +55,11 @@ function checkLimit(limit: unknown): number {
 function checkCursor(value: unknown, name: string): string | undefined {
   if (value !== undefined && (typeof value !== "string" || value === "" || value.length > 100)) throw argument(`${name} is an ID of 1 to 100 characters`);
   return value;
+}
+
+/** Errors that end a reconciliation: nothing else can succeed after them. */
+function fatal(error: unknown, signal: AbortSignal | undefined): boolean {
+  return signal?.aborted === true || !(error instanceof AgentCapsuleError) || error instanceof BackendTokenRejectedError || error instanceof IncompatibleServerError;
 }
 
 /**
@@ -177,6 +188,79 @@ export class AgentCapsuleBackend extends BaseClient {
     return this.syncActivation(activationId, { version, disabled: true }, control);
   }
 
+  // Reconciliation
+
+  /**
+   * Brings the application's activations to the application's own record:
+   * for each desired membership, reads the activation and sends its event
+   * only when the desired version is above the activation's. Safe to run
+   * again, after a lost answer too: an applied event reads as `in_sync`,
+   * and the same event resent replays its first answer. Never sends an
+   * older version or a return of a departed member. Reads the list since
+   * v0.1.19, and each activation before. Throws only when nothing more can
+   * succeed (a rejected token, an abort, the list's failure); every other
+   * failure is an outcome.
+   */
+  async reconcile(desired: Iterable<DesiredMembership>, options: ReconcileOptions = {}): Promise<ReconcileReport> {
+    const list = checkDesired(desired);
+    for (const d of list) this.#activationPath(d.activationId);
+    const control = controlOf(options);
+    const pageSize = checkLimit(options.pageSize ?? MAX_PAGE);
+    const current = new Map<string, Activation>();
+    const unreadable = new Map<string, AgentCapsuleError>();
+    let untracked: Activation[] | undefined;
+    try {
+      for await (const activation of this.listActivations({ ...control, pageSize })) current.set(activation.id, activation);
+      const named = new Set(list.map((d) => d.activationId));
+      untracked = [...current.values()].filter((activation) => !named.has(activation.id));
+    } catch (error) {
+      if (!(error instanceof FeatureUnavailableError)) throw error;
+      for (const d of list) {
+        try {
+          current.set(d.activationId, await this.getActivation(d.activationId, control));
+        } catch (failure) {
+          if (fatal(failure, options.signal)) throw failure;
+          if (!(failure instanceof ApiError && failure.status === 404)) unreadable.set(d.activationId, failure as AgentCapsuleError);
+        }
+      }
+    }
+    const outcomes: ReconcileOutcome[] = [];
+    for (const d of list) {
+      throwIfAborted(options.signal);
+      const activation = current.get(d.activationId);
+      const outcome = (status: ReconcileStatus, extra: Partial<ReconcileOutcome> = {}): ReconcileOutcome => ({
+        activationId: d.activationId,
+        status,
+        desired: d,
+        activation,
+        event: undefined,
+        result: undefined,
+        error: undefined,
+        ...extra,
+      });
+      const failure = unreadable.get(d.activationId);
+      if (failure) {
+        outcomes.push(outcome("failed", { error: failure }));
+        continue;
+      }
+      const step = plan(d, activation);
+      if (step.status !== "planned" || !step.event) {
+        outcomes.push(outcome(step.status));
+      } else if (options.dryRun) {
+        outcomes.push(outcome("planned", { event: step.event }));
+      } else {
+        try {
+          const result = await this.syncActivation(d.activationId, step.event, control);
+          outcomes.push(outcome("applied", { event: step.event, result, activation: result.activation }));
+        } catch (error) {
+          if (fatal(error, options.signal)) throw error;
+          outcomes.push(refusedOutcome(outcome, step.event, error as AgentCapsuleError));
+        }
+      }
+    }
+    return { outcomes, untracked };
+  }
+
   // Internals
 
   #activationPath(activationId: string): string {
@@ -224,3 +308,13 @@ export class AgentCapsuleBackend extends BaseClient {
   }
 }
 
+type OutcomeOf = (status: ReconcileStatus, extra?: Partial<ReconcileOutcome>) => ReconcileOutcome;
+
+/** The outcome of an event the API refused, or whose answer was lost. */
+function refusedOutcome(outcome: OutcomeOf, event: MembershipEvent, error: AgentCapsuleError): ReconcileOutcome {
+  if (error instanceof StaleEventError) return outcome(error.reason === "older_version" ? "stale" : "conflict", { event, error, activation: error.current });
+  if (error instanceof ReactivationRefusedError) return outcome("departed", { event, error, activation: error.current });
+  if (error instanceof MemberNotManageableError) return outcome("not_manageable", { event, error, activation: error.current });
+  if (error instanceof ApiError && error.status === 404) return outcome("missing", { event, error, activation: undefined });
+  return outcome("failed", { event, error });
+}
