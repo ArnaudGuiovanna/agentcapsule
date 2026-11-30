@@ -58,6 +58,15 @@ def committed_manifest():
     return json.loads((ROOT / "sdk/typescript/package.json").read_text())
 
 
+def job(workflow, name):
+    """The text of one job of a workflow, up to the next job."""
+    text = (ROOT / ".github/workflows" / workflow).read_text()
+    match = re.search(rf"^  {re.escape(name)}:\n((?:(?:    .*)?\n)+?)(?=^  [\w-]+:|\Z)", text, re.M)
+    if not match:
+        raise AssertionError(f"{workflow} has no job {name}")
+    return match.group(1)
+
+
 class ContractVersionTest(unittest.TestCase):
     def test_reads_info_version_plain_or_quoted(self):
         for line in ("  version: 0.1.19", '  version: "0.1.19"', "  version: '0.1.19'",
@@ -199,6 +208,75 @@ class StageTreeTest(unittest.TestCase):
         for missing in ("dist/server.js", "dist/index.d.ts", "LICENSE"):
             with self.subTest(missing=missing), self.assertRaisesRegex(ValueError, re.escape(missing)):
                 SDK.check_contents([name for name in good if name != missing])
+
+
+class WorkflowTest(unittest.TestCase):
+    RELEASE = (ROOT / ".github/workflows/release.yml").read_text()
+    CI = (ROOT / ".github/workflows/ci.yml").read_text()
+
+    def node_version(self):
+        return re.search(r"^  NODE_VERSION: '(\d+\.\d+\.\d+)'$", self.RELEASE, re.M).group(1)
+
+    def test_setup_node_is_pinned_by_commit_without_a_cache(self):
+        for name, text in (("release.yml", self.RELEASE), ("ci.yml", self.CI)):
+            steps = re.findall(r"uses: actions/setup-node@(\S+) # v[\d.]+\n        with:\n((?:          .*\n)+)", text)
+            with self.subTest(workflow=name):
+                self.assertTrue(steps)
+                for ref, inputs in steps:
+                    self.assertRegex(ref, r"^[0-9a-f]{40}$")
+                    self.assertIn("package-manager-cache: false", inputs)
+                    self.assertNotIn("registry-url", inputs)
+
+    def test_ci_tests_the_sdk_on_node_20_and_the_release_node(self):
+        sdk = job("ci.yml", "sdk-typescript")
+        versions = re.search(r"node: \[(.*)\]", sdk).group(1)
+        self.assertEqual(re.findall(r"'([\d.]+)'", versions), ["20.20.2", self.node_version()])
+        for command in ("npm ci", "npm run build", "npm test", "npm run check-generated"):
+            self.assertIn(command, sdk)
+        self.assertIn("working-directory: sdk/typescript", sdk)
+        self.assertIn(f"if: matrix.node == '{self.node_version()}'", sdk)
+        self.assertIn("python3 scripts/build-sdk-package.py --twice --smoke", sdk)
+        self.assertNotIn("permissions:", sdk)  # the workflow's contents: read
+
+    def test_the_release_builds_the_package_before_the_binaries(self):
+        sdk = job("release.yml", "sdk")
+        self.assertRegex(sdk, r"    permissions:\n      contents: read\n    steps:")
+        self.assertIn("node-version: ${{ env.NODE_VERSION }}", sdk)
+        self.assertIn('scripts/build-sdk-package.py --version "$TAG" --twice --smoke', sdk)
+        self.assertIn("name: sdk-package", sdk)
+        build = job("release.yml", "build")
+        self.assertIn("    needs: [pi-packages, sdk]\n", build)
+        self.assertIn("name: sdk-package", build)
+        self.assertIn('install -m 0644 "$release/sdk/agentcapsule-sdk-${RELEASE_TAG#v}.tgz" "$release/sdk/sdk-build.json" '
+                      '"$assets/"', build)
+        # The SDK package is assembled before SHA256SUMS, which the sign job
+        # signs and attests file by file.
+        self.assertLess(build.index("agentcapsule-sdk-"), build.index("sha256sum -- * >"))
+
+    def test_npm_publication_is_gated_and_uses_trusted_publishing(self):
+        npm = job("release.yml", "npm")
+        self.assertIn("    needs: publish\n", npm)
+        self.assertIn("    if: github.event_name == 'push' && vars.NPM_PUBLISH == 'true'\n", npm)
+        self.assertIn("    environment: release\n", npm)
+        self.assertRegex(npm, r"    permissions:\n      contents: read\n      id-token: write\n    steps:")
+        self.assertIn("node-version: ${{ env.NODE_VERSION }}", npm)
+        self.assertIn('npm publish "$package" --provenance --access public', npm)
+        # The published bytes are the signed release's.
+        self.assertIn("gh release download", npm)
+        self.assertIn("verify-blob", npm)
+        self.assertIn("--certificate-github-workflow-ref", npm)
+        skipped = job("release.yml", "npm-skipped")
+        self.assertIn("    needs: publish\n", skipped)
+        self.assertIn("    if: github.event_name == 'push' && vars.NPM_PUBLISH != 'true'\n", skipped)
+        self.assertIn("    permissions: {}\n", skipped)
+        self.assertIn("::notice", skipped)
+        for text in (self.RELEASE, self.CI):
+            self.assertNotRegex(text, r"NPM_TOKEN|NODE_AUTH_TOKEN|secrets\.")
+
+    def test_only_the_npm_job_gets_an_npm_identity(self):
+        # sign holds the OIDC token for cosign; npm for npm's token exchange.
+        holders = re.findall(r"^  ([\w-]+):\n(?:(?:    .*)?\n)*?      id-token: write", self.RELEASE, re.M)
+        self.assertEqual(sorted(holders), ["npm", "sign"])
 
 
 if __name__ == "__main__":
