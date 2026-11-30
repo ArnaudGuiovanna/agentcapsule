@@ -28,7 +28,7 @@
     "build": "node scripts/clean.mjs dist && tsc -p tsconfig.json",
     "generate": "node scripts/generate.mjs",
     "check-generated": "node scripts/generate.mjs --check",
-    "test": "npm run build && node scripts/clean.mjs .test-build && tsc -p tsconfig.test.json && node --test .test-build/test/"
+    "test": "npm run build && node scripts/clean.mjs .test-build && tsc -p tsconfig.test.json && node --test .test-build/test/*.test.js"
   },
   "devDependencies": {
     "@types/node": "20.19.43",
