@@ -97,46 +97,12 @@ func (cli console) verifyApplication(ctx context.Context, app registration, ca, 
 		return err
 	}
 	defer h.CloseIdleConnections()
-	var meta struct {
-		Issuer        string   `json:"issuer"`
-		Authorization string   `json:"authorization_endpoint"`
-		Token         string   `json:"token_endpoint"`
-		JWKS          string   `json:"jwks_uri"`
-		ResponseTypes []string `json:"response_types_supported"`
-		Grants        []string `json:"grant_types_supported"`
-		Challenges    []string `json:"code_challenge_methods_supported"`
-	}
-	if err := getIssuerDocument(ctx, h, app.discoveryURL(), &meta); err != nil {
-		return fmt.Errorf("OIDC discovery: %w", err)
-	}
-	if meta.Issuer != app.Issuer {
-		return errors.New("OIDC discovery issuer differs from the registration")
-	}
-	if !httpsEndpoint(meta.Authorization) || !httpsEndpoint(meta.Token) || !httpsEndpoint(meta.JWKS) {
-		return errors.New("OIDC discovery requires HTTPS authorization, token and JWKS endpoints")
-	}
-	if !slices.Contains(meta.ResponseTypes, "code") || (meta.Grants != nil && !slices.Contains(meta.Grants, "authorization_code")) {
-		return errors.New("OIDC discovery does not support the authorization code flow")
-	}
-	pkce := "unadvertised"
-	if meta.Challenges != nil {
-		if !slices.Contains(meta.Challenges, "S256") {
-			return errors.New("OIDC discovery excludes S256 PKCE")
-		}
-		pkce = "S256"
-	}
-	var jwks struct {
-		Keys []struct {
-			appKey
-			Alg, Use string
-			Ops      []string `json:"key_ops"`
-		} `json:"keys"`
-	}
-	if err := getIssuerDocument(ctx, h, meta.JWKS, &jwks); err != nil {
-		return fmt.Errorf("OIDC JWKS: %w", err)
+	pkce, keys, err := discoverIssuer(ctx, h, app.Issuer)
+	if err != nil {
+		return err
 	}
 	published := make(map[appKey]bool)
-	for _, key := range jwks.Keys {
+	for _, key := range keys {
 		if key.Kty == "RSA" && key.Kid != "" && key.N != "" && key.E != "" && (key.Alg == "" || key.Alg == "RS256") && (key.Use == "" || key.Use == "sig") &&
 			(key.Ops == nil || slices.Contains(key.Ops, "verify")) {
 			published[key.appKey] = true

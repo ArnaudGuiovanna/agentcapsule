@@ -100,6 +100,10 @@ func run(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 	if handled, err := runHostCommand(ctx, args, in, out, errout); handled {
 		return err
 	}
+	args, fingerprints, err := takeKeyFingerprints(args)
+	if err != nil {
+		return usageError{err}
+	}
 	pos, o, err := parse(args)
 	if err != nil {
 		return usageError{err}
@@ -114,7 +118,7 @@ func run(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 		return nil
 	}
 	o.take("json")
-	o.take("non-interactive")
+	nonInteractive := o.take("non-interactive") != ""
 	cli.contextName = o.take("context")
 	cli.outputFile = o.take("output-file")
 	if len(pos) == 1 && pos[0] == "version" {
@@ -199,8 +203,17 @@ func run(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 	}
 	key := o.take("idempotency-key")
 	var issuerCA string
-	if len(pos) >= 2 && pos[0] == "app" && pos[1] == "verify" {
+	register := len(pos) >= 2 && pos[0] == "app" && pos[1] == "register"
+	if len(pos) >= 2 && pos[0] == "app" && (pos[1] == "verify" || register) {
 		issuerCA = o.take("issuer-ca")
+	}
+	if len(fingerprints) > 0 && !register {
+		return usageError{errors.New("--key-fingerprint applies to app register")}
+	}
+	// Confirm an issuer's keys on a terminal unless the registration reads stdin.
+	var prompt io.Reader
+	if register && !nonInteractive && o["config"] != "-" && o["file"] != "-" && interactiveTerminal(in, errout) {
+		prompt = in
 	}
 	if len(pos) >= 2 && pos[0] == "pi" && pos[1] == "template" {
 		body, templateErr := piTemplate(pos[2:], o)
@@ -246,6 +259,11 @@ func run(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 	}
 	if _, err = api.verifyToken(ctx, c.Token); err != nil {
 		return err
+	}
+	if a.name == "app register" {
+		if err = cli.resolveRegistrationKeys(ctx, &a, issuerCA, fingerprints, prompt); err != nil {
+			return err
+		}
 	}
 	if err = api.resolveCorpusAction(ctx, &a, c.Token); err != nil {
 		return err
