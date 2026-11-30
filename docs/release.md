@@ -309,26 +309,27 @@ Not reproducible yet, and why:
 
 ## Cut a release
 
-The maintainer:
-
-1. Record the candidate commit on `main`. Its CI and release rehearsal can run
-   in parallel. The rehearsal exercises the distribution build, optional package
-   import, scans and native CLI jobs. Wait for both workflows to succeed on
-   the recorded commit before creating the protected tag. If `main` advances,
-   select the verified commit when creating the tag.
+1. Set the requested version and check whether its tag already exists on
+   GitHub. If it exists, follow the release run for that tag or verify the
+   published release in step 4.
 
    ```bash
-   gh workflow run release.yml --ref main -f rehearsal=v0.1.7-rehearsal.1
-   gh run list --workflow release.yml --event workflow_dispatch --limit 3
-   gh run watch RUN_ID --exit-status
-   gh run view RUN_ID --json headSha,conclusion,url
+   tag=v0.1.19  # use the version the maintainer requested
+   git ls-remote --tags origin "refs/tags/$tag"
+   gh run list --workflow release.yml --event push --branch "$tag" --limit 1
    ```
 
-2. Tag the verified commit and push the tag:
+2. For a new tag, record the candidate from `origin/main` and check its
+   existing CI run. Once CI succeeds on that commit, push the protected tag.
+   This starts the full release build.
 
    ```bash
-   git tag -a v0.1.7 VERIFIED_COMMIT -m "Agent Capsule v0.1.7"
-   git push origin refs/tags/v0.1.7
+   git fetch origin main
+   candidate=$(git rev-parse origin/main)
+   gh run list --workflow ci.yml --branch main --event push --commit "$candidate" --limit 1
+   # After confirming CI succeeded for this candidate:
+   git tag -a "$tag" "$candidate" -m "Agent Capsule $tag"
+   git push origin "refs/tags/$tag"
    ```
 
    Only `vMAJOR.MINOR.PATCH` and `vMAJOR.MINOR.PATCH-PRE` tags start the
@@ -351,10 +352,14 @@ The maintainer:
    verification enabled, and check that `agentcapsule version` reports
    the published tag. Read the published dependency and vulnerability reports.
 
-If a rehearsal fails, fix the cause on `main` and rehearse the corrected commit
-for the same planned version. If a protected tag already exists and its workflow
-needs a code change, use a new version for the corrected commit. Preserve the
-original tag.
+If a GitHub runner was unavailable or a dependency has recovered, rerun the
+failed jobs of the existing tagged run with `gh run rerun RUN_ID --failed`.
+If the tagged workflow needs a code change, fix it on `main` and use a new
+version. Preserve the original tag.
+
+A maintainer who explicitly wants a rehearsal can still dispatch `release.yml`
+on `main` with a version such as `v0.1.19-rehearsal.1`. This diagnostic run
+ends after the native CLI tests. Publication starts with the version tag.
 
 ### When a release dependency is unavailable
 
@@ -368,7 +373,7 @@ The protected tag also fixed the workflow used by every rerun.
 Read the first failing command and record the URL and HTTP status. A confirmed
 service recovery justifies retrying the same commit. If the same dependency
 keeps failing, stop automatic retries, change how the build obtains that
-dependency, and rehearse the change. The portable Linux base, its package
+dependency, and verify the affected build step. The portable Linux base, its package
 inventory and corresponding sources can be reused from a signed release.
 Check their hashes and the signing identity before reuse. Refresh the base
 deliberately when its packages need updating, then scan the resulting release.
