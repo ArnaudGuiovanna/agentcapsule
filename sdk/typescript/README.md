@@ -11,15 +11,31 @@ microVM uses the [harness SDK](../python/README.md).
 
 ## Install
 
+The package is versioned with the platform: install the SDK of your
+installation's release, `@agentcapsule/sdk@0.1.19` for v0.1.19. Each release
+ships it as `agentcapsule-sdk-X.Y.Z.tgz`, covered by the release's signed
+checksums and build provenance. When the maintainer publishes it to npm,
+npm serves the same file, with npm provenance.
+
+From npm:
+
 ```sh
-npm install @agentcapsule/sdk
+npm install @agentcapsule/sdk@0.1.19
+npm audit signatures # registry signatures and provenance of what is installed
 ```
 
-The package is versioned with the platform: use the SDK release of your
-installation's release. The version in this directory's `package.json`,
-`0.0.0-development`, is a placeholder that the release replaces; the
-package is marked `private` until then, so that nothing publishes it by
-accident.
+From the release, once the file is verified
+([Verify the SDK package](../../docs/release.md#the-typescript-sdk-package)):
+
+```sh
+npm install ./agentcapsule-sdk-0.1.19.tgz
+```
+
+The package has no runtime dependency: nothing else is installed. In the
+repository, `sdk/typescript/package.json` keeps the placeholder version
+`0.0.0-development` and `private`, so that nothing publishes it by
+accident. The release writes the published `package.json` in a staged copy
+(`scripts/build-sdk-package.py`).
 
 The SDK speaks API major version 1 (`SUPPORTED_API_MAJOR`). Before its
 first request, each client reads `GET /v1/version` once, without a token,
