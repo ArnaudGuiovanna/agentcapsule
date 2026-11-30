@@ -26,6 +26,8 @@ type Hub interface {
 	// merged) at each notification of channel with this payload, and every
 	// second while the hub has no connection. cancel ends the subscription.
 	Subscribe(channel, payload string) (c <-chan struct{}, cancel func())
+	// SubscribeAll is Subscribe for every payload of channel.
+	SubscribeAll(channel string) (c <-chan struct{}, cancel func())
 }
 
 // ErrInput: an invalid channel name, or no channel.
@@ -42,7 +44,10 @@ const (
 	probeInterval = 30 * time.Second
 )
 
-type key struct{ channel, payload string }
+type key struct {
+	channel, payload string
+	all              bool
+}
 
 // Listener is the hub of one process.
 type Listener struct {
@@ -73,8 +78,16 @@ func New(connect func(context.Context) (*pgx.Conn, error), channels ...string) (
 // Subscribe registers a subscriber. It works before Run and while the hub
 // has no connection: the subscriber is then polled.
 func (l *Listener) Subscribe(channel, payload string) (<-chan struct{}, func()) {
+	return l.subscribe(key{channel: channel, payload: payload})
+}
+
+// SubscribeAll registers a subscriber of every payload of channel.
+func (l *Listener) SubscribeAll(channel string) (<-chan struct{}, func()) {
+	return l.subscribe(key{channel: channel, all: true})
+}
+
+func (l *Listener) subscribe(k key) (<-chan struct{}, func()) {
 	c := make(chan struct{}, 1)
-	k := key{channel, payload}
 	l.mu.Lock()
 	if l.subs[k] == nil {
 		l.subs[k] = map[chan struct{}]struct{}{}
@@ -112,6 +125,9 @@ func (l *Listener) wake(k key) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	for c := range l.subs[k] {
+		notify(c)
+	}
+	for c := range l.subs[key{channel: k.channel, all: true}] {
 		notify(c)
 	}
 }
@@ -194,7 +210,7 @@ func (l *Listener) session(ctx context.Context) error {
 		cancel()
 		switch {
 		case err == nil:
-			l.wake(key{n.Channel, n.Payload})
+			l.wake(key{channel: n.Channel, payload: n.Payload})
 		case ctx.Err() != nil:
 			return nil
 		case silent && !conn.IsClosed():

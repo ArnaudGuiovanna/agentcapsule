@@ -39,6 +39,8 @@ type Server struct {
 	authority AuthorityStatus
 	// guards holds the request, upload and refusal limits (limits.go).
 	guards guards
+	// origins are the browser origins the API answers (cors.go).
+	origins corsOrigins
 }
 
 // AuthorityStatus gives the authority service's mode: standalone,
@@ -248,6 +250,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	traced, span := s.tracing.start(r.Context(), requestID)
 	var served *http.Request
 	defer func() { s.tracing.finish(span, route, r.Method, served, recorder) }()
+	// Browser access: a preflight is answered here, before authentication,
+	// the limits and any SQL (cors.go).
+	if s.cors(w, r) {
+		return
+	}
 	if path.Clean(r.URL.Path) != r.URL.Path || strings.Contains(strings.ToLower(r.URL.EscapedPath()), "%2f") {
 		problem(w, 400, "invalid_path")
 		return
