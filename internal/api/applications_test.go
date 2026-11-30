@@ -138,6 +138,7 @@ var applicationRoutesMatrix = []rbacRoute{
 	{Method: "POST", Path: "/v1/applications/{app}/accept", Success: 200, Want: "401 401 401 401 401 401 401 401 401 401 401 401 401", body: `{"proof":"{proof}"}`, fresh: inviteFixture, Note: "requires the recipient's OIDC access token and invitation proof"},
 	{Method: "GET", Path: "/v1/applications/{app}/activations/{activation}", Success: 200, Want: rbacManage, fresh: activationFixture, Note: "also visible to its member and application backend"},
 	{Method: "PUT", Path: "/v1/applications/{app}/activations/{activation}", Success: 200, Want: rbacManage, body: `{"version":2}`, fresh: activationFixture, revokes: "team_membership", Note: "also available to the authorized application backend"},
+	{Method: "GET", Path: "/v1/applications/{app}/activations", Success: 200, Want: rbacManage, fresh: activationFixture, Note: "also available to the application's backend"},
 	{Method: "GET", Path: "/v1/access/explain?member={user_principal}&agent={agent}", Success: 200, Want: rbacManage},
 }
 

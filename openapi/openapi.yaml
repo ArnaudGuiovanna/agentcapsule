@@ -1035,6 +1035,25 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/AppActivation'}
         default: {$ref: '#/components/responses/Problem'}
+  /v1/applications/{id}/activations:
+    get:
+      operationId: listActivations
+      x-since: "v0.1.19"
+      x-agentcapsule-clients: [server]
+      description: "List this application's activations in ID order, each with the invitation whose acceptance created it. Requires this application's backend token with application:sync, or member:manage. Another application's backend gets 404. A page ends the list when it has fewer than limit items; the next page starts after its last ID."
+      security: [{serviceBearer: []}, {delegatedBearer: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - {name: after, in: query, required: false, description: "The last activation ID of the previous page.", schema: {type: string, maxLength: 100}}
+        - {name: limit, in: query, required: false, schema: {type: integer, minimum: 1, maximum: 100, default: 100}}
+        - {name: invitation_id, in: query, required: false, description: "Only the activation this invitation was accepted into: none, or one.", schema: {type: string, maxLength: 100}}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AppActivationList'}
+        default: {$ref: '#/components/responses/Problem'}
   /v1/access/explain:
     get:
       operationId: explainMemberAccess
@@ -4427,6 +4446,7 @@ components:
         application_id: {type: string}
         policy_id: {type: string}
         principal_id: {type: string}
+        invitation_id: {type: string, description: "The invitation whose acceptance created the activation. Since v0.1.19; absent from an answer replayed from an earlier receipt."}
         version: {type: integer, minimum: 1}
         team_id: {type: string}
         disabled: {type: boolean}
@@ -4436,6 +4456,11 @@ components:
         agents: {type: object, additionalProperties: {type: string}}
         admitted_work: {type: object, required: [pending, running], properties: {pending: {type: integer}, running: {type: integer}}}
         revocations: {$ref: '#/components/schemas/AccessRevocations'}
+    AppActivationList:
+      type: object
+      required: [items]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/AppActivation'}}
     AppAccessSource:
       type: object
       required: [assignment_id, permissions]

@@ -17,6 +17,7 @@ func (s *Server) applicationRoutes() {
 	s.handle("/v1/applications/{id}/invitations", s.invite)
 	s.handle("/v1/applications/{id}/accept", s.acceptInvitation)
 	s.handle("/v1/applications/{id}/activations/{activation_id}", s.activation)
+	s.handle("/v1/applications/{id}/activations", s.activations)
 	s.handle("/v1/access/explain", s.accessExplanation)
 }
 func (s *Server) applications(w http.ResponseWriter, r *http.Request) {
@@ -170,6 +171,27 @@ func (s *Server) activation(w http.ResponseWriter, r *http.Request) {
 	}
 	out, err := s.accounts.SyncActivation(r.Context(), p, app, id, key, in)
 	receipt(w, out, err)
+}
+
+// activations lists an application's activations for its backend (SDK-08).
+func (s *Server) activations(w http.ResponseWriter, r *http.Request) {
+	if !method(w, r, "GET") {
+		return
+	}
+	p, ok := s.principal(w, r)
+	if !ok {
+		return
+	}
+	after, limit, ok := teamPagination(w, r)
+	if !ok {
+		return
+	}
+	items, err := s.accounts.ListActivations(r.Context(), p, r.PathValue("id"), after, r.URL.Query().Get("invitation_id"), limit)
+	if err != nil {
+		failure(w, err)
+		return
+	}
+	jsonResponse(w, 200, map[string]any{"items": items})
 }
 func (s *Server) accessExplanation(w http.ResponseWriter, r *http.Request) {
 	if !method(w, r, "GET") {

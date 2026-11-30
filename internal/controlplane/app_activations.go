@@ -46,6 +46,10 @@ type Activation struct {
 	ApplicationID string `json:"application_id"`
 	PolicyID      string `json:"policy_id"`
 	PrincipalID   string `json:"principal_id"`
+	// InvitationID is the invitation whose acceptance created the
+	// activation (SDK-08). Receipts recorded before v0.1.19 replay without
+	// it.
+	InvitationID string `json:"invitation_id,omitempty"`
 	MemberEvent
 	State      string            `json:"state"`
 	Reason     string            `json:"reason,omitempty"`
@@ -139,11 +143,7 @@ func (a *Accounts) Invite(ctx context.Context, p Principal, appID, key string, i
 }
 
 func readActivation(ctx context.Context, tx pgx.Tx, tenant, appID, id string) (Activation, error) {
-	var v Activation
-	err := tx.QueryRow(ctx, `SELECT v.id,v.app_id,v.policy_id,v.principal_id,coalesce(v.team_id,''),v.version,
-        v.disabled OR m.status<>'active' OR p.status<>'active' OR app.status<>'active'
-      FROM app_activations v JOIN memberships m ON m.principal_id=v.principal_id JOIN principals p ON p.id=v.principal_id
-      JOIN principals app ON app.id=v.app_id WHERE v.tenant_id=$1 AND v.app_id=$2 AND v.id=$3`, tenant, appID, id).Scan(&v.ID, &v.ApplicationID, &v.PolicyID, &v.PrincipalID, &v.TeamID, &v.Version, &v.Disabled)
+	v, err := scanActivation(tx.QueryRow(ctx, activationSelect+` WHERE v.tenant_id=$1 AND v.app_id=$2 AND v.id=$3`, tenant, appID, id))
 	if errors.Is(err, pgx.ErrNoRows) {
 		err = ErrNotFound
 	}
@@ -238,7 +238,7 @@ func (a *Accounts) AcceptInvitation(ctx context.Context, appID, key, token strin
 			return APIReceipt{}, err
 		}
 		id = newID("act")
-		if _, err = tx.Exec(ctx, `INSERT INTO app_activations(id,tenant_id,app_id,policy_id,principal_id,team_id) VALUES($1,$2,$3,$4,$5,nullif($6,''))`, id, tenant, appID, pol.ID, pID, team); err != nil {
+		if _, err = tx.Exec(ctx, `INSERT INTO app_activations(id,tenant_id,app_id,policy_id,principal_id,team_id,invitation_id) VALUES($1,$2,$3,$4,$5,nullif($6,''),$7)`, id, tenant, appID, pol.ID, pID, team, invite); err != nil {
 			return APIReceipt{}, err
 		}
 		if err = joinAppTeam(ctx, tx, p, pID, team); err != nil {
