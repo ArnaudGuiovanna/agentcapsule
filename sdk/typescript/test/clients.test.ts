@@ -21,7 +21,7 @@ describe("clients", () => {
     const server = await startServer((_req, res) => json(res, 200, {}));
     try {
       new AgentCapsule({ baseUrl: server.url, token: TOKEN, allowInsecureLoopback: true });
-      new AgentCapsuleBackend({ baseUrl: server.url, token: async () => TOKEN, allowInsecureLoopback: true });
+      new AgentCapsuleBackend({ baseUrl: server.url, applicationId: "app_1", token: async () => TOKEN, allowInsecureLoopback: true });
       assert.equal(server.versionRequests.length + server.requests.length, 0);
     } finally {
       await server.close();
@@ -33,7 +33,7 @@ describe("clients", () => {
     try {
       const client = new AgentCapsule({ baseUrl: server.url, token: TOKEN, allowInsecureLoopback: true });
       assert.deepEqual(await client.checkCompatibility(), { api_major: 1, cli_protocol: 1 });
-      const backend = new AgentCapsuleBackend({ baseUrl: server.url, token: TOKEN, allowInsecureLoopback: true });
+      const backend = new AgentCapsuleBackend({ baseUrl: server.url, applicationId: "app_1", token: TOKEN, allowInsecureLoopback: true });
       assert.deepEqual(await backend.checkCompatibility(), { api_major: 1, cli_protocol: 1 });
     } finally {
       await server.close();
@@ -49,19 +49,19 @@ describe("clients", () => {
     globals.window = {};
     globals.document = {};
     assert.throws(
-      () => new AgentCapsuleBackend({ baseUrl: "https://paas.acme.test", token: TOKEN }),
+      () => new AgentCapsuleBackend({ baseUrl: "https://paas.acme.test", applicationId: "app_1", token: TOKEN }),
       (e: unknown) => e instanceof AgentCapsuleError && e.code === ClientErrorCode.BROWSER_NOT_ALLOWED && /browser/.test(e.message),
     );
     new AgentCapsule({ baseUrl: "https://paas.acme.test", token: TOKEN });
     delete globals.document;
-    new AgentCapsuleBackend({ baseUrl: "https://paas.acme.test", token: TOKEN });
+    new AgentCapsuleBackend({ baseUrl: "https://paas.acme.test", applicationId: "app_1", token: TOKEN });
   });
 
   it("require a token provider", () => {
     // @ts-expect-error the token is required
     assert.throws(() => new AgentCapsule({ baseUrl: "https://paas.acme.test" }), AgentCapsuleError);
     // @ts-expect-error the token is required
-    assert.throws(() => new AgentCapsuleBackend({ baseUrl: "https://paas.acme.test" }), AgentCapsuleError);
+    assert.throws(() => new AgentCapsuleBackend({ baseUrl: "https://paas.acme.test", applicationId: "app_1" }), AgentCapsuleError);
   });
 });
 
