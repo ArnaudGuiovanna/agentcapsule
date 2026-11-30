@@ -245,8 +245,11 @@ func ResolveApplication(ctx context.Context, tx pgx.Tx, b Application) (CurrentO
 // unresolvedApplication says why a verified application token resolves to
 // no member: ErrCredentialExpired once its exp passed; ErrActivationRequired
 // while the application is current, the token's times are valid and its
-// subject never had an activation of it, disabled ones included; otherwise
-// ErrAuthentication. It looks up the token's own subject only.
+// subject never had an activation, disabled ones included, of an
+// application of the same issuer and client ID; otherwise ErrAuthentication.
+// The other applications are those of a client that moved to another
+// organization (ADR 001, S-10): the members it had there keep their 401. It
+// looks up the token's own subject only.
 func unresolvedApplication(ctx context.Context, tx pgx.Tx, b Application) error {
 	var expired, current, activated bool
 	err := tx.QueryRow(ctx, `SELECT $1::timestamptz<=clock_timestamp(),
@@ -255,9 +258,10 @@ func unresolvedApplication(ctx context.Context, tx pgx.Tx, b Application) error 
           JOIN principals integration ON integration.id=a.id AND integration.status='active'
           WHERE a.tenant_id=$2 AND a.id=$3 AND a.generation=$4 AND a.minimum_iat<=$5)
         AND $5::timestamptz<=clock_timestamp()+`+applicationLeeway+` AND $6::timestamptz<=clock_timestamp()+`+applicationLeeway+`,
-        EXISTS(SELECT 1 FROM app_activations v JOIN applications a ON (a.tenant_id,a.id)=(v.tenant_id,v.app_id)
+        EXISTS(SELECT 1 FROM applications current JOIN applications a ON (a.issuer,a.client_id)=(current.issuer,current.client_id)
+          JOIN app_activations v ON (v.tenant_id,v.app_id)=(a.tenant_id,a.id)
           JOIN principals p ON (p.tenant_id,p.id)=(v.tenant_id,v.principal_id)
-          WHERE v.tenant_id=$2 AND v.app_id=$3 AND p.issuer=a.issuer AND p.subject=$7)`,
+          WHERE current.tenant_id=$2 AND current.id=$3 AND p.issuer=a.issuer AND p.subject=$7)`,
 		b.Expires, b.Tenant, b.App, b.Generation, b.Issued, b.NotBefore, b.Subject).Scan(&expired, &current, &activated)
 	switch {
 	case err != nil:

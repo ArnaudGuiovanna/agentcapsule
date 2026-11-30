@@ -540,7 +540,9 @@ application's token may do: its six scopes stay the ceiling.
    It is not a failed authentication: the request limits charge it to the
    principal the subject becomes on accepting an invitation, and to its
    organization. A departed member (activation disabled), a revoked
-   application and a withdrawn client keep their 401.
+   application and a withdrawn client keep their 401, and so does a
+   subject who had an activation of the same issuer and client ID in the
+   organization a client moved from (decision 4 above).
 2. **Enterprise identity providers** (SDK-18). Without a `scope` claim, the
    verifier reads `scp`, a space-separated string (Microsoft Entra ID) or an
    array of strings (Okta), under the same six-scope ceiling; `scope`, when
