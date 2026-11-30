@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<!-- The bundled realm's password page (Keycloak, theme keycloak.v2), trimmed: test fixture of keycloak.test.ts. -->
+<html class="login-pf" lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>Sign in to agentcapsule</title>
+    <script type="module">
+        import { startSessionPolling } from "/resources/ybhq2/login/keycloak.v2/js/authChecker.js";
+        startSessionPolling(
+            "/realms/agentcapsule/login-actions/restart?client_id=monapp&tab_id=TAB123&client_data=e30&skip_logout=true"
+        );
+    </script>
+</head>
+<body id="keycloak-bg" class="" data-page-id="login-login">
+<div class="pf-v5-c-login">
+  <div class="pf-v5-c-login__container">
+    <main class="pf-v5-c-login__main">
+      <div class="pf-v5-c-login__main-header">
+        <h1 class="pf-v5-c-title pf-m-3xl" id="kc-page-title">        Sign in to your account
+</h1>
+      </div>
+      <div class="pf-v5-c-login__main-body">
+<!-- template: login.ftl -->
+        <div id="kc-form">
+          <div id="kc-form-wrapper">
+                <form id="kc-form-login" class="pf-v5-c-form pf-v5-u-w-100" onsubmit="login.disabled = true; return true;" action="https://idp.acme.test:9444/realms/agentcapsule/login-actions/authenticate?session_code=SESSIONCODE&amp;execution=4f1a2b3c-0000-4000-8000-000000000001&amp;client_id=monapp&amp;tab_id=TAB123&amp;client_data=e30" method="post" novalidate="novalidate">
+<div class="pf-v5-c-form__group">
+    <span class="pf-v5-c-form-control ">
+        <input id="username" name="username" value="" type="text" autocomplete="username" autofocus
+                aria-invalid=""/>
+    </span>
+</div>
+<div class="pf-v5-c-form__group">
+    <div class="pf-v5-c-input-group">
+      <div class="pf-v5-c-input-group__item pf-m-fill">
+        <span class="pf-v5-c-form-control ">
+          <input id="password" name="password" value="" type="password" autocomplete="current-password" 
+                  aria-invalid=""/>
+        </span>
+      </div>
+      <div class="pf-v5-c-input-group__item">
+        <button class="pf-v5-c-button pf-m-control" type="button" aria-label="Show password"
+                aria-controls="password" data-password-toggle id="password-show-password">
+            <i class="fa-eye fas" aria-hidden="true"></i>
+        </button>
+      </div>
+    </div>
+</div>
+                    <input type="hidden" id="id-hidden-input" name="credentialId" />
+  <div class="pf-v5-c-form__group">
+    <div class="pf-v5-c-form__actions pf-v5-u-pt-xs pf-v5-u-flex-wrap">
+  <button class="pf-v5-c-button pf-m-primary pf-m-block" name="login" id="kc-login"
+          type="submit" >
+  Sign In
+  </button>
+    </div>
+  </div>
+                </form>
+            </div>
+        </div>
+      </div>
+    </main>
+  </div>
+</div>
+</body>
+</html>
