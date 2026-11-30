@@ -94,7 +94,21 @@ func TestEventResponseHandlesARefusalBeforeAndDuringTheStream(t *testing.T) {
 	policy <- struct{}{}
 	w = serveEventPages(t, policy, streamRead{authorize: true, view: eventPage(1, 1)}, streamRead{authorize: true, attempt: 2, err: controlplane.ErrForbidden})
 	body := w.Body.String()
-	if w.Code != 200 || !strings.HasSuffix(body, "event: revoked\ndata: {}\n\n") || strings.Contains(body, "event: delta") {
+	if w.Code != 200 || !strings.HasSuffix(body, "event: revoked\ndata: {\"reason\":\"access_changed\"}\n\n") || strings.Contains(body, "event: delta") {
 		t.Fatal(w.Code, body)
+	}
+}
+
+// SDK-07: the revoked event says whether the credential expired, so that a
+// client signs in again and resumes rather than give up.
+func TestRevokedEventSaysWhetherTheCredentialExpired(t *testing.T) {
+	for err, reason := range map[error]string{controlplane.ErrCredentialExpired: "credential_expired", controlplane.ErrAuthentication: "access_changed",
+		controlplane.ErrForbidden: "access_changed", controlplane.ErrNotFound: "access_changed"} {
+		policy := make(chan struct{}, 1)
+		policy <- struct{}{}
+		w := serveEventPages(t, policy, streamRead{authorize: true, view: eventPage(1, 1)}, streamRead{authorize: true, attempt: 2, err: err})
+		if body := w.Body.String(); w.Code != 200 || !strings.HasSuffix(body, "event: revoked\ndata: {\"reason\":\""+reason+"\"}\n\n") {
+			t.Fatal(err, w.Code, body)
+		}
 	}
 }

@@ -185,8 +185,31 @@ func (s *Store) authenticateApp(ctx context.Context, raw string, c appClaims) (P
 		return Principal{}, err
 	}
 	current, err := identity.ResolveApplication(ctx, tx, b)
+	if errors.Is(err, ErrActivationRequired) {
+		return Principal{}, &activationRequired{tenant: b.Tenant, principal: applicationStableID("prn", b.App, b.Subject)}
+	}
 	if err != nil {
 		return Principal{}, err
 	}
 	return Principal{Kind: "tenant", ID: current.PrincipalID, TokenID: b.Token, TenantID: b.Tenant, Scopes: slices.Clone(b.Scopes), app: &b}, commit(ctx, tx)
+}
+
+// activationRequired is the ErrActivationRequired of a token's first
+// authentication, with what the request limits charge it to: its
+// organization, and the principal its subject becomes on accepting an
+// invitation (AcceptInvitation).
+type activationRequired struct{ tenant, principal string }
+
+func (e *activationRequired) Error() string { return ErrActivationRequired.Error() }
+func (e *activationRequired) Unwrap() error { return ErrActivationRequired }
+
+// UnactivatedSubject is the principal that the request limits charge an
+// ErrActivationRequired of Authenticate to (SDK-10). It authorizes nothing:
+// it holds no credential.
+func UnactivatedSubject(err error) (Principal, bool) {
+	var a *activationRequired
+	if !errors.As(err, &a) {
+		return Principal{}, false
+	}
+	return Principal{Kind: "tenant", TenantID: a.tenant, ID: a.principal}, true
 }
