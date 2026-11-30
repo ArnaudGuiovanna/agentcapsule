@@ -78,6 +78,7 @@ import { AgentCapsuleBackend } from "@agentcapsule/sdk/server";
 
 const backend = new AgentCapsuleBackend({
   baseUrl: "https://paas.acme.test",
+  applicationId: "app_…", // the application the token belongs to
   token: process.env.AGENTCAPSULE_PROVISIONING_TOKEN!,
 });
 ```
@@ -404,6 +405,182 @@ There is no list across agents: read each agent the person may invoke.
 | `OidcError` | `discovery_failed`, `redirect_mismatch`, `state_mismatch`, `issuer_mismatch`, `authorization_denied`, `token_request_failed`, `invalid_id_token`, `logout_unavailable` | a sign-in step failed; `oauthError` is the issuer's OAuth code |
 | `AgentCapsuleError` | `stream_closed` | `collect()` after `close()` |
 
+## The application's server
+
+`AgentCapsuleBackend`, from `@agentcapsule/sdk/server`, is the client of
+the application's backend. Its token is the application's provisioning
+token, whose single scope `application:sync` reads and updates the
+activations of that application, and nothing else. The backend keeps the
+application's membership in step: team changes and departures.
+
+### The provisioning token
+
+`agentcapsule app register --output-file` and `agentcapsule app rotate
+--output-file` write the token to `.data.provisioning_token` in a new
+private file. Load it into the backend's secret store, then delete the
+file. It is valid 90 days. Never put it in a browser bundle, a URL, a log
+or the repository.
+
+```ts
+import { readFileSync } from "node:fs";
+import { AgentCapsuleBackend, parseAppConnection } from "@agentcapsule/sdk/server";
+
+const backend = AgentCapsuleBackend.fromConnection(
+  parseAppConnection(readFileSync("monapp-public.json", "utf8")), // app connection: no secret
+  { token: () => secrets.read("agentcapsule-provisioning-token") }, // read at each request
+);
+```
+
+`new AgentCapsuleBackend({baseUrl, applicationId, token})` does the same
+without the handoff; `applicationId` is the application the token belongs
+to.
+
+To rotate the token, an administrator runs `agentcapsule app rotate APP_ID
+--output-file backend-next.json`. The API revokes the previous token when
+it commits. Put the new token in the store. At the next 401, the SDK calls
+the token function once with `{refresh: true, reason: "rejected"}`: read
+the store again there, and the SDK resends the call with the new token.
+When the API refuses that one too, or when the token is a string, the call
+throws `BackendTokenRejectedError` (an `ApiError`, 401): the token was
+rotated, revoked with the application (`app revoke`) or expired. Reload the
+secret, or have it rotated. Check a new token with `getActivation` on a
+known activation.
+
+### Activations
+
+| Call | Route | Since |
+|---|---|---|
+| `getActivation(id)` | `GET /v1/applications/{app}/activations/{id}` | |
+| `listActivations({pageSize, after, invitationId})` | `GET /v1/applications/{app}/activations`, page after page | v0.1.19 |
+| `listActivationsPage({after, limit, invitationId})` | one page, with `nextCursor` | v0.1.19 |
+| `findActivationByInvitation(invitationId)` | the activation an invitation was accepted into, or `undefined` | v0.1.19 |
+| `syncActivation(id, {version, teamId, disabled})` | `PUT /v1/applications/{app}/activations/{id}` | |
+| `transfer(id, version, teamId)`, `depart(id, version)` | the same, with a team, or `disabled: true` | |
+| `reconcile(desired, {dryRun})` | reads, then sends the events needed | |
+
+An activation is a member's membership through the application: its
+`principal_id`, `policy_id`, `team_id`, `version`, `disabled`, `state`,
+the `agents` of its slots, `admitted_work` and, since v0.1.19,
+`invitation_id`. Lists hold 1 to 100 activations a page, in ID order. On an
+older installation the list calls throw `FeatureUnavailableError` without
+sending the request. Another application's list answers 404.
+
+The member accepts an invitation in their own session. Keep the
+invitation's `id` when it is issued: `findActivationByInvitation` then
+finds the activation without the member's browser relaying it.
+
+### Ordered membership events
+
+The backend owns the membership events of its activations, in the order of
+their `version`. Acceptance creates version 1; each event of the backend
+for an activation takes the next version, kept in the application's own
+records.
+
+```ts
+await backend.transfer(activationId, 2, salesTeamId); // to another allowed team of the policy
+await backend.syncActivation(activationId, { version: 3 }); // out of the team; personal agents stay
+await backend.depart(activationId, 4); // the member leaves
+```
+
+The API applies an event whose version is above the activation's. The same
+version with the same event changes nothing. The SDK reads the activation
+after the API's refusal to tell why:
+
+| Error | API answer | Meaning |
+|---|---|---|
+| `StaleEventError`, `reason: "older_version"` | 409 `invalid_transition` | The activation holds a later event: keep `current`, drop this one. |
+| `StaleEventError`, `reason: "version_conflict"` | 409 `invalid_transition` | The activation holds another event with this version: the records disagree; take `current`. |
+| `ReactivationRefusedError` | 409 `invalid_transition` | The member left. The API never reactivates a member, and the SDK has no call that tries. Only a later departure is accepted. |
+| `MemberNotManageableError` | 403 `forbidden` | The member is no longer an active `agent_user`: an administrator gave them an administrative role or changed their membership. They are outside the backend's authority, departure included. With `teamChange`, the team may instead be outside the policy's allowed teams. |
+| `BackendTokenRejectedError` | 401 | The token was rotated, revoked or expired. |
+
+Each of them is an `ApiError` with the API's status and code. The first
+three are `MembershipEventError`s, with `activationId`, `event` and
+`current`, the activation read after the refusal; when that read fails, the
+API's `ApiError` comes as is. A team that is no longer active answers 409
+`invalid_transition` too, as a plain `ApiError`.
+
+`syncActivation`'s default Idempotency-Key derives from the activation and
+the event: `sync:<activation>:v<version>:team:<team>`, `:no-team` or
+`:departed`, or `sync:sha256:<digest>` past 200 characters. The same
+event sent again, by a retry, a restart or another instance, replays the
+first answer for 24 hours, with `replayed: true` and the revocations'
+current states. A replayed answer is the first one: read
+the activation for its state now. Pass `idempotencyKey` to use your own;
+reusing it for another event answers 422 `idempotency_key_reused`.
+
+### What a transfer and a departure do
+
+The events return a `SyncResult`: `activation`, `admittedWork` (`pending`,
+`running`), `revocations`, `replayed` and `idempotencyKey`.
+
+- A transfer ends the membership of the previous team that the application
+  gave, and joins the new team. At once, the member loses the previous
+  team's shared agents and their own results on them (404), and gains the
+  new team's. Their personal agents stay.
+- A departure revokes the member. Their next request answers 401
+  `authentication_required`, from every session and from a new sign-in.
+  The invocations already admitted (`admittedWork`) continue under their
+  admission contract. Their personal agents and volumes are kept until the
+  administrator's retention procedure.
+- `revocations` lists the records of what the event revoked (a team
+  membership, a member): `id`, `kind` and `state`. The revocation took
+  effect at once. It is `confirmed` once a failover cannot undo it; before,
+  `recording` or `pending`. The backend cannot read
+  `GET /v1/access-revocations/{id}`, which needs `audit:read`: store the
+  IDs for an administrator.
+
+### Reconciliation after a cut
+
+When the backend loses an answer (a crash, a timeout), the API may have
+applied the event or not. Sending the same event again is safe. To bring
+every activation to the application's records, give `reconcile` the latest
+event of each:
+
+```ts
+const report = await backend.reconcile(
+  members.map((m) => ({ activationId: m.activationId, version: m.version, teamId: m.teamId, departed: m.left })),
+);
+for (const outcome of report.outcomes) {
+  if (outcome.status === "stale" || outcome.status === "conflict") updateRecord(outcome.activationId, outcome.activation);
+  else if (outcome.status === "departed" || outcome.status === "not_manageable") askAnAdministrator(outcome);
+  else if (outcome.status === "failed") retryLater(outcome);
+}
+```
+
+It reads the activations, with the list since v0.1.19 and one read each
+before, and sends an event only where the desired version is above the
+activation's. It never sends an older version or a return of a departed
+member. `dryRun: true` plans and sends nothing. `report.untracked` lists
+the activations that no desired state names (from the list only).
+
+| Status | Meaning |
+|---|---|
+| `in_sync` | The activation matches; nothing was sent. |
+| `planned` | Dry run: `event` would be sent. |
+| `applied` | `event` was applied; `result` is the API's answer. |
+| `stale`, `conflict` | The activation holds a later version, or another event with the same version: update the record from `activation`. |
+| `departed` | The member left, and the record wants them back: nothing was sent. |
+| `not_manageable` | The API refused the event with 403 (`error`). It is sent again at each run: drop the member from the records once an administrator manages them. |
+| `missing` | The application has no such activation. |
+| `failed` | Reading or sending failed otherwise (`error`): run again later. |
+
+It throws only when nothing else can succeed: a rejected token, an abort,
+or a failed list. Running it again after any failure is safe: an applied
+event reads as `in_sync`.
+
+### Server only
+
+- Import `@agentcapsule/sdk/server` only from server code. The person
+  entry point never includes it, so a browser bundle that imports only
+  `@agentcapsule/sdk` stays free of it. In a framework that builds server
+  and browser code from one module graph, keep the import in server-only
+  modules.
+- The constructor throws `browser_not_allowed` in a browser page or
+  worker. That is a last guard: a token that reached a browser bundle is
+  exposed, and must be rotated.
+- The backend never needs CORS.
+
 ## Token provider
 
 The SDK calls the token function before each attempt of each request, with
@@ -513,6 +690,7 @@ const privateCaFetch: FetchLike = (url, init) =>
 
 const backend = new AgentCapsuleBackend({
   baseUrl: "https://paas.acme.test",
+  applicationId: "app_…",
   token: process.env.AGENTCAPSULE_PROVISIONING_TOKEN!,
   fetch: privateCaFetch,
 });
