@@ -228,6 +228,9 @@ func run(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 	if err != nil {
 		return usageError{err}
 	}
+	if a.name == "invocation download" && cli.outputFile == "" {
+		return usageError{errors.New("invocation download saves the file to --output-file PATH")}
+	}
 	if piStatus || piAlias != "" {
 		a.body, err = piInvocation(a.body, c, piAlias, piStatus)
 		if err != nil {
@@ -273,6 +276,15 @@ func run(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 	}
 	if a.name == "invocation watch" || a.name == "corpus-build watch" {
 		return cli.watchInvocation(ctx, api, a.path, textOnly)
+	}
+	if a.name == "invocation download" {
+		token := func() (string, error) {
+			if c.SigningKey == "" {
+				return c.Token, nil
+			}
+			return signPersonal(c.SigningKey, c.Organization)
+		}
+		return cli.downloadProducedFile(ctx, api, token, a, cli.outputFile)
 	}
 	if a.method != "GET" {
 		for _, r := range key {

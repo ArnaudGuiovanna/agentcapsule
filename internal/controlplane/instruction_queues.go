@@ -22,6 +22,10 @@ const (
 	defaultMaxAttachmentBytes int64 = 512 << 20
 	minMaxAttachmentBytes     int64 = 1 << 20
 	maxMaxAttachmentBytes     int64 = 64 << 30
+
+	// Produced file storage an organization may set (migration 0088).
+	minMaxProducedFileBytes int64 = 1 << 20
+	maxMaxProducedFileBytes int64 = 1 << 40
 )
 
 // QueueLimits bound how many instructions may wait, not how fast they run. They
@@ -36,8 +40,11 @@ type QueueLimits struct {
 	// MaxPeerWakesPerHour bounds how many sleeping agents the organization's
 	// agents may wake through requests in a rolling hour (ReservePeerWake);
 	// 0 on input keeps the default.
-	MaxPeerWakesPerHour int  `json:"max_peer_wakes_per_hour"`
-	Default             bool `json:"default"`
+	MaxPeerWakesPerHour int `json:"max_peer_wakes_per_hour"`
+	// MaxProducedFileBytes bounds the stored bytes of the files its agents
+	// return (ADR 025); 0 on input keeps the default.
+	MaxProducedFileBytes int64 `json:"max_produced_file_bytes"`
+	Default              bool  `json:"default"`
 }
 
 type QueueAgentDepth struct {
@@ -65,9 +72,9 @@ const waitingInstructionsSQL = `SELECT m.dest_agent_id AS agent_id FROM agent_ma
 
 func queueLimits(ctx context.Context, tx pgx.Tx, tenant string) (QueueLimits, error) {
 	l := QueueLimits{MaxPendingPerAgent: defaultMaxPendingPerAgent, MaxPendingTenant: defaultMaxPendingTenant,
-		MaxAttachmentBytes: defaultMaxAttachmentBytes, MaxPeerWakesPerHour: defaultMaxPeerWakesPerHour, Default: true}
-	err := tx.QueryRow(ctx, `SELECT max_pending_per_agent,max_pending_tenant,max_attachment_bytes,max_peer_wakes_per_hour FROM queue_limits WHERE tenant_id=$1`, tenant).
-		Scan(&l.MaxPendingPerAgent, &l.MaxPendingTenant, &l.MaxAttachmentBytes, &l.MaxPeerWakesPerHour)
+		MaxAttachmentBytes: defaultMaxAttachmentBytes, MaxPeerWakesPerHour: defaultMaxPeerWakesPerHour, MaxProducedFileBytes: defaultMaxProducedFileBytes, Default: true}
+	err := tx.QueryRow(ctx, `SELECT max_pending_per_agent,max_pending_tenant,max_attachment_bytes,max_peer_wakes_per_hour,max_produced_file_bytes FROM queue_limits WHERE tenant_id=$1`, tenant).
+		Scan(&l.MaxPendingPerAgent, &l.MaxPendingTenant, &l.MaxAttachmentBytes, &l.MaxPeerWakesPerHour, &l.MaxProducedFileBytes)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return l, nil
 	}
@@ -106,9 +113,13 @@ func (a *Accounts) SetQueueLimits(ctx context.Context, p Principal, key string, 
 	if in.MaxPeerWakesPerHour == 0 {
 		in.MaxPeerWakesPerHour = defaultMaxPeerWakesPerHour
 	}
+	if in.MaxProducedFileBytes == 0 {
+		in.MaxProducedFileBytes = defaultMaxProducedFileBytes
+	}
 	if in.MaxPendingPerAgent < 1 || in.MaxPendingPerAgent > 100000 || in.MaxPendingTenant < in.MaxPendingPerAgent || in.MaxPendingTenant > 1000000 ||
 		in.MaxAttachmentBytes < minMaxAttachmentBytes || in.MaxAttachmentBytes > maxMaxAttachmentBytes ||
-		in.MaxPeerWakesPerHour < 1 || in.MaxPeerWakesPerHour > 100000 {
+		in.MaxPeerWakesPerHour < 1 || in.MaxPeerWakesPerHour > 100000 ||
+		in.MaxProducedFileBytes < minMaxProducedFileBytes || in.MaxProducedFileBytes > maxMaxProducedFileBytes {
 		return APIReceipt{}, ErrInput
 	}
 	in.Default = false
@@ -126,11 +137,12 @@ func (a *Accounts) SetQueueLimits(ctx context.Context, p Principal, key string, 
 		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1,0))", "instruction-queue/"+p.TenantID); err != nil {
 			return 0, nil, err
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO queue_limits(tenant_id,max_pending_per_agent,max_pending_tenant,max_attachment_bytes,max_peer_wakes_per_hour,updated_by)
-            VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT (tenant_id) DO UPDATE SET max_pending_per_agent=EXCLUDED.max_pending_per_agent,
+		if _, err := tx.Exec(ctx, `INSERT INTO queue_limits(tenant_id,max_pending_per_agent,max_pending_tenant,max_attachment_bytes,max_peer_wakes_per_hour,updated_by,max_produced_file_bytes)
+            VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (tenant_id) DO UPDATE SET max_pending_per_agent=EXCLUDED.max_pending_per_agent,
             max_pending_tenant=EXCLUDED.max_pending_tenant,max_attachment_bytes=EXCLUDED.max_attachment_bytes,
-            max_peer_wakes_per_hour=EXCLUDED.max_peer_wakes_per_hour,updated_by=EXCLUDED.updated_by,updated_at=clock_timestamp()`,
-			p.TenantID, in.MaxPendingPerAgent, in.MaxPendingTenant, in.MaxAttachmentBytes, in.MaxPeerWakesPerHour, p.ID); err != nil {
+            max_peer_wakes_per_hour=EXCLUDED.max_peer_wakes_per_hour,updated_by=EXCLUDED.updated_by,updated_at=clock_timestamp(),
+            max_produced_file_bytes=EXCLUDED.max_produced_file_bytes`,
+			p.TenantID, in.MaxPendingPerAgent, in.MaxPendingTenant, in.MaxAttachmentBytes, in.MaxPeerWakesPerHour, p.ID, in.MaxProducedFileBytes); err != nil {
 			return 0, nil, err
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO queue_audit(id,tenant_id,actor_principal_id,action) VALUES($1,$2,$3,'limits.set')`,

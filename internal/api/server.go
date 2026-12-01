@@ -117,6 +117,8 @@ func NewForHost(store *controlplane.Store, accounts *controlplane.Accounts, host
 	s.handle("/v1/agents/{id}/capabilities", s.agentCapabilities)
 	s.handle("/v1/attachments/{id}/link", s.attachmentLink)
 	s.handle("/v1/invocations/{id}/result/link", s.resultLink)
+	s.handle("/v1/invocations/{id}/files", s.invocationFiles)
+	s.handle("/v1/invocations/{id}/files/{file_id}/link", s.producedFileLink)
 	s.handle("/v1/downloads/{token}", s.downloadLink)
 	s.handle("/v1/me/messaging-settings", s.messagingSettings)
 	s.handle("/v1/me/inbox", s.inbox)
@@ -263,6 +265,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	timeout := 10 * time.Second
 	if r.Method == "GET" && isEventRoute(route) {
 		timeout = eventLifetime
+	}
+	if (r.Method == "GET" || r.Method == "HEAD") && route == downloadRoute {
+		// A produced file streams for as long as a download may last; the
+		// other links open within downloadOpenTimeout (downloads.go).
+		timeout = producedDownloadLifetime
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
