@@ -1208,3 +1208,74 @@ second. The rights check itself is unchanged. Tests:
 `TestRevokedStreamSaysWhetherTheCredentialExpired` and
 `TestStreamOfAnExpiredApplicationTokenEndsWithCredentialExpired`
 (PostgreSQL).
+
+## Changes for v0.1.22
+
+A Pi agent's answer did not reach its application token by token. Each hop
+was measured with real Pi 1.5.0 (`examples/pi-agent/profile.mjs`), the
+adapter's model endpoint, the gateway's stream code, the adapter's output
+stream and the channel's host handler, against a provider that sends one
+token every 60 ms. The gateway, the model endpoint, Pi and its reader
+(`stream.mjs`) each pass every provider event on within a millisecond. The
+worker, the API and the TypeScript SDK keep one `delta` per frame. The
+defects were in capsule-adapter's output stream (`Engine.execute`,
+`internal/agentadapter/engine.go` at `a780f0e`):
+
+1. **A closed stream was never opened again.** §5.3 lets a harness open the
+   stream again after `idle`, `unavailable` or a broken connection. The
+   adapter dropped every later delta instead. A Pi turn that runs a tool, or
+   a model that reasons, for more than 60 s without text closes the stream
+   `idle`: the rest of the answer then reached the client only with `end`.
+2. **Frames the worker had not stored were lost**, and a failed opening was
+   never tried again.
+3. **The command waited for the platform.** The first delta opened the
+   stream, and each delta was written to the channel, while the command's
+   standard output was being read.
+4. **One frame per write.** A model that streams token by token gave one
+   frame per token: an answer longer than 4,096 tokens passed the attempt's
+   frame limit (§5.7), and its stream ended `truncated`.
+
+The adapter now buffers the command's output, and one goroutine sends it. It
+opens the stream at the first text. It sends text after a pause at once, and
+otherwise at most one frame every 50 ms with the text written meanwhile. A
+frame carries at most 8 KiB. After `idle`, `unavailable` or a broken
+connection it opens the stream again with its attempt (`ReopenOutputStream`),
+then sends again the frames after the `seq` that `opened` gives. Any other
+reason ends the stream for the job, and so does a refused opening. Seven
+failures in a row also end it: openings answered `unavailable`, or streams
+closed before storing anything new. So does 256 KiB of text not yet
+acknowledged. The result still carries the whole answer.
+
+From a provider's event to the API's `delta` event, once the stream is open:
+
+| Hop | Delay |
+|---|---|
+| Gateway, model endpoint, Pi, `stream.mjs` | each event passed on at once |
+| Adapter to worker | at once after a pause, otherwise at most 50 ms |
+| Worker to PostgreSQL | at most 150 ms (`output_streams.coalesce_window`), then one commit |
+| PostgreSQL to the API | the commit's `NOTIFY`, then one read |
+| API to the client | one `delta` event per frame, flushed |
+
+That is at most about 200 ms, plus one commit and one read. The first delta
+also waits for the opening, one transaction. A delta after an idle close also
+waits for one opening. A model's text, far below 8 KiB every 50 ms, takes at
+most 20 frames a second: an attempt's 4,096 frames last at least 204 s of
+uninterrupted text. An installation whose agents write more raises
+`output_streams.max_frames` (up to 65,536).
+
+A provider whose own events carry several tokens gives deltas of that size:
+nothing downstream splits them. No paid provider was called for this change.
+capsule-adapter ships in each adapted harness package
+(`/agentcapsule/capsule-adapter`), not in the guest image: an agent gets the
+change with a harness package built after it, and no KVM campaign ran for it.
+
+Tests: `TestInvocationOutputOpensAgainAfterAnIdleClose`,
+`TestInvocationOutputSendsAgainWhatTheHostDidNotStore`,
+`TestInvocationOutputNeverHoldsTheCommand` and
+`TestInvocationOutputPacesTokensWithinItsBound` (failed before the change),
+`TestInvocationOutputStaysClosedAfterTheOutcome`,
+`TestInvocationOutputCancellationStopsTheCommand` and
+`TestInvocationOutputSendsOnlyValidText` (unit, through the channel's real
+handler); `TestOutputStreamStoresFramesWhileTheHarnessWrites` (PostgreSQL);
+`TestLivePiStreamsEachTokenBeforeTheProviderEnds`
+(`scripts/verify-adapter.py --pi`).
