@@ -127,6 +127,49 @@ result. The single-host authority can be paired to a replica using the
 recovery procedure. Verify custody of the receipt key, transit keys and
 authority recovery material independently. [Recovery](recovery.md)
 
+`max_active` (2 by default) is how many VMs run at once on the host.
+`storage_mib` is the disk that the agents' volumes may reserve on the host:
+32,768 MiB by default from v0.1.22, 8,192 MiB before. An installation keeps
+the values of its profile; change them with `host capacity set`, never by
+an update.
+
+### Change the capacity of an installation
+
+Run as root on the host, or with `--ssh USER@HOST`:
+
+```sh
+sudo agentcapsule host capacity show
+sudo agentcapsule host capacity set --max-active 3
+sudo agentcapsule host capacity set --storage-mib 40960
+```
+
+`show` prints `max_active`, `storage_mib`, the vCPUs and memory the worker
+gives VMs, and how many VMs of a size fit: 2 vCPUs and 2,048 MiB by default,
+the Pi template's, or `--vm-vcpus` and `--vm-memory-mib`.
+
+`set` checks each new value, then runs as a host operation, like an update:
+
+- `--max-active N` (1 to 1,000): N VMs of the given size, each with 256 MiB
+  for its VMM, must fit the host's vCPUs and its available memory less 10 %
+  of the host's memory, or the `provisioning.deployment_vcpus` and
+  `deployment_memory_mib` of `worker.json` when they are set. The operation
+  writes `max_active` in `worker.json` and restarts the worker, which reads
+  it when it starts and gives it to the planner. Running VMs keep running.
+  If the worker does not start again, the previous `worker.json` is put back.
+  The worker measures the available memory when it starts: change
+  `max_active` while the agents sleep, or set the provisioning budgets.
+- `--storage-mib N`: at most the size of the file system that holds the
+  volumes. `agentcapsule-admin configure-host` sets it, and refuses a value
+  below what the volumes already reserve.
+
+The operation records both values in the installed profile. It refuses
+during a maintenance and while an update or rollback is unfinished. It prints
+its report; `agentcapsule host operation show host_ID` shows it later, and
+`journalctl -u agentcapsule-host@host_ID` its log. A failed operation can be
+resumed with `host operation resume`. An update or rollback plan made before
+a capacity change is refused when applied: run `update plan` again, which
+takes the new values from the installed profile.
+
 ## Identity provider
 
 Keycloak listens on loopback only: its public port is served by

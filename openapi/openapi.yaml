@@ -5285,7 +5285,7 @@ components:
           uniqueItems: true
           items: {type: string, pattern: '^att_[0-9a-f]{32}$'}
           description: "Files uploaded beforehand by the same principal for this agent, in the desired order. All or nothing: a single unusable file rejects the invocation (409 attachment_unavailable)."
-        work_timeout_seconds: {type: integer, minimum: 60, maximum: 86400, description: "If the agent acknowledges with 'working', time allowed (3600 by default) to post its result. Beyond that, the invocation fails with `work_timeout`. Does not bound delivery."}
+        work_timeout_seconds: {type: integer, minimum: 60, maximum: 86400, description: "If the agent acknowledges with 'working', time allowed (5400 by default) to post its result. Beyond that, the invocation fails with `work_timeout`. Does not bound delivery."}
         conversation_id: {type: string, pattern: '^[A-Za-z0-9_-]{1,64}$', description: "Since v0.1.22. A label that groups the requester's invocations into a conversation (GET /v1/agents/{id}/conversations). Metadata, not content: only the requester sees it, and the agent does not receive it. Part of the request for idempotency: another label with the same key answers 422. An older server refuses the field (400)."}
     QueueLimits:
       type: object

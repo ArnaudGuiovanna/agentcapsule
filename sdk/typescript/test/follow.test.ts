@@ -329,6 +329,40 @@ describe("follow", { timeout: 20_000 }, () => {
     }
   });
 
+  it("follows an hour of work across the API's 15-minute deadlines and a token's expiry", async () => {
+    // A task of up to an hour: the API ends each subscription after 15
+    // minutes without end (events.go eventLifetime), and the person's token
+    // expires once on the way. Each subscription resumes after the last id.
+    const { asked, provider } = rotatingToken();
+    const server = await fake((req, res, connection) => {
+      open(res);
+      assert.equal(req.headers["last-event-id"], connection === 0 ? undefined : `1:${connection}`);
+      res.write(state("working"));
+      res.write(": heartbeat\n\n");
+      res.write(deltaFrame(1, connection + 1, `part${connection + 1} `));
+      if (connection === 2) {
+        res.write(frame("revoked", { reason: "credential_expired" }));
+        return;
+      }
+      if (connection < 4) {
+        res.end(); // the subscription's deadline
+        return;
+      }
+      res.end(end({ result: { content: [{ type: "text", text: "done" }] } }));
+    });
+    try {
+      const stream = capsule(server.url, provider).follow(INV, quick);
+      const events = await readAll(stream);
+      assert.equal(stream.text, "part1 part2 part3 part4 part5 ");
+      assert.deepEqual(events.map((e) => e.type), ["state", "delta", "delta", "delta", "delta", "delta", "end"]);
+      assert.equal(server.requests.length, 5);
+      assert.equal(asked.filter((r) => r.refresh).length, 1);
+      assert.deepEqual(server.requests.slice(3).map((r) => r.headers.authorization), ["Bearer t2", "Bearer t2"]);
+    } finally {
+      await server.close();
+    }
+  });
+
   it("raises AccessRevokedError when credential_expired comes back without a new token", async () => {
     const server = await fake((_req, res) => {
       open(res);

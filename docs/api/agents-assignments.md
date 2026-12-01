@@ -702,7 +702,8 @@ It then answers exactly `{"status":"working"}` (`capsuleprotocol.WorkingResult`)
   delivery semantics do not change);
 - the operation stays `RUNNING`, the invocation is `working`, with
   `result_due_at` = acknowledgment + `work_timeout_seconds` (60 to 86 400;
-  default 3 600);
+  default 5 400: an adapted agent's run of up to one hour, then 30 minutes
+  to return its files and post its outcome);
 - the agent then works (files, model) and files its outcome with
   `POST /v1/invocations/complete` on the platform channel: `completed` with
   content, and the files it returns ([ADR 025](../adr/025-produced-files.md)),
@@ -755,7 +756,7 @@ call per stream. The frames, the reasons a stream closes and the limits are in
   while holding `read_content` on the agent. Chunks are deleted 10 minutes
   after the outcome (`output_streams.retention`), at once with their agent's
   deletion.
-- **Bounded.** 2 MiB and 4,096 frames per attempt, then the attempt is
+- **Bounded.** 8 MiB and 32,768 frames per attempt by default, then the attempt is
   truncated: nothing more is stored, and the outcome is untouched.
 - **Cancellation.** Canceling the invocation, or deleting its agent, sends
   `cancel` then `closed` to the harness's open stream.

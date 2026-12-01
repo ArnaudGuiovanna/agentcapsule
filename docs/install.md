@@ -357,6 +357,13 @@ runtime root, archive root or trace file) needs a drop-in with
    preflights again after each change of host, certificate or configuration.
    Then create the organizations ([bootstrap.md](bootstrap.md#4-create-the-organization-and-its-first-owner)).
 
+The host's capacity is `max_active` in the worker's configuration, read when
+the worker starts, and the storage that `agentcapsule-admin configure-host
+-storage-mib` gives the agents' volumes. On an installation made with the
+CLI, `agentcapsule host capacity set` changes both in place, checks them
+against the host's vCPUs, memory and disk, restarts the worker and records
+them in the installed profile ([cli-host.md](cli-host.md#change-the-capacity-of-an-installation)).
+
 `scripts/verify-install.py` runs steps 3, 4 (the API's certificate) and 6 to
 8 from an empty directory, without root: the authority service before the
 API, which refuses to start without it. Then it creates an organization and

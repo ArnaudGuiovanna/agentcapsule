@@ -37,7 +37,7 @@ type OutputStreams struct {
 	Limits   controlplane.StreamLimits
 }
 
-// DefaultOutputStreams: 150 ms or 4 KiB of coalescing, 2 MiB and 4,096
+// DefaultOutputStreams: 150 ms or 4 KiB of coalescing, 8 MiB and 32,768
 // frames per attempt, chunks kept 10 minutes after the outcome, 60 seconds
 // between two frames.
 var DefaultOutputStreams = OutputStreams{Settings: capsuleprotocol.DefaultOutputStreamSettings, Limits: controlplane.DefaultStreamLimits}

@@ -32,6 +32,9 @@ var diagnostics []byte
 //go:embed pi.py
 var pi []byte
 
+//go:embed capacity.py
+var capacity []byte
+
 //go:embed portable.py
 var portable []byte
 
@@ -115,7 +118,7 @@ func RunWithInput(ctx context.Context, args []string, input map[string]string, s
 	}
 	root := []byte("import base64\nTRUSTED_ROOT=base64.b64decode('" + base64.StdEncoding.EncodeToString(trustedRoot) + "')")
 	lifecycle := []byte("OIDC_LIFECYCLE=base64.b64decode('" + base64.StdEncoding.EncodeToString(oidclifecycle.ContainerLifecycle) + "')")
-	source := bytes.Join([][]byte{root, lifecycle, setup, diagnostics, capabilities, portable, pi, oidcAdmin, controller}, []byte("\n"))
+	source := bytes.Join([][]byte{root, lifecycle, setup, diagnostics, capabilities, portable, pi, capacity, oidcAdmin, controller}, []byte("\n"))
 	program := "import base64\nHELPER_SOURCE=base64.b64decode('" + base64.StdEncoding.EncodeToString(source) + "')\nexec(compile(HELPER_SOURCE, 'agentcapsule-host', 'exec'))\n"
 	if len(input) > 0 {
 		private, err := json.Marshal(input)

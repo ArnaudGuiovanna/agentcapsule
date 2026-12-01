@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -74,6 +75,45 @@ func TestPiTemplateDelegationIsOptional(t *testing.T) {
 		b, err := piTemplate([]string{"lesson"}, options{"release": "v0.1.6", "alias": "pi-model", "corpus": "compagnon", "corpus-version": "1", "a2a": flag})
 		if err != nil || bytes.Contains(b, []byte("agents.delegate")) != (flag != "") || !bytes.Contains(b, []byte("pi-linux@0.1.6")) {
 			t.Fatal(err, string(b))
+		}
+	}
+}
+
+// A tooled Pi agent gets 2 vCPUs, 2 GiB of RAM and a 10 GiB disk unless the
+// template asks for other resources within the platform's limits.
+func TestPiTemplateResources(t *testing.T) {
+	base := func() options {
+		return options{"release": "v0.1.22", "alias": "pi-model", "corpus": "compagnon", "corpus-version": "1"}
+	}
+	resources := func(o options) (map[string]int, error) {
+		b, err := piTemplate([]string{"lesson"}, o)
+		if err != nil {
+			return nil, err
+		}
+		var spec struct {
+			Resources map[string]int `json:"resources"`
+		}
+		if err = json.Unmarshal(b, &spec); err != nil {
+			t.Fatal(err)
+		}
+		return spec.Resources, nil
+	}
+	got, err := resources(base())
+	if err != nil || !maps.Equal(got, map[string]int{"vcpus": 2, "memory_mib": 2048, "data_volume_mib": 10240}) {
+		t.Fatal("default resources", got, err)
+	}
+	o := base()
+	o["vcpus"], o["memory-mib"], o["disk-mib"] = "4", "4096", "20480"
+	if got, err = resources(o); err != nil || !maps.Equal(got, map[string]int{"vcpus": 4, "memory_mib": 4096, "data_volume_mib": 20480}) {
+		t.Fatal("chosen resources", got, err)
+	}
+	for flag, values := range map[string][]string{"vcpus": {"0", "9", "two"}, "memory-mib": {"127", "8193", "2G"}, "disk-mib": {"63", "32769", "-1"}} {
+		for _, v := range values {
+			o := base()
+			o[flag] = v
+			if got, err := resources(o); err == nil {
+				t.Errorf("--%s %s accepted: %v", flag, v, got)
+			}
 		}
 	}
 }

@@ -69,7 +69,8 @@ type InvocationInput struct {
 	// reference refuses the whole invocation.
 	Attachments []string `json:"attachments,omitempty"`
 	// WorkTimeoutSeconds bounds how long the agent may work after acknowledging
-	// "working" (60 to 86400, 3600 by default). It does not bound delivery.
+	// "working" (60 to 86400, DefaultWorkTimeout: 5400 by default). It does
+	// not bound delivery.
 	WorkTimeoutSeconds int `json:"work_timeout_seconds,omitempty"`
 	// ConversationID labels the invocation for its requester's conversation
 	// list (validConversationID). It is part of the idempotent request. The

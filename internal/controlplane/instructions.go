@@ -164,7 +164,8 @@ func (c *AgentCatalog) enqueueInstruction(ctx context.Context, tx pgx.Tx, a agen
 		v := ttl.Microseconds()
 		ttlMicros = &v
 	}
-	if _, err = tx.Exec(ctx, "INSERT INTO owner_instructions(operation_id,input_payload_id,run_at,ttl_micros) VALUES($1,$2,$3,$4)", op, payload.ID, runAt, ttlMicros); err != nil {
+	if _, err = tx.Exec(ctx, "INSERT INTO owner_instructions(operation_id,input_payload_id,run_at,ttl_micros,work_timeout_seconds) VALUES($1,$2,$3,$4,$5)",
+		op, payload.ID, runAt, ttlMicros, int(DefaultWorkTimeout/time.Second)); err != nil {
 		return 0, nil, err
 	}
 	if runAt != nil {

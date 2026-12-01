@@ -425,7 +425,7 @@ without Docker.
   is buffered and sent by the adapter. Text after a pause leaves at once. Text
   written less than 50 ms after the previous delta joins the next one, so a
   model that streams token by token sends at most 20 deltas a second, and the
-  4,096 frames of an attempt last minutes of text. After an idle close (60 s
+  32,768 frames of an attempt hold 27 minutes of uninterrupted text. After an idle close (60 s
   without a delta), an unavailable worker or a broken connection, the adapter
   opens the stream again with its attempt and sends again the deltas the
   platform did not acknowledge. In server mode, the adapter subscribes to
@@ -482,6 +482,32 @@ without Docker.
     returned by an agent that serves A2A;
   - logs of the agent's standard error (OPS-02);
   - translation between the OpenAI and Anthropic APIs.
+
+## Tasks of up to an hour
+
+A task runs at most one hour: the Pi harness sets `timeout_seconds` to 3600,
+which is also the adapter's default. Each bound on the way of a long
+invocation lets that hour through:
+
+| Bound | Value | Where it is set | Past it |
+|---|---|---|---|
+| One run of the command | 3600 s | `timeout_seconds` in `adapter.json` | the run is stopped and the invocation `failed`; no file is returned |
+| The invocation's work | 5400 s from the `working` acknowledgment, 60 to 86,400 | `work_timeout_seconds` of the invocation | `failed` `work_timeout`; files not yet returned are dropped |
+| Returning the files | inside the work timeout: the 30 minutes after the run's hour cover 2 GiB in 4,096 segments of 512 KiB | none of its own; each call 30 s | as above |
+| Idle policy and capacity | a `working` agent is never put to sleep, and no other work stops its VM unless it waits for another agent's answer | the platform | — |
+| One model call | 300 s, a stream included | the gateway | that call fails; the next one is separate |
+| Live output | 32,768 frames and 8 MiB per attempt: 27 minutes of uninterrupted text | `output_streams` of the worker | the live output ends `truncated`; the result stays whole |
+| One event subscription | 15 minutes, a heartbeat every 15 s | the API | the SDK's `follow()` and the CLI's `--watch` reconnect with `Last-Event-ID`; `follow()` renews an expired token |
+| Delivery | `ttl_seconds`, 3600 by default, counted from the request | the invocation | the instruction expires undelivered |
+| Requests to other agents | until the invocation's delivery deadline (`expires_at`) | the invocation's mandate | refused, or expired before the reply |
+| The streamed text | kept 10 minutes after the outcome; the result and the files are kept longer | `output_streams.retention`; [ADR 025](adr/025-produced-files.md) for files | — |
+
+The agent runs one job at a time. An invocation delivered while another one
+runs waits inside the agent, and its work timeout counts from its own
+delivery. Send long tasks to one agent one after the other, or give the later
+one a longer `work_timeout_seconds`, such as 10,800 behind one task of an
+hour. An invocation that may wait for a VM slot before a long task that asks
+other agents takes a longer `ttl_seconds` too.
 
 ## Qualification
 
