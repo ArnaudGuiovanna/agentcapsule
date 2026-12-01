@@ -52,7 +52,7 @@ func TestWorkerIdleWatchOnNewAndUpgradedSchemas(t *testing.T) {
 	})
 	t.Run("v0.1.5 upgrade and regrant", func(t *testing.T) {
 		s := migrationStore(t)
-		if err := s.migrate(ctx, controlPlaneMigrations[:85]); err != nil {
+		if err := migrateFirst(ctx, s, 85); err != nil {
 			t.Fatal(err)
 		}
 		worker := roleStore(t, s, "agentcapsule_worker")
