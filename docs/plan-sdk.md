@@ -73,10 +73,12 @@ Décisions prises sur les options de l’audit :
 | # | État |
 |---|---|
 | 1 | Terminé le 30 novembre 2026 |
-| 2 | À faire |
-| 3 | À faire |
-| 4 | À faire |
-| 5 | À faire |
-| 6 | À faire |
-| 7 | À faire |
-| 8 | À faire |
+| 2 | Terminé le 1er décembre 2026 : `host oidc client create`/`client list`/`realm update`, `host oidc user create`/`user disable`, `host enrollment issue`, `app register` qui affiche l’empreinte de chaque clé de l’émetteur et exige sa confirmation, fichier remis au développeur décrit par [`app-connection.schema.json`](api/app-connection.schema.json). Vérifié contre Keycloak 26.8.2. |
+| 3 | Terminé le 1er décembre 2026 : `operationId` partout, sécurité par opération, routes héritées marquées, schéma `Problem`, `info.version` 0.1.19 et `x-since`, `release` et `api_version` dans `/v1/version`, CORS des applications enregistrées, liste des activations, raison du `revoked`, 403 `activation_required`, revendication `scp`. Migration 0087. |
+| 4 | Terminé le 30 novembre 2026 : `sdk/typescript`, sans dépendance d’exécution. |
+| 5 | Terminé le 30 novembre 2026 : client de la personne connectée, connexion OIDC avec PKCE, suivi en direct, demandes en attente entre agents. |
+| 6 | Terminé le 1er décembre 2026 : client du serveur de l’application (`@agentcapsule/sdk/server`), activations, changement d’équipe, départ, réconciliation. |
+| 7 | Recette prête (`examples/monapp-ts`) ; attend les étapes root du mainteneur sur l’installation v0.1.18 (`owner-root-steps.sh setup`). |
+| 8 | Terminé le 30 novembre 2026 : CI du SDK, archive npm reproductible et signée dans la release, publication npm avec provenance derrière la variable `NPM_PUBLISH`, documentation. |
+
+Vérification de la branche `sdk` (d4fb300) : 198 tests TypeScript, campagne PostgreSQL complète (2284 tests réussis, aucun ignoré, aucun échec, reprise après crash comprise), hygiène du dépôt, exemples OpenAPI, tests des scripts de release et de Keycloak.
