@@ -509,8 +509,13 @@ func (h *Engine) execute(ctx context.Context, kind, target string, in input) (Ou
 		_ = os.RemoveAll(job.Outputs)
 		return out, nil, nil
 	}
+	// The run is over: a directory that cannot be read returns no file, and
+	// the answer says so, rather than running the command again.
 	entries, err := collectOutputs(job.Outputs)
-	return out, entries, err
+	if err != nil {
+		entries = []producedEntry{{position: -1, name: "outputs directory", state: "skipped", reason: skipUnreadable}}
+	}
+	return out, entries, nil
 }
 
 // run1 runs the command once for job, with its attached files.

@@ -445,3 +445,27 @@ func TestTheCommandSeesItsOutputsDirectory(t *testing.T) {
 		t.Fatal("a job without a directory could write one", out)
 	}
 }
+
+// An outputs directory the adapter cannot read returns no file, and the
+// command does not run again for it.
+func TestAnUnreadableOutputsDirectoryIsReportedNotRunAgain(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Log("root reads any directory: nothing to check")
+		return
+	}
+	p := newProducing()
+	runs := 0
+	l := newProducingLab(t, p, func(_ context.Context, j Job) Output {
+		runs++
+		_ = os.WriteFile(filepath.Join(j.Outputs, "a.txt"), []byte("a"), 0o600)
+		_ = os.Chmod(j.Outputs, 0)
+		return Output{Completed: true, Text: "done"}
+	})
+	t.Cleanup(func() { _ = os.Chmod(filepath.Join(l.home, ".agentcapsule", "outputs", "op-e1"), 0o700) })
+	l.deliver(invocation(t, "e1", "x"))
+	l.drain()
+	if runs != 1 || len(p.completions) != 1 || len(p.completions[0].Files) != 0 ||
+		p.completions[0].Content[1].Text != "Files not returned:\n- outputs directory: unreadable" {
+		t.Fatal(runs, p.completions)
+	}
+}
