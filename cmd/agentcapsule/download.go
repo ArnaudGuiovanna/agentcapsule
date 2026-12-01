@@ -160,6 +160,9 @@ func (api *client) downloadOnce(ctx context.Context, streams *http.Client, linkR
 	}
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
+	// The answer's headers, then each read, come within downloadStall.
+	timer := time.AfterFunc(downloadStall, func() { cancel(errStalled) })
+	defer timer.Stop()
 	req, err := http.NewRequestWithContext(ctx, "GET", strings.TrimSuffix(api.connection.URL, "/")+link.URL, nil)
 	if err != nil {
 		return errors.New("invalid HTTP request")
@@ -170,6 +173,9 @@ func (api *client) downloadOnce(ctx context.Context, streams *http.Client, linkR
 	}
 	res, err := streams.Do(req)
 	if err != nil {
+		if cause := context.Cause(ctx); errors.Is(cause, errStalled) {
+			return cause
+		}
 		// url.Error echoes the full URL, which is the private link.
 		var cause *url.Error
 		if errors.As(err, &cause) {
@@ -202,8 +208,6 @@ func (api *client) downloadOnce(ctx context.Context, streams *http.Client, linkR
 	if res.Header.Get("X-Content-SHA256") != file.SHA256 {
 		return errors.New("the download is not the listed file")
 	}
-	timer := time.AfterFunc(downloadStall, func() { cancel(errStalled) })
-	defer timer.Stop()
 	buf := make([]byte, 256<<10)
 	for *written < file.Size {
 		n, err := res.Body.Read(buf)
