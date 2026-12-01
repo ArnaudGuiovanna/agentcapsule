@@ -175,9 +175,9 @@ event then also requires:
   or a peer;
 - the member's membership is active with the role `agent_user` (else 403),
   as for the backend;
-- for a transfer, the destination is a team the caller manages and one of
-  the allowed teams of the activation's own policy (else 403), and is
-  active (else 409).
+- for a transfer, the destination is a team the caller manages, so an
+  active one, and one of the allowed teams of the activation's own policy
+  (else 403).
 
 A manager cannot take a member out of a team without a destination: the
 member would leave the manager's view. A replay of the manager's own
