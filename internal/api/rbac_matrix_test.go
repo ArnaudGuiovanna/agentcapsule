@@ -249,6 +249,13 @@ var rbacRoutes = append([]rbacRoute{
 	{Method: "GET", Path: "/v1/agents/{agent}/held-requests", Success: 200, Want: rbacDecideHeld},
 	{Method: "POST", Path: "/v1/agents/{agent}/held-requests/{held}/accept", Success: 200, Want: rbacDecideHeld, body: `{}`, fresh: rbacFreshHeld, Note: "a disposable held request"},
 	{Method: "POST", Path: "/v1/agents/{agent}/held-requests/{held}/decline", Success: 200, Want: rbacDecideHeld, body: `{}`, fresh: rbacFreshHeld, Note: "a disposable held request"},
+	{Method: "GET", Path: "/v1/agents/{agent}/received-requests", Success: 200, Want: rbacOwnAgentContent},
+	{Method: "GET", Path: "/v1/agents/{agent}/received-requests/{held}/activity", Success: 200, Want: rbacOwnAgentContent, fresh: rbacFreshHeld},
+	{Method: "GET", Path: "/v1/sent-requests", Success: 200, Want: "F F F F S F F F F F 401 401 400 S 403", hides: []string{"{sent}"}, Note: "the caller's own only, whatever its role"},
+	{Method: "GET", Path: "/v1/sent-requests/{sent}", Success: 200, Want: rbacSender, Note: "the caller's own, else the user's"},
+	{Method: "GET", Path: "/v1/sent-requests/{sent}/activity", Success: 200, Want: rbacSender, Note: "the caller's own, else the user's"},
+	{Method: "POST", Path: "/v1/sent-requests/{sent}/share-brief", Success: 200, Want: rbacSender, body: `{}`, Note: "the caller's own, else the user's"},
+	{Method: "POST", Path: "/v1/invocations/{inv}/share-request-briefs", Success: 200, Want: rbacSender, body: `{}`, Note: "the caller's own, else the user's"},
 
 	{Method: "POST", Path: "/v1/agents/{agent}/attachments", Success: 201, Want: "403 403 403 403 S S 404 404 S 404 401 401 404 S 403", body: "matrix file", upload: true},
 	{Method: "GET", Path: "/v1/attachments/{file}", Success: 200, Want: rbacRequester, Note: "the caller's own, else the user's"},
@@ -1001,6 +1008,7 @@ func newRBACFixture(t *testing.T) *rbacFixture {
 	f.static["app-backend"] = app["backend"]
 	f.own["app-member"] = map[string]string{"inv": f.invoke(t, "app-member"), "file": f.upload(t, "app-member")}
 	f.complete(t, f.own["app-member"]["inv"])
+	rbacSentRequests(t, f)
 	return f
 }
 
