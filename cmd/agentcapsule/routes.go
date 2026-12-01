@@ -543,6 +543,7 @@ host pi enable --corpus-repo OWNER/REPOSITORY
 host oidc client create NAME --redirect-uri URI [--update] | host oidc client list | host oidc realm update (see host oidc --help)
 host oidc user create USERNAME --email EMAIL --password-file FILE|- [--temporary-password] | host oidc user disable USERNAME
 host enrollment issue --output-file FILE [--ssh USER@HOST]
+host capacity show|set [--max-active N] [--storage-mib N] (see host capacity --help)
 app register NAME --config FILE [--issuer-ca PEM_FILE] [--key-fingerprint SHA256:...]
 For named routes supply identifiers in route order or as named flags.`)
 	keys := make([]string, 0, len(commands))

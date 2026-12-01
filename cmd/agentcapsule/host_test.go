@@ -69,3 +69,23 @@ func TestUpdateAndRollbackHelpOnWorkstation(t *testing.T) {
 		t.Fatalf("command list: %v %q", err, out.String())
 	}
 }
+
+func TestHostCapacityHelpOnWorkstation(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	for _, args := range [][]string{{"host", "capacity"}, {"host", "capacity", "--help"}, {"host", "capacity", "set", "-h", "--ssh", "admin@host"}} {
+		var out bytes.Buffer
+		if err := run(context.Background(), args, nil, &out, io.Discard); err != nil {
+			t.Fatalf("%v: %v", args, err)
+		}
+		for _, want := range []string{"host capacity show", "host capacity set", "--max-active N", "--storage-mib N", "--vm-vcpus N", "--vm-memory-mib N",
+			"restarts the worker", "host operation show", "update plan", "--ssh USER@HOST"} {
+			if !strings.Contains(out.String(), want) {
+				t.Errorf("%v: help lacks %q", args, want)
+			}
+		}
+	}
+	var out bytes.Buffer
+	if err := run(context.Background(), []string{"help"}, nil, &out, io.Discard); err != nil || !strings.Contains(out.String(), "host capacity show|set") {
+		t.Fatalf("command list: %v %q", err, out.String())
+	}
+}

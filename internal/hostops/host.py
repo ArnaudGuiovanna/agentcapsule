@@ -605,7 +605,9 @@ def execute(directory):
                 owner = None
             if owner and owner != directory.name:
                 raise ValueError("another host transition must be resumed: " + owner)
-            if request["action"] in ("archive", "restore-test", "restore-apply"):
+            if request["action"] == "capacity":
+                step("capacity", lambda: apply_capacity(request))
+            elif request["action"] in ("archive", "restore-test", "restore-apply"):
                 if request.get("verify_starter"):
                     if read(STATE / "smoke.json").get("agent") != request["agent"]:
                         raise ValueError("--verify-starter requires the original installation probe agent")
@@ -618,6 +620,8 @@ def execute(directory):
                 if "source_activation" in request and not owner:
                     if current() != request["from"] or activation_generation() != request["source_activation"]:
                         raise ValueError("installed activation changed after plan")
+                if not owner and capacity_drift(request):
+                    raise ValueError(capacity_drift(request))
                 if current() != request["from"] and "activate" not in fields and current() != request["version"]:
                     raise ValueError("installed release changed after plan")
                 if request["action"] == "install" and ACTIVE.exists() and not ACTIVE.is_symlink():
@@ -829,6 +833,7 @@ def main(argv, cli_version, *, outer=False, planned_portable=False):
     pi = host.add_parser("pi").add_subparsers(dest="sub", required=True).add_parser("enable")
     pi.add_argument("--corpus-repo", required=True, metavar="OWNER/REPOSITORY")
     add_diagnostics(host)
+    add_capacity(host)
     oidc = host.add_parser("oidc").add_subparsers(dest="sub", required=True)
     oidc.add_parser("retire-bootstrap-admin", help="delete Keycloak's bootstrap administrator once a permanent one exists")
     add_oidc_admin(oidc)
@@ -875,6 +880,9 @@ def main(argv, cli_version, *, outer=False, planned_portable=False):
     if args.command == "host" and args.group == "enrollment":
         preflight()
         return issue_host_enrollment()
+    if args.command == "host" and args.group == "capacity":
+        preflight()
+        return host_capacity(args)
     if args.command == "host":
         directory = opdir(args.id)
         if args.sub == "resume":
@@ -912,6 +920,8 @@ def main(argv, cli_version, *, outer=False, planned_portable=False):
             raise ValueError(f"{args.plan} was planned without --local-backup, and apply cannot change its backup: "
                              f"run {action} plan --local-backup, then apply that plan")
         if read(directory / "status.json")["state"] == "planned":
+            if capacity_drift(planned):
+                raise ValueError(capacity_drift(planned))
             submit(directory)
         return read(directory / "status.json")
     if action in ("archive","restore"):
@@ -990,6 +1000,31 @@ def main(argv, cli_version, *, outer=False, planned_portable=False):
     if follow:
         return wait_for_operation(directory, progress=True)
     return read(directory / "status.json")
+
+
+def capacity_drift(request):
+    """A release plan carries the profile it was made with. Applying it after
+    a capacity change would write the old values back to profile.json."""
+    path = STATE / "profile.json"
+    if request["action"] not in ("update", "rollback") or not path.is_file():
+        return None
+    installed = read(path)
+    planned = request.get("profile") or {}
+    if any(planned.get(k) != installed.get(k) for k in ("max_active", "storage_mib")):
+        return f"the host's capacity changed after this plan: run {request['action']} plan again"
+    return None
+
+
+# host capacity show|set (capacity.py): change max_active and storage_mib in place.
+def add_capacity(host):
+    capacity = host.add_parser("capacity").add_subparsers(dest="sub", required=True)
+    show = capacity.add_parser("show", help="the installation's max_active and storage_mib, and how many VMs of a size fit")
+    change = capacity.add_parser("set", help="change max_active, storage_mib or both on this installation")
+    change.add_argument("--max-active", type=int, help="VMs that may run at once on this host")
+    change.add_argument("--storage-mib", type=int, help="disk the agents' volumes may reserve on this host, in MiB")
+    for p in (show, change):
+        p.add_argument("--vm-vcpus", type=int, help="vCPUs of the VMs each slot must hold (default 2)")
+        p.add_argument("--vm-memory-mib", type=int, help="memory of the VMs each slot must hold (default 2048)")
 
 
 def phases(action):
