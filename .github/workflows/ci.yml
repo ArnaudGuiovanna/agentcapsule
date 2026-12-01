@@ -93,6 +93,7 @@ jobs:
             --disable-pip-version-check --require-hashes --only-binary=:all: \
             -r scripts/openapi-requirements.txt
           "$RUNNER_TEMP/openapi/bin/python" -m openapi_spec_validator --schema 3.1 openapi/openapi.yaml
+          "$RUNNER_TEMP/openapi/bin/python" -I scripts/check-openapi-examples.py
 
       - name: Typecheck the Quint models
         working-directory: spec

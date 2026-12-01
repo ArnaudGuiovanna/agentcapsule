@@ -176,6 +176,7 @@ func TestEveryMutationNeedsAnIdempotencyKey(t *testing.T) {
 	if len(routes) < 50 {
 		t.Fatal("too few mutations:", len(routes))
 	}
+	doc := loadOpenAPI(t)
 	for i, route := range routes {
 		key, actor := route.Method+" "+route.Path, actors[i]
 		var fresh map[string]string
@@ -199,6 +200,9 @@ func TestEveryMutationNeedsAnIdempotencyKey(t *testing.T) {
 		again := send(path, idem, body)
 		if again.Code != first.Code || again.Body.String() != first.Body.String() || again.Header().Get("Idempotency-Replayed") != "true" {
 			t.Errorf("%s as %s: the replay differs: %d %s, first %s", key, actor, again.Code, again.Body.String(), first.Body.String())
+		}
+		if _, op := doc.operation(route.Method, path); !doc.declaresHeader(op, fmt.Sprint(again.Code), "Idempotency-Replayed") {
+			t.Errorf("%s: the replay carries Idempotency-Replayed, which openapi/openapi.yaml does not declare", key)
 		}
 		if other, ok := idempotencyOtherBody[key]; ok {
 			if r := send(path, idem, f.resolve(t, other, actor, fresh)); r.Code != 422 || problemCode(r) != "idempotency_key_reused" {
