@@ -26,9 +26,10 @@ RUN --mount=type=bind,from=build,source=/opt/pi/root-certificates.pem,target=/tm
 # FFmpeg from the signed upstream release (build-ffmpeg.sh), as one package.
 FROM ubuntu AS ffmpeg
 WORKDIR /build
-ADD --checksum=sha256:1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433 https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz ./
-ADD --checksum=sha256:8c0bf6017492434e11766c6cc841b30e4a6b31e896eaf813de0acd05757fd50e https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz.asc ./
-ADD --checksum=sha256:397b3becedcd5a98769967ff1ff8501ddc89f8368b8f766e4701377d7dbaabe5 https://ffmpeg.org/ffmpeg-devel.asc ./
+# build-ffmpeg.sh checks the SHA-256 of these files, then the signature.
+ADD https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz ./
+ADD https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz.asc ./
+ADD https://ffmpeg.org/ffmpeg-devel.asc ./
 COPY build-ffmpeg.sh ./
 RUN --mount=type=bind,from=build,source=/opt/pi/root-certificates.pem,target=/tmp/root-certificates.pem \
     apt-get -o Acquire::https::CaInfo=/tmp/root-certificates.pem install -y --no-install-recommends \
