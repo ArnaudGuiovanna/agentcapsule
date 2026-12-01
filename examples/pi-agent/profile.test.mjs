@@ -144,3 +144,104 @@ test("real Pi takes tools, resumes a compacted session and isolates model profil
   await invoke({ ...direct(prompt("inbound question")), kind: "request" });
   assert.ok(!JSON.stringify(seen.at(-1).messages).includes("long history"));
 });
+
+test("a conversation key is optional, validated, and only for direct invocations", () => {
+  const q = prompt("question");
+  assert.deepEqual(parseJob(direct(control("invoke", { ...defaults, conversation: "conv_1-A" }), q)),
+    { profile: defaults, conversation: "conv_1-A", text: "question" });
+  // The model profile is all four fields or none: without them, the defaults.
+  assert.deepEqual(parseJob(direct(control("invoke", { conversation: "c" }), q)), { profile: defaults, conversation: "c", text: "question" });
+  assert.equal(parseJob(direct(control("invoke"), q)).profile, defaults);
+  assert.equal(Object.hasOwn(parseJob(direct(control("invoke", defaults), q)), "conversation"), false);
+  assert.deepEqual(parseJob(direct(control("status", { conversation: "c" }))), { status: true, conversation: "c" });
+  for (const bad of ["", "a b", "../x", "a/b", "x".repeat(65), "é", 7, null, ["c"], "c\n"]) {
+    assert.throws(() => parseJob(direct(control("invoke", { ...defaults, conversation: bad }), q)), String(bad));
+    assert.throws(() => parseJob(direct(control("status", { conversation: bad }))), String(bad));
+  }
+  assert.equal(parseJob(direct(control("invoke", { conversation: "x".repeat(64) }), q)).conversation, "x".repeat(64));
+  assert.throws(() => parseJob(direct(control("invoke", { provider: defaults.provider, conversation: "c" }), q)));
+  assert.throws(() => parseJob(direct(control("invoke", { ...defaults, conversation: "c", extra: 1 }), q)));
+  assert.throws(() => parseJob(direct(control("status", { conversation: "c" }), q)));
+  assert.throws(() => parseJob({ ...direct(control("invoke", { conversation: "c" }), q), kind: "request" }));
+  assert.throws(() => parseJob({ ...direct(control("status", { conversation: "c" })), kind: "request" }));
+});
+
+test("real Pi keeps one session and one compaction record per conversation", { skip: !process.env.PI_TEST_BIN, timeout: 120000 }, async t => {
+  const home = await mkdtemp(join(tmpdir(), "pi-conversations-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const seen = [];
+  const server = http.createServer(async (req, res) => {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const body = JSON.parse(Buffer.concat(chunks).toString());
+    const tools = body.tools?.map(t => t.function.name) ?? [];
+    seen.push({ model: body.model, messages: JSON.stringify(body.messages), tools });
+    const lastText = JSON.stringify(body.messages.at(-1).content);
+    const text = tools.length ? "answer from fixture" : "conversation summary from fixture";
+    const reported = lastText.includes("long history") ? 7500 : 400;
+    res.writeHead(200, { "Content-Type": "text/event-stream" });
+    const chunk = (delta, reason, usage) => res.write("data: " + JSON.stringify({
+      id: "message", object: "chat.completion.chunk", created: 1, model: body.model,
+      choices: [{ index: 0, delta, finish_reason: reason }], usage,
+    }) + "\n\n");
+    chunk({ role: "assistant" }, null);
+    chunk({ content: text }, null);
+    chunk({}, "stop", { prompt_tokens: reported, completion_tokens: 10, total_tokens: reported + 10 });
+    res.end("data: [DONE]\n\n");
+  });
+  await new Promise((ok, fail) => server.once("error", fail).listen(0, "127.0.0.1", ok));
+  t.after(() => server.close());
+  const base = "http://127.0.0.1:" + server.address().port;
+  async function invoke(job) {
+    const entry = new URL("./profile.mjs", import.meta.url).href;
+    const source = 'import {runJob} from ' + JSON.stringify(entry)
+      + '; const b=[]; for await (const x of process.stdin) b.push(x); process.exitCode=await runJob(JSON.parse(Buffer.concat(b)), {pi:process.env.PI_TEST_BIN});';
+    const child = spawn(process.execPath, ["--input-type=module", "-e", source], { env: {
+      ...process.env, HOME: home, AGENTCAPSULE_MODEL_URL: base, AGENTCAPSULE_A2A_URL: base,
+      PI_OFFLINE: "1", PI_SKIP_VERSION_CHECK: "1", PI_TELEMETRY: "0",
+    } });
+    let output = "";
+    let err = "";
+    child.stdout.on("data", b => output += b);
+    child.stderr.on("data", b => err += b);
+    child.stdin.end(JSON.stringify(job));
+    const code = await new Promise((ok, fail) => { child.once("error", fail); child.once("close", ok); });
+    assert.equal(code, 0, err + " " + output);
+    return output;
+  }
+  const say = (conversation, text, profile = {}) => invoke(direct(control("invoke", { ...profile, conversation }), prompt(text)));
+  const last = () => seen.at(-1).messages;
+  await say("alpha", "alpha opening marker");
+  await say("beta", "beta opening marker");
+  assert.ok(!last().includes("alpha opening marker"), "beta saw alpha");
+  await say("alpha", "alpha follow-up");
+  assert.ok(last().includes("alpha opening marker") && !last().includes("beta opening marker"), "alpha did not resume alone");
+  // Without a conversation, the direct session of v0.1.21 continues apart.
+  await invoke(direct(prompt("default opening marker")));
+  assert.ok(!/alpha|beta/.test(last()), "the default session saw a conversation");
+  await say("alpha", "alpha under another alias", { ...defaults, alias: "other-profile" });
+  assert.equal(seen.at(-1).model, "other-profile");
+  assert.ok(!last().includes("alpha opening marker"), "a conversation shared its history across aliases");
+  await invoke(direct(prompt("default follow-up")));
+  assert.ok(last().includes("default opening marker") && !/alpha|beta/.test(last()), "the default session did not resume alone");
+
+  // A compaction is recorded for its own conversation only.
+  const small = { ...defaults, context_window: 8192, max_output_tokens: 512 };
+  for (const text of ["gamma one", "gamma two", "gamma three"]) await say("gamma", text, small);
+  await say("gamma", "long history " + "marker ".repeat(3500), small);
+  await say("gamma", "continue after compaction", small);
+  assert.ok(last().includes("conversation summary from fixture"), "gamma did not resume its compacted session");
+  const status = async conversation => JSON.parse(await invoke(direct(control("status", conversation ? { conversation } : {})))).last_compaction;
+  const gamma = await status("gamma");
+  assert.equal(gamma?.outcome, "completed");
+  assert.ok(gamma.tokens_before > 0);
+  assert.equal(await status("alpha"), null);
+  assert.equal(await status(), null);
+
+  // Directory names are digests, never the client's label.
+  const dirs = await readdir(join(home, "pi-conversations"));
+  assert.equal(dirs.length, 4);
+  assert.ok(dirs.every(name => /^[0-9a-f]{64}$/.test(name)), dirs.join(" "));
+  assert.deepEqual((await readdir(join(home, ".pi-agent", "conversations"))).map(n => /^[0-9a-f]{64}\.json$/.test(n)), [true]);
+  assert.ok((await readdir(join(home, "pi-sessions"))).some(name => name.endsWith(".jsonl")));
+});

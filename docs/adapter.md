@@ -141,7 +141,8 @@ corpora under `/corpus`. Its `agent_discover`, `agent_ask` and
 `agent_request_status` tools call the loopback A2A endpoint. The platform
 checks the organization's and agent's permissions and the recipient's consent.
 Model settings apply to one invocation. Direct conversations persist by
-provider and alias. Incoming peer requests use a fresh session. Compaction
+provider and alias, and by conversation when the control part names one.
+Incoming peer requests use a fresh session. Compaction
 diagnostics contain the outcome and token counts. [Pi profile](../examples/pi-agent/README.md)
 
 Publishers build the release with `dagger call pi-agent`. The developer script
