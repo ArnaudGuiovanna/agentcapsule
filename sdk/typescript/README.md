@@ -12,7 +12,7 @@ microVM uses the [harness SDK](../python/README.md).
 ## Install
 
 The package is versioned with the platform: install the SDK of your
-installation's release, `@agentcapsule/sdk@0.1.20` for v0.1.20. Each release
+installation's release, `@agentcapsule/sdk@0.1.21` for v0.1.21. Each release
 ships it as `agentcapsule-sdk-X.Y.Z.tgz`, covered by the release's signed
 checksums and build provenance. When the maintainer publishes it to npm,
 npm serves the same file, with npm provenance.
@@ -20,7 +20,7 @@ npm serves the same file, with npm provenance.
 From npm:
 
 ```sh
-npm install @agentcapsule/sdk@0.1.20
+npm install @agentcapsule/sdk@0.1.21
 npm audit signatures # registry signatures and provenance of what is installed
 ```
 
@@ -28,7 +28,7 @@ From the release, once the file is verified
 ([Verify the SDK package](../../docs/release.md#the-typescript-sdk-package)):
 
 ```sh
-npm install ./agentcapsule-sdk-0.1.20.tgz
+npm install ./agentcapsule-sdk-0.1.21.tgz
 ```
 
 The package has no runtime dependency: nothing else is installed. In the
