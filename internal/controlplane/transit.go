@@ -76,10 +76,12 @@ func (t *Transit) checkKey(ctx context.Context, tx pgx.Tx, id string) (transitKe
 }
 
 // checkCoverage requires the key of every live content: a payload not purged,
-// and an attachment not purged, which is sealed with a transit key too.
+// and an attachment or a produced file not purged, which are sealed with a
+// transit key too.
 func (t *Transit) checkCoverage(ctx context.Context, tx pgx.Tx) error {
 	rows, err := tx.Query(ctx, `SELECT key_id FROM transit_payloads WHERE purged_at IS NULL
         UNION SELECT key_id FROM attachments WHERE status<>'purged'
+        UNION SELECT key_id FROM produced_files WHERE status<>'purged'
         UNION SELECT key_id FROM corpus_review_files ORDER BY key_id`)
 	if err != nil {
 		return err
@@ -180,11 +182,14 @@ func (t *Transit) CheckKeys(ctx context.Context) error {
 type TransitKeyUse struct {
 	ID     string `json:"id"`
 	Active bool   `json:"active"`
-	// Payloads and Attachments count the live content sealed with the key.
-	Payloads    int64 `json:"payloads"`
-	Attachments int64 `json:"attachments"`
+	// Payloads, Attachments and ProducedFiles count the live content sealed
+	// with the key.
+	Payloads      int64 `json:"payloads"`
+	Attachments   int64 `json:"attachments"`
+	ProducedFiles int64 `json:"produced_files"`
 	// Undated counts the live content whose purge has no date yet: a payload
-	// not delivered, an attachment of an invocation still running.
+	// not delivered, an attachment of an invocation still running, a produced
+	// file not yet returned.
 	Undated int64 `json:"undated"`
 	// PurgeBy is the latest purge date of the dated content; nil when none.
 	// The worker's purge passes remove the content shortly after.
@@ -197,10 +202,13 @@ func (s *Store) TransitKeyUsage(ctx context.Context) ([]TransitKeyUse, error) {
 	rows, err := s.pool.Query(ctx, `SELECT k.id, coalesce(c.active_key_id=k.id,false),
           (SELECT count(*) FROM transit_payloads p WHERE p.key_id=k.id AND p.purged_at IS NULL),
           (SELECT count(*) FROM attachments a WHERE a.key_id=k.id AND a.status<>'purged'),
+          (SELECT count(*) FROM produced_files f WHERE f.key_id=k.id AND f.status<>'purged'),
           (SELECT count(*) FROM transit_payloads p WHERE p.key_id=k.id AND p.purged_at IS NULL AND p.purge_after IS NULL)
-            + (SELECT count(*) FROM attachments a WHERE a.key_id=k.id AND a.status='attached'),
+            + (SELECT count(*) FROM attachments a WHERE a.key_id=k.id AND a.status='attached')
+            + (SELECT count(*) FROM produced_files f WHERE f.key_id=k.id AND f.status IN ('uploading','stored')),
           greatest((SELECT max(p.purge_after) FROM transit_payloads p WHERE p.key_id=k.id AND p.purged_at IS NULL),
-            (SELECT max(a.expires_at) FROM attachments a WHERE a.key_id=k.id AND a.status='pending'))
+            (SELECT max(a.expires_at) FROM attachments a WHERE a.key_id=k.id AND a.status='pending'),
+            (SELECT max(f.expires_at) FROM produced_files f WHERE f.key_id=k.id AND f.status='ready'))
         FROM transit_keys k LEFT JOIN transit_configuration c ON c.singleton ORDER BY k.id`)
 	if err != nil {
 		return nil, err
@@ -209,7 +217,7 @@ func (s *Store) TransitKeyUsage(ctx context.Context) ([]TransitKeyUse, error) {
 	keys := make([]TransitKeyUse, 0)
 	for rows.Next() {
 		var k TransitKeyUse
-		if err = rows.Scan(&k.ID, &k.Active, &k.Payloads, &k.Attachments, &k.Undated, &k.PurgeBy); err != nil {
+		if err = rows.Scan(&k.ID, &k.Active, &k.Payloads, &k.Attachments, &k.ProducedFiles, &k.Undated, &k.PurgeBy); err != nil {
 			return nil, err
 		}
 		keys = append(keys, k)

@@ -37,6 +37,9 @@ func CommandRunner(cfg Config, home string) Runner {
 		if len(job.Files) > 0 {
 			extra["AGENTCAPSULE_FILES_DIR"] = filepath.Dir(job.Files[0])
 		}
+		if job.Outputs != "" {
+			extra["AGENTCAPSULE_OUTPUTS_DIR"] = job.Outputs
+		}
 		cmd.Env = cfg.Environment(home, extra)
 		if cfg.Input == "stdin" {
 			cmd.Stdin = strings.NewReader(job.Text)

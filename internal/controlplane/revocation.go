@@ -100,6 +100,11 @@ func requestDeletion(ctx context.Context, tx pgx.Tx, a agent, requestedBy string
 	if _, err := tx.Exec(ctx, "UPDATE attachments SET status='purged',purged_at=clock_timestamp() WHERE agent_id=$1 AND status<>'purged'", a.ID); err != nil {
 		return err
 	}
+	// So are the files it returned: unreadable from this commit, their
+	// segments erased by the next purge passes (ADR 025).
+	if err := purgeAgentProducedFiles(ctx, tx, a.ID); err != nil {
+		return err
+	}
 	if _, err := tx.Exec(ctx, "DELETE FROM placement_renewals WHERE agent_id=$1", a.ID); err != nil {
 		return err
 	}
