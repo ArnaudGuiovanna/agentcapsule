@@ -9,6 +9,18 @@ import (
 	"github.com/ArnaudGuiovanna/agentcapsule/internal/controlplane"
 )
 
+// activationListFixture is an activation of a fresh application, with
+// another application's activation, which its list never names.
+func activationListFixture(t *testing.T, f *rbacFixture) map[string]string {
+	v := activationFixture(t, f)
+	var other string
+	if err := f.db.QueryRow(t.Context(), "SELECT id FROM app_activations WHERE app_id<>$1 ORDER BY id LIMIT 1", v["app"]).Scan(&other); err != nil {
+		t.Fatal("another application's activation", err)
+	}
+	v["other_activation"] = other
+	return v
+}
+
 // SDK-08: an application's backend lists the activations of its
 // registration, by ID, and links each to the invitation whose acceptance
 // created it, so that it can reconcile after losing an answer. Another

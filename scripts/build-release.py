@@ -30,6 +30,11 @@ headers, the SLIM native library pinned by runtime/interop/profile.json): a
 digest is reproducible with the same Go and the same packages. build.json
 records them.
 
+The release is stamped into the CLI targets (internal/hostops.Version) and
+into agentcapsule-api (internal/api.Release, which GET /v1/version answers).
+With --version, a tag whose openapi/openapi.yaml info.version is not its
+MAJOR.MINOR.PATCH is refused before anything is built (release_versions.py).
+
 The new --output directory receives dist/ (the binaries, and the guest
 image with its build record), build.json and the logs.
 """
@@ -47,6 +52,8 @@ import tempfile
 import time
 import urllib.request
 import zipfile
+
+import release_versions
 
 ROOT = Path(__file__).resolve().parents[1]
 GO_VERSION = "go1.27.4"
@@ -71,6 +78,11 @@ GUEST_FILES = ("product.initrd",)
 # The host packages whose files a build uses, recorded when dpkg is present.
 HOST_PACKAGES = ("gcc", "libc6-dev", "libcryptsetup-dev", "cryptsetup-bin", "e2fsprogs", "libc6")
 VERSION_PATTERN = re.compile(r"v\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?")
+MODULE = "github.com/ArnaudGuiovanna/agentcapsule"
+# The variables -X sets to the release: the CLI's, and the API's, which
+# GET /v1/version answers (SDK-06). An unstamped binary says "development".
+CLI_RELEASE = MODULE + "/internal/hostops.Version"
+RELEASE_STAMPS = {"agentcapsule-api": MODULE + "/internal/api.Release"}
 
 
 def sha256(path):
@@ -91,6 +103,26 @@ def build_flags(static):
     if static:
         flags.append("-tags=" + STATIC_TAGS)
     return flags, ldflags
+
+
+def binary_ldflags(name, cgo, static, version):
+    """The -ldflags of one host program; the release goes into those of RELEASE_STAMPS."""
+    _, ldflags = build_flags(static)
+    if static and cgo:
+        ldflags += " -linkmode external -extldflags '-static'"
+    if name in RELEASE_STAMPS:
+        ldflags += f" -X {RELEASE_STAMPS[name]}={version}"
+    return ldflags
+
+
+def cli_ldflags(version):
+    _, ldflags = build_flags(True)
+    return ldflags + f" -X {CLI_RELEASE}={version}"
+
+
+def check_release_contract(tag, commit, root=ROOT):
+    """Refuse a release tag whose contract at commit names another version (SDK-06)."""
+    return release_versions.check_contract(tag, git("show", f"{commit}:openapi/openapi.yaml", cwd=root))
 
 
 def round_environment(base, round_dir, variant, go, module_cache, epoch, native_tools):
@@ -182,18 +214,16 @@ def build_round(variant, round_dir, commit, go, base_env, module_cache, epoch, n
     native = Path(tempfile.mkdtemp(prefix="slim-native-", dir=round_dir / "tmp"))
     library, _ = slim_library(slim_cache, native)
     for name, module, package, cgo, static in BINARIES:
-        flags, ldflags = build_flags(static)
-        if static and cgo:
-            ldflags += " -linkmode external -extldflags '-static'"
+        flags, _ = build_flags(static)
+        ldflags = binary_ldflags(name, cgo, static, version)
         build_env = dict(env, CGO_ENABLED="1" if cgo else "0")
         if module == "runtime/slimbridge":
             build_env["CGO_LDFLAGS"] = f"-L{library.parent}"
         run([go, "build", *flags, "-ldflags=" + ldflags, "-o", dist / name, package], log, build_env, src / module,
             umask=umask)
     for name, (system, arch) in cli_targets.items():
-        flags, ldflags = build_flags(True)
-        ldflags += " -X github.com/ArnaudGuiovanna/agentcapsule/internal/hostops.Version=" + version
-        run([go, "build", *flags, "-ldflags=" + ldflags, "-o", dist / name, "./cmd/agentcapsule"],
+        flags, _ = build_flags(True)
+        run([go, "build", *flags, "-ldflags=" + cli_ldflags(version), "-o", dist / name, "./cmd/agentcapsule"],
             log, dict(env, CGO_ENABLED="0", GOOS=system, GOARCH=arch), src, umask=umask)
     if guest_args:
         guest = round_dir / "guest"
@@ -272,6 +302,10 @@ def main(argv=None):
     if a.version:
         if not VERSION_PATTERN.fullmatch(a.version):
             p.error("--version must look like v1.2.3 or v1.2.3-rc.1")
+        try:
+            check_release_contract(a.version, commit)
+        except ValueError as error:
+            p.error(str(error))
         tagged = subprocess.run(["git", "rev-parse", "--verify", "--quiet", a.version + "^{commit}"], cwd=ROOT,
                                 capture_output=True, text=True, check=False).stdout.strip()
         if tagged != commit:
@@ -287,7 +321,9 @@ def main(argv=None):
     record = {"commit": commit, "version": build_version or "untagged", "source_date_epoch": epoch, "go": version,
               "cc": first_line([os.environ.get("CC", "cc"), "--version"]), "host_packages": host_packages(),
               "flags": {"all": "-trimpath -buildvcs=true -ldflags='-s -w -buildid='",
-                        "static": f"-tags={STATIC_TAGS} -ldflags='-linkmode external -extldflags -static'"},
+                        "static": f"-tags={STATIC_TAGS} -ldflags='-linkmode external -extldflags -static'",
+                        "release": {name: f"-X {symbol}=<version>" for name, symbol in
+                                    {**RELEASE_STAMPS, "agentcapsule-<cli target>": CLI_RELEASE}.items()}},
               "binaries": {name: {"module": module, "package": package, "cgo": cgo, "static": static}
                            for name, module, package, cgo, static in BINARIES},
               "rounds": {}, "reproducible": None, "status": "running"}

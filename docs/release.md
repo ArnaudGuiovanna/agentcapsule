@@ -16,6 +16,7 @@ signs and publishes from a version tag, without a manual step.
 | `agentcapsule-api`, `agentcapsule-worker`, `agentcapsule-admin`, `agentcapsule-authority`, `agentcapsule-slim-bridge` | The host programs, linux/amd64, linked dynamically against glibc 2.39 or newer (Ubuntu 24.04). The worker also needs `libcryptsetup.so.12`. |
 | `agentcapsule-harness` | The harness package tool (pack, push, sign, verify), static. |
 | `install.sh` | The `curl \| sh` installer of the workstation CLI ([Verify a release](#verify-a-release)). |
+| `agentcapsule-sdk-X.Y.Z.tgz`, `sdk-build.json` | The TypeScript SDK package `@agentcapsule/sdk` for applications, as npm packs it; its version is the tag without the `v`. `sdk-build.json` records the commit, the Node.js and npm versions, the packed files and the digests of both builds. [The SDK](../sdk/typescript/README.md) · [Verify it](#the-typescript-sdk-package) |
 | `agentcapsule-userspace-linux-amd64.tar.gz` | Private Linux filesystem for a new portable installation, when listed in the signed server manifest. Its SPDX inventory covers the installed packages. The matching package sources are in the source archives and their notices are under `/usr/share/doc` inside the filesystem. |
 | `pi-catalog.json` | Official Pi agent and PDF builder package references by digest, with the release publisher public key. The signed server bundle contains the same catalog. [Install Pi](pi.md) |
 | `cli-cheatsheet.pdf` | English quick reference for installing the PaaS and operating the CLI. The v0.1.1 tag contains the original French manual in its signed file set. [Read the cheat sheet](cli-cheatsheet.md) |
@@ -148,6 +149,14 @@ the job *Harness packages*. A release runs them again on the tagged commit.
    tools that do not ship are reported only). A High or Critical finding
    fails, unless allowlisted.
 5. **Workflows** are linted with actionlint and ShellCheck.
+6. **The TypeScript SDK** (CI job *TypeScript SDK*). On Node.js 20.20.2 and
+   26.13.1: `npm ci`, the build, the tests, and the check that the types
+   generated from `openapi/openapi.yaml` are current. On 26.13.1,
+   `scripts/build-sdk-package.py --twice --smoke` also packs the package in
+   two clean exports of the commit, requires the same SHA-256, installs the
+   tarball offline into an empty project and imports `@agentcapsule/sdk` and
+   `@agentcapsule/sdk/server`. The release runs the same packaging with
+   `--version`.
 
 ### Model checks (before a release, not in CI)
 
@@ -205,6 +214,13 @@ publisher's signed checksums file (cosign `verify-blob` with the publisher's
 identity) and GitHub's digest of the asset, write the new SHA-256, and run
 the audit. govulncheck: `go get -tool golang.org/x/vuln/cmd/govulncheck@vX`
 in `scripts/tools`. The GitHub actions are pinned by commit SHA.
+
+Node.js, which builds and publishes the SDK package, is pinned by exact
+version, not by digest: `NODE_VERSION` in `release.yml` (26.13.1, with npm
+11.20.0), installed by `actions/setup-node`, which is pinned by commit. The
+SDK's dev tools are installed by `npm ci`, which checks each one against the
+integrity hash in `sdk/typescript/package-lock.json`. The package itself has
+no runtime dependency.
 
 The vulnerability databases (the Go vulnerability database, grype's
 database) are data, fetched at each run and checked by the tools
@@ -290,6 +306,11 @@ shows, and no build time; `-trimpath` removes the paths and the build ID is
 empty. The SBOMs are reproducible too: their time is `SOURCE_DATE_EPOCH`
 (the commit's time) and their namespace derives from the artifact's digest.
 
+The SDK package is reproducible with the same Node.js and npm: npm dates
+every entry 1985-10-26, and `scripts/build-sdk-package.py` sets the file
+modes and builds from a `git archive` of the commit. CI and the release
+build it twice and compare.
+
 Not reproducible yet, and why:
 
 - **Across hosts.** The cgo binaries link the host's C library and compiler
@@ -323,9 +344,17 @@ Not reproducible yet, and why:
    existing CI run. Once CI succeeds on that commit, push the protected tag.
    This starts the full release build.
 
+   The contract must name the release: `info.version` in
+   `openapi/openapi.yaml` is the tag's `MAJOR.MINOR.PATCH` (`0.1.19` for
+   `v0.1.19` and `v0.1.19-rc.1`). The workflow refuses any other tag before
+   it builds (SDK-06). The released `agentcapsule-api` answers the tag as
+   `release` in `GET /v1/version`, and the contract version as `api_version`.
+
    ```bash
    git fetch origin main
    candidate=$(git rev-parse origin/main)
+   git show "$candidate:openapi/openapi.yaml" |
+     python3 -c 'import sys; sys.path.insert(0, "scripts"); import release_versions as r; print(r.check_contract(sys.argv[1], sys.stdin.read()))' "$tag"
    gh run list --workflow ci.yml --branch main --event push --commit "$candidate" --limit 1
    # After confirming CI succeeded for this candidate:
    git tag -a "$tag" "$candidate" -m "Agent Capsule $tag"
@@ -336,21 +365,30 @@ Not reproducible yet, and why:
    workflow, and only for a commit of `main`. A tag with a suffix makes a
    prerelease.
 3. Follow the tagged workflow through signing and publication.
+   - **sdk** (read-only token), next to the Pi packages job: checks the
+     contract version, builds the SDK package twice and compares, installs
+     it into an empty project and imports both entry points;
    - **build** (read-only token): checks the tag, audits the dependencies
      (`--release`), builds everything twice with fresh module caches and
      compares, writes the SBOMs, scans them and the deploy images, and
-     assembles the files and `SHA256SUMS`;
+     assembles the files, the SDK package included, and `SHA256SUMS`;
    - **sign** (an OIDC token, no write access to the repository), in the
      `release` environment: checks the files against `SHA256SUMS`, signs it
      with cosign keyless and verifies the signature, installs the CLI with
      `install.sh` from those files as a user would (which checks the signer),
      and attests the SLSA provenance of every file;
    - **publish** (write access to the repository's contents only), in the
-     `release` environment: publishes the release with every file.
+     `release` environment: publishes the release with every file;
+   - **npm** (an OIDC token, read-only contents), in the `release`
+     environment, only when the repository variable `NPM_PUBLISH` is `true`:
+     publishes the SDK package to npm ([below](#the-sdk-on-npm)). Otherwise
+     **npm-skipped** leaves a notice on the run.
 4. Verify the public GitHub release and its assets. Download its `install.sh`
    by the versioned URL into a clean directory, run it with signature
    verification enabled, and check that `agentcapsule version` reports
    the published tag. Read the published dependency and vulnerability reports.
+   When npm publication is on, check that npm serves the release's package
+   ([The TypeScript SDK package](#the-typescript-sdk-package), step 2).
 
 If a GitHub runner was unavailable or a dependency has recovered, rerun the
 failed jobs of the existing tagged run with `gh run rerun RUN_ID --failed`.
@@ -358,7 +396,8 @@ If the tagged workflow needs a code change, fix it on `main` and use a new
 version. Preserve the original tag.
 
 A maintainer who explicitly wants a rehearsal can still dispatch `release.yml`
-on `main` with a version such as `v0.1.19-rehearsal.1`. This diagnostic run
+on `main` with a version such as `v0.1.19-rehearsal.1`; its `MAJOR.MINOR.PATCH`
+must be the contract's `info.version` too. This diagnostic run
 ends after the native CLI tests. Publication starts with the version tag.
 
 ### When a release dependency is unavailable
@@ -434,6 +473,66 @@ The owner creates, in the repository's settings:
 When reviewers are configured, a reviewer approves `sign` only for a tag of a
 commit of `main` that they expect to release: the approval page names the tag
 and the commit.
+
+### The SDK on npm
+
+The `npm` job runs only when the repository variable `NPM_PUBLISH` is `true`.
+Without it the release is complete: it carries the signed SDK package, and the
+job *npm publication not configured* leaves a notice on the run.
+
+The job holds no npm token. npm's trusted publishing exchanges the job's
+GitHub OIDC token for a short-lived token that can publish this one package,
+and `--provenance` has npm attach a signed SLSA provenance statement naming
+this workflow, commit and run. The job downloads the published release's
+package, verifies the cosign signature of `SHA256SUMS` with the same claims
+as `install.sh` and the package's digest, then publishes those bytes: npm
+serves the file the release signed. A pre-release goes to the dist-tag
+`next`, a release to `latest`. The job needs npm 11.5.1 or later; Node.js
+26.13.1 ships 11.20.0.
+
+A failure of the `npm` job leaves the GitHub release published. Fix the
+cause outside the repository (npm settings), then rerun the failed job with
+`gh run rerun RUN_ID --failed`. A release published while `NPM_PUBLISH` was
+not `true` stays off npm; the next release is published there.
+
+npm configures a trusted publisher only for a package that exists. The owner
+sets up npm once, in this order:
+
+1. On npmjs.com, with two-factor authentication on the account, create the
+   organization `agentcapsule` (free plan, public packages). The scope of
+   `@agentcapsule/sdk` is that organization.
+2. Create the package from a published release. Download and verify its
+   `agentcapsule-sdk-X.Y.Z.tgz` as in
+   [The TypeScript SDK package](#the-typescript-sdk-package), then, on the
+   workstation, `npm login` and
+   `npm publish ./agentcapsule-sdk-X.Y.Z.tgz --access public`. This first
+   version has no npm provenance; the release's signature and attestation
+   cover the same file.
+3. Shortly before tagging the next release (a new trusted publisher expires
+   unless it publishes within two days), open the package's settings,
+   *Trusted publishing*, *GitHub Actions*, and enter, exactly and
+   case-sensitively:
+
+   | Field | Value |
+   |---|---|
+   | Organization or user | `ArnaudGuiovanna` |
+   | Repository | `agentcapsule` |
+   | Workflow filename | `release.yml` |
+   | Environment name | `release` |
+   | Allowed actions | `npm publish` |
+
+   With npm 11.15.0 or later, the same from a terminal:
+   `npm trust github @agentcapsule/sdk --file release.yml --repo ArnaudGuiovanna/agentcapsule --env release --allow-publish`.
+   The `release` environment admits only version tags, so no other ref of
+   the repository can publish the package.
+4. In the package's settings, *Publishing access*: *Require two-factor
+   authentication and disallow tokens*. Trusted publishing keeps working.
+5. On GitHub, *Settings*, *Secrets and variables*, *Actions*, *Variables*:
+   add the repository variable `NPM_PUBLISH` with the value `true`. Remove it
+   to stop publishing to npm.
+
+[npm trusted publishing](https://docs.npmjs.com/trusted-publishers) ·
+[npm provenance](https://docs.npmjs.com/generating-provenance-statements)
 
 ## Verify a release
 
@@ -567,6 +666,48 @@ that will run the CLI. On Linux and macOS, `uname -m` reports `x86_64` or
    The digest matches when the packages match exactly; see
    [Reproducibility](#reproducibility).
 
+### The TypeScript SDK package
+
+1. **From the release.** Download `agentcapsule-sdk-X.Y.Z.tgz` with
+   `SHA256SUMS`, `SHA256SUMS.sigstore.json` and `provenance.sigstore.json`
+   (set `asset` to its name in [By hand](#by-hand), step 1). Verify the
+   signature (step 2) and the file (step 3: `python3 verify-cli.py "$asset"`
+   checks any release file), and its provenance with `gh attestation verify`
+   (step 3). Then, in the application:
+
+   ```sh
+   npm install ./agentcapsule-sdk-X.Y.Z.tgz
+   ```
+
+   The package has no dependency: npm installs nothing else.
+2. **From npm**, when the maintainer publishes it there
+   ([The SDK on npm](#the-sdk-on-npm)):
+
+   ```sh
+   npm install @agentcapsule/sdk@X.Y.Z
+   npm audit signatures
+   ```
+
+   `npm audit signatures` checks the registry signature of every installed
+   package and the provenance attestation of those that have one; every
+   version the release workflow published has one, which names
+   `.github/workflows/release.yml` of this repository. To check that npm
+   serves the release's file, compare its integrity with the verified
+   tarball:
+
+   ```sh
+   npm view "@agentcapsule/sdk@X.Y.Z" dist.integrity
+   printf 'sha512-%s\n' "$(openssl dgst -sha512 -binary agentcapsule-sdk-X.Y.Z.tgz | openssl base64 -A)"
+   ```
+
+3. **Rebuild it** (optional). With the Node.js version that `sdk-build.json`
+   names, in a checkout of the tag:
+
+   ```bash
+   python3 scripts/build-sdk-package.py --version "$tag" --output /tmp/sdk-rebuild
+   sha256sum /tmp/sdk-rebuild/agentcapsule-sdk-*.tgz
+   ```
+
 ## What this does not cover
 
 - The CI job proves reproducibility on one runner, not between two
@@ -575,6 +716,9 @@ that will run the CLI. On Linux and macOS, `uname -m` reports `x86_64` or
   need no GitHub identity were first run locally (see ADR 013, Validation).
 - The provenance is SLSA Build Level 2: GitHub signs it, but the build runs
   in the repository's own workflow, not in an isolated reusable one.
+- The first npm version of the SDK is published by hand, without npm
+  provenance: npm configures a trusted publisher only for a package that
+  exists.
 - The guest image's native packages are scanned with the build host's
   distribution data. The release scans the Firecracker workspace dependency lock. The kernel build has no configuration-specific vulnerability inventory.
 - The SLIM native library has an inventory of the source revision and the Rust dependency lock. The lock also contains optional and build dependencies. It describes the upstream source tree and cannot identify every crate linked into the prebuilt native library.

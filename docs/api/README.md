@@ -151,14 +151,11 @@ credential and is never limited:
 {"api_major":1,"cli_protocol":1,"release":"v0.1.19","api_version":"0.1.19"}
 ```
 
-`api_major` changes only when the API removes a route or a field, or
-changes what one means; within it the contract only grows: new operations,
-new optional fields, new enumeration values. `release` is the release the
-server was built for (`development` for an unstamped build), and
-`api_version` the `info.version` of the [contract](../../openapi/openapi.yaml)
-it implements. An operation added after v0.1.18 names its first release in
-the contract's `x-since`. Servers before v0.1.19 send neither `release` nor
-`api_version`. `cli_protocol` is the CLI's.
+`release` is the release the server was built for (`development` for an
+unstamped build), and `api_version` the `info.version` of the
+[contract](../../openapi/openapi.yaml) it implements, which a test keeps
+equal. Servers before v0.1.19 send neither. What `api_major` and `x-since`
+promise is under [contract and versions](#contract-and-versions).
 
 **Browser access (CORS)** (SDK-01, [ADR 001](../adr/001-organization-identity.md#changes-for-the-sdk-app)).
 The API answers cross-origin requests from the origins of the redirect URIs
@@ -676,3 +673,63 @@ boot. Linking to a request requires an acquired response and the sending
 companion; it creates no mandate. In the echo harness, the summary reuses the
 response text; for a response that is too large, it indicates its presence and
 keeps the link to the full request.
+
+## Contract and versions
+
+[openapi/openapi.yaml](../../openapi/openapi.yaml) is the API's contract and
+the input of the TypeScript SDK's generator. Tests in `internal/api` keep it
+in step with the server:
+
+- Every operation has an `operationId`, the name of its SDK function, and
+  states its own `security`: the credentials it serves. `memberOIDC` is
+  listed exactly where an application member succeeds in the
+  [authorization matrix](rbac.md).
+- `x-agentcapsule-clients` names the SDK client that wraps an operation:
+  `person`, the member signed in through an application, with that
+  application's OIDC access token, or `server`, the application's backend,
+  with its provisioning token. The matrix's `app-member` and `app-backend`
+  columns prove each mark. The SDK generates these operations only.
+- The legacy owner domain's operations are `deprecated`, tagged `legacy` and
+  marked `x-agentcapsule-domain: legacy`, and so are the schemas only they
+  use. No client calls them.
+
+**Versions.**
+
+1. `info.version` is the release the contract ships in: `0.1.19` in
+   v0.1.19. The SDK package's version is that release:
+   `@agentcapsule/sdk@0.1.19` is generated from v0.1.19.
+2. Before its first request with a credential, each SDK client reads
+   `GET /v1/version` once and refuses a server whose `api_major` is not 1.
+   `cli_protocol` is the CLI's, and the SDK ignores it.
+3. Within `api_major` 1 the contract only grows: new operations, new
+   optional fields, new values of an enumeration. A client ignores the
+   fields it does not know and treats every enumeration as open,
+   `ProblemCode` included. Removing an operation or a field, or changing
+   its meaning, takes `api_major` 2. A test checks that every operation of
+   v0.1.18 is still in the contract.
+4. An operation added after v0.1.18 carries `x-since`, the release that
+   added it (`"v0.1.19"`); a test checks that every other operation is in
+   the frozen list of v0.1.18 (`internal/api/testdata`). An SDK client does
+   not send a request to an operation whose `x-since` is later than the
+   server's release, which `GET /v1/version` names from v0.1.19; a server
+   that names no release (v0.1.18 and earlier) serves only the operations
+   without `x-since`.
+
+**Errors.** Every error is `application/problem+json`, the `Problem` schema:
+`type`, `title`, `status` and `code`, plus `quota`, or `resource`,
+`required` and `available`, with the codes that carry them. `code` is a
+`ProblemCode`, the open list of the codes the server writes; a test keeps it
+complete. Every answer, success or error, carries `X-Request-ID`, 32 hex
+digits, which the API's event for the request carries too. A body that is
+not a problem, such as a proxy's 502 or the plain-text 431 of a header block
+past 16 KiB, has no code: a client handles it by its status.
+
+**Pages.** `GET /v1/agents`, `GET /v1/agents/{id}/invocations`,
+`GET /v1/agents/{id}/held-requests` and
+`GET /v1/applications/{id}/activations` answer `{"items": [...]}` without a
+cursor. The next page starts after the last item: pass its `id` as `after`.
+The last page is the first with fewer items than `limit` (100 by default).
+On the invocations and the held requests, an `after` that names nothing the
+caller sees gives an empty page: an invocation deleted 90 days after its end
+(finished records, above) ends the iteration there. `GET /v1/audit` and the corpus lists answer an opaque
+`next` instead: pass it as `after`, until an answer has no `next`.

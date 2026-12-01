@@ -37,7 +37,7 @@ func TestVersionNamesTheReleaseAndTheContract(t *testing.T) {
 	if contract, _ := info["version"].(string); v.APIVersion != contract || contract == "" {
 		t.Fatalf("api_version %q, contract info.version %q", v.APIVersion, info["version"])
 	}
-	schema := doc.paths()["/v1/version"].(map[string]any)["get"].(map[string]any)["responses"].(map[string]any)["200"].(map[string]any)["content"].(map[string]any)["application/json"].(map[string]any)["schema"].(map[string]any)
+	schema := asMap(asMap(asMap(doc.root["components"])["schemas"])["ApiVersion"])
 	properties, _ := schema["properties"].(map[string]any)
 	required, _ := schema["required"].([]any)
 	// Older servers send neither release nor api_version: a client reads

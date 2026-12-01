@@ -1,0 +1,724 @@
+# @agentcapsule/sdk
+
+The TypeScript SDK for applications whose users work with their AgentCapsule
+agents. It runs in browsers and in Node.js 20 or later, and has no runtime
+dependency. The platform stays the authority: it checks the identity,
+membership, assignments and permissions of every call. The SDK decides no
+right.
+
+This SDK is for applications. The program that runs inside an agent's
+microVM uses the [harness SDK](../python/README.md).
+
+## Install
+
+The package is versioned with the platform: install the SDK of your
+installation's release, `@agentcapsule/sdk@0.1.19` for v0.1.19. Each release
+ships it as `agentcapsule-sdk-X.Y.Z.tgz`, covered by the release's signed
+checksums and build provenance. When the maintainer publishes it to npm,
+npm serves the same file, with npm provenance.
+
+From npm:
+
+```sh
+npm install @agentcapsule/sdk@0.1.19
+npm audit signatures # registry signatures and provenance of what is installed
+```
+
+From the release, once the file is verified
+([Verify the SDK package](../../docs/release.md#the-typescript-sdk-package)):
+
+```sh
+npm install ./agentcapsule-sdk-0.1.19.tgz
+```
+
+The package has no runtime dependency: nothing else is installed. In the
+repository, `sdk/typescript/package.json` keeps the placeholder version
+`0.0.0-development` and `private`, so that nothing publishes it by
+accident. The release writes the published `package.json` in a staged copy
+(`scripts/build-sdk-package.py`).
+
+The SDK speaks API major version 1 (`SUPPORTED_API_MAJOR`). Before its
+first request, each client reads `GET /v1/version` once, without a token,
+and refuses an installation of another major version with
+`IncompatibleServerError`. Within a major version the contract only grows:
+the SDK ignores fields it does not know, and enum values and codes may be
+added, so keep a default branch. An operation added by a later release
+names that release (`since`); an older installation gets
+`FeatureUnavailableError` and the request is not sent. An installation
+whose `/v1/version` gives no `release` counts as v0.1.18.
+
+TypeScript projects need `"moduleResolution"` set to `node16`, `nodenext` or
+`bundler`, which read the package's `exports`.
+
+## Two entry points
+
+| Import | Client | Token | Where |
+|---|---|---|---|
+| `@agentcapsule/sdk` | `AgentCapsule`, the signed-in person | the person's OIDC access token | browser or application server |
+| `@agentcapsule/sdk/server` | `AgentCapsuleBackend`, the application's server | the provisioning token (`application:sync`) | application server only |
+
+The provisioning token is a secret of the application's server. A browser
+bundle that imports only `@agentcapsule/sdk` never includes the server
+client, and `AgentCapsuleBackend` throws `browser_not_allowed` when built in
+a browser. Both entry points also export the core: errors, pagination,
+event streams, PKCE helpers and the contract's types (`paths`,
+`components`, `Schemas`).
+
+```ts
+import { AgentCapsule } from "@agentcapsule/sdk";
+
+const client = new AgentCapsule({
+  baseUrl: "https://paas.acme.test", // the installation's HTTPS URL
+  token: () => session.accessToken(), // called before each request
+});
+```
+
+```ts
+import { AgentCapsuleBackend } from "@agentcapsule/sdk/server";
+
+const backend = new AgentCapsuleBackend({
+  baseUrl: "https://paas.acme.test",
+  applicationId: "app_…", // the application the token belongs to
+  token: process.env.AGENTCAPSULE_PROVISIONING_TOKEN!,
+});
+```
+
+Options common to both clients:
+
+| Option | Default | Meaning |
+|---|---|---|
+| `baseUrl` | required | HTTPS only. Plain HTTP is accepted only for a loopback address with `allowInsecureLoopback: true` (tests, a development API). |
+| `token` | required | A string, or a function returning one or a promise of one; see [Token provider](#token-provider). |
+| `fetch` | `globalThis.fetch` | The fetch to use; see [TLS with a private CA](#tls-with-a-private-ca). |
+| `timeoutMs` | 30,000 | The time one attempt may take. |
+| `retry` | 3 retries | `{maxRetries, baseDelayMs, maxDelayMs, maxRetryAfterSeconds}`, or `false`. |
+| `checkCompatibility` | `true` | Reads `GET /v1/version` once before the first request (an operation with `since` reads it anyway). |
+
+Every call takes a `signal` (an `AbortSignal`) and a `timeoutMs`; an aborted
+call rejects with the signal's reason.
+
+## The signed-in person
+
+`AgentCapsule` is the client of a person signed in to the application, in a
+browser or on the application's server. Its token is the person's OIDC
+access token. It reaches what an application token may reach: the person's
+organization, the agents assigned to them, their invocations and files,
+invitations, and the requests their agents hold for approval.
+Administration (roles, teams, assignments, agents) stays in the CLI.
+
+### Configuration
+
+The administrator hands the developer the output of
+`agentcapsule app connection APP_ID --output-file monapp-public.json`. It
+holds no secret. `parseAppConnection` reads it (the CLI's envelope, its
+`data`, or their JSON text). It refuses a field the sign-in cannot use
+safely: plain HTTP, a redirect URI with a query or a fragment, another flow
+than the authorization code with S256.
+
+```ts
+import { AgentCapsule, OidcClient, Session, parseAppConnection, webStorageStore } from "@agentcapsule/sdk";
+
+const connection = parseAppConnection(handoff); // the JSON of app connection
+const oidc = OidcClient.fromConnection(connection); // add { redirectUri } when several are registered
+```
+
+`AppConnection` gives `apiUrl`, `applicationId`, `organizationId`,
+`issuer`, `discoveryUrl`, `clientId`, `audience`, `redirectUris`,
+`policyIds` and `status`, and, when the handoff lists them, `scopes` and
+each policy's `allowedTeams` and `managerIds` (`policies`).
+
+### Scopes
+
+| Scope | For |
+|---|---|
+| `openid` | the sign-in and its ID token |
+| `email` | the verified e-mail an invitation is matched against |
+| `org:read` | the organization, and the person's own activation |
+| `agent:read` | agents, invocation states, file metadata |
+| `agent:invoke` | invocations, uploads, cancellation, held requests |
+| `agent:content:read` | results, live events, download links |
+| `member:accept` | accepting an invitation |
+| `member:invite` | inviting members: managers only |
+
+`PERSON_SCOPES` holds the first seven, and every sign-in asks for them.
+`startSignIn({ manager: true })` adds `MANAGER_SCOPE`, `member:invite`; the
+API also requires the manager in the policy's `manager_ids`.
+
+### Sign-in in a browser
+
+```ts
+const session = new Session({ oidc, store: webStorageStore(sessionStorage) });
+
+// The sign-in button.
+async function signIn(): Promise<void> {
+  const { url, transaction } = await oidc.startSignIn();
+  sessionStorage.setItem("signin", JSON.stringify(transaction));
+  location.assign(url);
+}
+
+// The page at the registered redirect URI.
+async function callback(): Promise<void> {
+  const saved = sessionStorage.getItem("signin");
+  sessionStorage.removeItem("signin");
+  if (saved === null) throw new Error("no sign-in in progress");
+  await session.finishSignIn(location.href, JSON.parse(saved));
+  history.replaceState(null, "", "/"); // drop the code from the address bar
+}
+
+// Every page.
+await session.restore();
+const client = AgentCapsule.fromConnection(connection, { token: session.tokenProvider });
+```
+
+`startSignIn` reads the issuer's `.well-known/openid-configuration` (HTTPS,
+its `issuer` exactly the registered one) and draws a fresh state, nonce and
+PKCE verifier. The transaction holds the verifier: keep it for this tab only,
+and delete it at the callback. `finishSignIn` checks the exact redirect URI,
+the issuer (`iss`, RFC 9207, required when the issuer advertises it) and the
+state before anything is sent. It then exchanges the code and the verifier,
+and checks the ID token: its RS256 signature against the issuer's key set
+with WebCrypto, `iss`, `aud` and `azp` (the client ID), `exp`, `iat` and
+`nbf` with 30 seconds of clock skew, the nonce, and `at_hash` when present.
+
+### Sign-in on a Node.js server
+
+When the application's server holds the tokens, the browser never sees
+them. Keep one `Session` per person across requests: two sessions
+refreshing the same refresh token at once make the issuer refuse the second.
+
+```ts
+import { AgentCapsule, Session, type SessionStore, type SignInTransaction, type StoredSession } from "@agentcapsule/sdk";
+
+interface ServerSession { id: string; signIn?: SignInTransaction; tokens?: StoredSession }
+
+const sessions = new Map<string, Session>(); // one per signed-in person
+
+function sessionOf(server: ServerSession): Session {
+  let session = sessions.get(server.id);
+  if (!session) {
+    const store: SessionStore = {
+      load: () => server.tokens,
+      save: (tokens) => void (server.tokens = tokens),
+      clear: () => void delete server.tokens,
+    };
+    session = new Session({ oidc, store });
+    sessions.set(server.id, session);
+  }
+  return session;
+}
+
+// GET /login: keep the transaction in the server session, redirect to url.
+async function login(server: ServerSession): Promise<string> {
+  const { url, transaction } = await oidc.startSignIn();
+  server.signIn = transaction;
+  return url;
+}
+
+// GET /callback, the registered redirect URI: requestUrl is the absolute URL.
+async function callback(server: ServerSession, requestUrl: string): Promise<void> {
+  const transaction = server.signIn;
+  delete server.signIn;
+  if (!transaction) throw new Error("no sign-in in progress");
+  await sessionOf(server).finishSignIn(requestUrl, transaction);
+}
+
+// Any later request of that person.
+function clientOf(server: ServerSession): AgentCapsule {
+  return AgentCapsule.fromConnection(connection, { token: sessionOf(server).tokenProvider });
+}
+```
+
+### Token storage
+
+- Memory, without a store, is the safest: after a reload the person signs in
+  again, usually without a password while the issuer's session lasts.
+- `webStorageStore(sessionStorage)` survives reloads and ends with the tab.
+  Any script of the origin can read it: keep a strict Content Security
+  Policy.
+- Do not keep a session with a refresh token in `localStorage` unless the
+  application accepts the risk: it outlives the tab, and every tab shares
+  it, so two tabs refreshing at once make the issuer refuse the second.
+- On a server, keep the tokens in the server's session store.
+
+The session refreshes the access token when less than 60 seconds are left
+(`refreshMarginSeconds`), one refresh at a time. The issuer rotates refresh
+tokens: each refresh gives a new one, and the old one fails. A refused
+refresh token (expired, revoked or used twice) throws `SignInRequiredError`,
+and the session forgets its tokens: start a sign-in again. When the API
+refuses a token with 401, the session refreshes once and the call is sent
+once more; nothing loops. `session.signOut({ postLogoutRedirectUri })`
+forgets the tokens and returns the issuer's logout URL (RP-initiated
+logout).
+
+Never log a token, a sign-in transaction or an invitation proof. The SDK's
+errors carry none of them.
+
+### CORS
+
+The API answers cross-origin calls only from the origins of the redirect
+URIs of registered, active applications: serve the application from the
+origin of its redirect URI. The token endpoint is the issuer's, which must
+allow that origin too (the client's web origins). Download links open
+without CORS.
+
+### First call after sign-in
+
+```ts
+import { ActivationRequiredError } from "@agentcapsule/sdk";
+
+try {
+  await client.currentOrganization();
+} catch (error) {
+  if (error instanceof ActivationRequiredError) showInvitationStep();
+  else throw error;
+}
+```
+
+`ActivationRequiredError` is the API's 403 `activation_required`: the token
+is valid, but the person was never activated through this application.
+Releases that predate this code answer 401 `authentication_required`, like an
+invalid token: after a fresh sign-in, show the invitation step then too, and
+do not retry. Each 401 counts against the failed authentications of the
+source address, shared by everyone behind one NAT.
+
+### Calls
+
+| Method | Route |
+|---|---|
+| `currentOrganization()` | `GET /v1/organizations/current` |
+| `listAgents()`, `listAgentsPage()`, `getAgent(id)` | `GET /v1/agents`, `GET /v1/agents/{id}` |
+| `getAgentCapabilities(id)`, `getAgentDirectory(id)`, `getAgentInbound(id)` | `GET /v1/agents/{id}/capabilities`, `/directory`, `/inbound` |
+| `invoke(agentId, input)` | `POST /v1/agents/{id}/invocations` |
+| `getInvocation(id)`, `listInvocations(agentId, {state})`, `listInvocationsPage(...)` | `GET /v1/invocations/{id}`, `GET /v1/agents/{id}/invocations` |
+| `cancelInvocation(id)` | `POST /v1/invocations/{id}/cancel` |
+| `waitForInvocation(id)` | polls `GET /v1/invocations/{id}` |
+| `getResult(id)`, `createResultLink(id)` | `GET /v1/invocations/{id}/result`, `POST .../result/link` |
+| `follow(id)` | `GET /v1/invocations/{id}/events` |
+| `uploadAttachment(agentId, file)` | `POST /v1/agents/{id}/attachments` |
+| `getAttachment(id)`, `deleteAttachment(id)`, `createAttachmentLink(id)` | `GET`, `DELETE /v1/attachments/{id}`, `POST .../link` |
+| `downloadUrl(link)` | the absolute URL of `/v1/downloads/{token}` |
+| `invite(input)` | `POST /v1/applications/{id}/invitations` |
+| `acceptInvitation(proof)`, `getActivation(id)`, `waitForActivation(id)` | `POST /v1/applications/{id}/accept`, `GET .../activations/{aid}` |
+| `listHeldRequests(agentId)`, `acceptHeldRequest(...)`, `declineHeldRequest(...)` | `GET /v1/agents/{id}/held-requests`, `POST .../{rid}/accept`, `/decline` |
+| `getRequestDiagnostics(agentId, requestId)` | `GET /v1/agents/{id}/requests/{rid}/diagnostics` |
+
+The application calls take the client's `applicationId` (set by
+`fromConnection`), or `{ applicationId }`. Every mutation sends an
+idempotency key (see [Retries and idempotency](#retries-and-idempotency)),
+except the download links, which store nothing.
+
+### Invoke and follow
+
+```ts
+const invocation = await client.invoke(agentId, "Summarize the week");
+const stream = client.follow(invocation.id);
+for await (const event of stream) {
+  if (event.type === "delta" || event.type === "reset") render(stream.text);
+  if (event.type === "end") show(event.state, event.result);
+}
+```
+
+`invoke` takes text, or `{content, attachments, ttl_seconds, run_at,
+work_timeout_seconds}` with text and JSON parts. 202 means durably accepted,
+never processed.
+
+`follow` reads the stream with `fetch` and gives typed events: `state` (a
+repeated one is given once), `delta`, `step`, `reset`, `truncated` and
+`end`. `stream.text` is the current attempt's text: a `reset` drops the
+deltas and steps received before. After a close without `end` or a network
+error, it reconnects with the last event ID; a heartbeat comes every 15
+seconds. When `end` says `result_available`, it reads the result from
+`/result` (`fetchResult: false` to skip). `collect()` reads to the end.
+
+The API sends `revoked` when the person's rights fail a check, and also
+when the token that opened the stream expires. `follow` handles it:
+
+- without a reason (releases before the reason): it refreshes the token and
+  reopens once; a second `revoked` raises `AccessRevokedError`;
+- `credential_expired`: it reopens each time with a new token, and raises
+  `AccessRevokedError` when the token provider gives no new token;
+- `access_changed`: it raises `AccessRevokedError` at once;
+- a reopening answered 401, 403 or 404 raises `AccessRevokedError`.
+
+A 404 on the first connection is an `ApiError`: the person may not read the
+content (no `read_content`). Use `waitForInvocation`, which needs only
+`agent:read`, then. The API allows 4 streams per person and invocation:
+share one.
+
+### Files and download links
+
+```ts
+const file = await client.uploadAttachment(agentId, { data: fileInput.files![0]! });
+await client.invoke(agentId, { content: [{ type: "text", text: "Total these rows" }], attachments: [file.id] });
+
+const link = await client.createResultLink(invocationId, { ttlSeconds: 120 });
+window.open(link.href, "_blank", "noopener");
+```
+
+The upload sends the file's name, media type and SHA-256. A link works for
+30 seconds to 15 minutes, never past the token's expiry, without a token.
+Never retry a link that answers 404: it expired or was revoked.
+
+### Invitations and activation
+
+A manager invites:
+
+```ts
+const invitation = await client.invite({ email: "alice@acme.test", policy_id: policyId, team_id: teamId, expires_at: inTwoDays });
+```
+
+The invitation's `proof` is a secret (`InvitationProof`). Send it to the
+recipient privately: from the application's backend, in a request body or
+a direct message. Never put it in a URL query, a log, an error report or
+analytics. The recipient signs in and accepts:
+
+```ts
+const activation = await client.acceptInvitation(proof);
+const ready = await client.waitForActivation(activation.id, { onUpdate: (a) => progress(a.state, a.reason) });
+```
+
+`waitForActivation` waits the interval the API gives while `preparing` or
+`waiting_capacity`, and throws `ActivationFailedError` for `failed` or
+`disabled`.
+
+### Held requests
+
+When an agent's inbound policy is `manual`, requests from other agents wait
+for approval. A person assigned `invoke` decides them:
+
+```ts
+for await (const request of client.listHeldRequests(agentId)) {
+  await client.acceptHeldRequest(agentId, request.id); // or declineHeldRequest
+}
+```
+
+There is no list across agents: read each agent the person may invoke.
+
+### Errors of the person client
+
+| Class | Code | When |
+|---|---|---|
+| `ActivationRequiredError` (an `ApiError`) | `activation_required` | the person was never activated through the application |
+| `AccessRevokedError` | `access_revoked` | `follow`: the stream's rights are gone (`reason`, `lastEventId`) |
+| `ActivationFailedError` | `activation_failed`, `activation_disabled` | `waitForActivation` (`activation`) |
+| `SignInRequiredError` (an `OidcError`) | `sign_in_required` | nobody signed in, or the issuer refused the code or the refresh token |
+| `OidcError` | `discovery_failed`, `redirect_mismatch`, `state_mismatch`, `issuer_mismatch`, `authorization_denied`, `token_request_failed`, `invalid_id_token`, `logout_unavailable` | a sign-in step failed; `oauthError` is the issuer's OAuth code |
+| `AgentCapsuleError` | `stream_closed` | `collect()` after `close()` |
+
+## The application's server
+
+`AgentCapsuleBackend`, from `@agentcapsule/sdk/server`, is the client of
+the application's backend. Its token is the application's provisioning
+token, whose single scope `application:sync` reads and updates the
+activations of that application, and nothing else. The backend keeps the
+application's membership in step: team changes and departures.
+
+### The provisioning token
+
+`agentcapsule app register --output-file` and `agentcapsule app rotate
+--output-file` write the token to `.data.provisioning_token` in a new
+private file. Load it into the backend's secret store, then delete the
+file. It is valid 90 days. Never put it in a browser bundle, a URL, a log
+or the repository.
+
+```ts
+import { readFileSync } from "node:fs";
+import { AgentCapsuleBackend, parseAppConnection } from "@agentcapsule/sdk/server";
+
+const backend = AgentCapsuleBackend.fromConnection(
+  parseAppConnection(readFileSync("monapp-public.json", "utf8")), // app connection: no secret
+  { token: () => secrets.read("agentcapsule-provisioning-token") }, // read at each request
+);
+```
+
+`new AgentCapsuleBackend({baseUrl, applicationId, token})` does the same
+without the handoff; `applicationId` is the application the token belongs
+to.
+
+To rotate the token, an administrator runs `agentcapsule app rotate APP_ID
+--output-file backend-next.json`. The API revokes the previous token when
+it commits. Put the new token in the store. At the next 401, the SDK calls
+the token function once with `{refresh: true, reason: "rejected"}`: read
+the store again there, and the SDK resends the call with the new token.
+When the API refuses that one too, or when the token is a string, the call
+throws `BackendTokenRejectedError` (an `ApiError`, 401): the token was
+rotated, revoked with the application (`app revoke`) or expired. Reload the
+secret, or have it rotated. Check a new token with `getActivation` on a
+known activation.
+
+### Activations
+
+| Call | Route | Since |
+|---|---|---|
+| `getActivation(id)` | `GET /v1/applications/{app}/activations/{id}` | |
+| `listActivations({pageSize, after, invitationId})` | `GET /v1/applications/{app}/activations`, page after page | v0.1.19 |
+| `listActivationsPage({after, limit, invitationId})` | one page, with `nextCursor` | v0.1.19 |
+| `findActivationByInvitation(invitationId)` | the activation an invitation was accepted into, or `undefined` | v0.1.19 |
+| `syncActivation(id, {version, teamId, disabled})` | `PUT /v1/applications/{app}/activations/{id}` | |
+| `transfer(id, version, teamId)`, `depart(id, version)` | the same, with a team, or `disabled: true` | |
+| `reconcile(desired, {dryRun})` | reads, then sends the events needed | |
+
+An activation is a member's membership through the application: its
+`principal_id`, `policy_id`, `team_id`, `version`, `disabled`, `state`,
+the `agents` of its slots, `admitted_work` and, since v0.1.19,
+`invitation_id`. Lists hold 1 to 100 activations a page, in ID order. On an
+older installation the list calls throw `FeatureUnavailableError` without
+sending the request. Another application's list answers 404.
+
+The member accepts an invitation in their own session. Keep the
+invitation's `id` when it is issued: `findActivationByInvitation` then
+finds the activation without the member's browser relaying it.
+
+### Ordered membership events
+
+The backend owns the membership events of its activations, in the order of
+their `version`. Acceptance creates version 1; each event of the backend
+for an activation takes the next version, kept in the application's own
+records.
+
+```ts
+await backend.transfer(activationId, 2, salesTeamId); // to another allowed team of the policy
+await backend.syncActivation(activationId, { version: 3 }); // out of the team; personal agents stay
+await backend.depart(activationId, 4); // the member leaves
+```
+
+The API applies an event whose version is above the activation's. The same
+version with the same event changes nothing. The SDK reads the activation
+after the API's refusal to tell why:
+
+| Error | API answer | Meaning |
+|---|---|---|
+| `StaleEventError`, `reason: "older_version"` | 409 `invalid_transition` | The activation holds a later event: keep `current`, drop this one. |
+| `StaleEventError`, `reason: "version_conflict"` | 409 `invalid_transition` | The activation holds another event with this version: the records disagree; take `current`. |
+| `ReactivationRefusedError` | 409 `invalid_transition` | The member left. The API never reactivates a member, and the SDK has no call that tries. Only a later departure is accepted. |
+| `MemberNotManageableError` | 403 `forbidden` | The member is no longer an active `agent_user`: an administrator gave them an administrative role or changed their membership. They are outside the backend's authority, departure included. With `teamChange`, the team may instead be outside the policy's allowed teams. |
+| `BackendTokenRejectedError` | 401 | The token was rotated, revoked or expired. |
+
+Each of them is an `ApiError` with the API's status and code. The first
+three are `MembershipEventError`s, with `activationId`, `event` and
+`current`, the activation read after the refusal; when that read fails, the
+API's `ApiError` comes as is. A team that is no longer active answers 409
+`invalid_transition` too, as a plain `ApiError`.
+
+`syncActivation`'s default Idempotency-Key derives from the activation and
+the event: `sync:<activation>:v<version>:team:<team>`, `:no-team` or
+`:departed`, or `sync:sha256:<digest>` past 200 characters. The same
+event sent again, by a retry, a restart or another instance, replays the
+first answer for 24 hours, with `replayed: true` and the revocations'
+current states. A replayed answer is the first one: read
+the activation for its state now. Pass `idempotencyKey` to use your own;
+reusing it for another event answers 422 `idempotency_key_reused`.
+
+### What a transfer and a departure do
+
+The events return a `SyncResult`: `activation`, `admittedWork` (`pending`,
+`running`), `revocations`, `replayed` and `idempotencyKey`.
+
+- A transfer ends the membership of the previous team that the application
+  gave, and joins the new team. At once, the member loses the previous
+  team's shared agents and their own results on them (404), and gains the
+  new team's. Their personal agents stay.
+- A departure revokes the member. Their next request answers 401
+  `authentication_required`, from every session and from a new sign-in.
+  The invocations already admitted (`admittedWork`) continue under their
+  admission contract. Their personal agents and volumes are kept until the
+  administrator's retention procedure.
+- `revocations` lists the records of what the event revoked (a team
+  membership, a member): `id`, `kind` and `state`. The revocation took
+  effect at once. It is `confirmed` once a failover cannot undo it; before,
+  `recording` or `pending`. The backend cannot read
+  `GET /v1/access-revocations/{id}`, which needs `audit:read`: store the
+  IDs for an administrator.
+
+### Reconciliation after a cut
+
+When the backend loses an answer (a crash, a timeout), the API may have
+applied the event or not. Sending the same event again is safe. To bring
+every activation to the application's records, give `reconcile` the latest
+event of each:
+
+```ts
+const report = await backend.reconcile(
+  members.map((m) => ({ activationId: m.activationId, version: m.version, teamId: m.teamId, departed: m.left })),
+);
+for (const outcome of report.outcomes) {
+  if (outcome.status === "stale" || outcome.status === "conflict") updateRecord(outcome.activationId, outcome.activation);
+  else if (outcome.status === "departed" || outcome.status === "not_manageable") askAnAdministrator(outcome);
+  else if (outcome.status === "failed") retryLater(outcome);
+}
+```
+
+It reads the activations, with the list since v0.1.19 and one read each
+before, and sends an event only where the desired version is above the
+activation's. It never sends an older version or a return of a departed
+member. `dryRun: true` plans and sends nothing. `report.untracked` lists
+the activations that no desired state names (from the list only).
+
+| Status | Meaning |
+|---|---|
+| `in_sync` | The activation matches; nothing was sent. |
+| `planned` | Dry run: `event` would be sent. |
+| `applied` | `event` was applied; `result` is the API's answer. |
+| `stale`, `conflict` | The activation holds a later version, or another event with the same version: update the record from `activation`. |
+| `departed` | The member left, and the record wants them back: nothing was sent. |
+| `not_manageable` | The API refused the event with 403 (`error`). It is sent again at each run: drop the member from the records once an administrator manages them. |
+| `missing` | The application has no such activation. |
+| `failed` | Reading or sending failed otherwise (`error`): run again later. |
+
+It throws only when nothing else can succeed: a rejected token, an abort,
+or a failed list. Running it again after any failure is safe: an applied
+event reads as `in_sync`.
+
+### Server only
+
+- Import `@agentcapsule/sdk/server` only from server code. The person
+  entry point never includes it, so a browser bundle that imports only
+  `@agentcapsule/sdk` stays free of it. In a framework that builds server
+  and browser code from one module graph, keep the import in server-only
+  modules.
+- The constructor throws `browser_not_allowed` in a browser page or
+  worker. That is a last guard: a token that reached a browser bundle is
+  exposed, and must be rotated.
+- The backend never needs CORS.
+
+## Token provider
+
+The SDK calls the token function before each attempt of each request, with
+`{refresh: false}`. It asks for a fresh token, with `{refresh: true}`, at
+most once per call for each reason:
+
+- `reason: "expiring"`: the token is a JWT whose `exp` is less than 60
+  seconds away (the SDK reads `exp`, and verifies nothing);
+- `reason: "rejected"`: the API answered 401. The SDK resends the call once,
+  with the same idempotency key, only if the function gave another token.
+
+Return the same token to decline. The SDK never sends a JWT whose `exp` has
+passed by the machine's clock: the call fails with `token_expired`. It never
+stores, logs or puts a token in an error, and never sends one to an
+installation whose API major version it does not speak.
+
+Each 401 counts against the source address's failed authentications
+(60 a minute, shared by every person behind one NAT): refresh before
+expiry rather than after a refusal. A person who signed in but was never
+activated through the application gets 403 `activation_required` from the
+releases that answer it (401 before): show the invitation step.
+
+## Errors
+
+Every error the SDK throws is an `AgentCapsuleError` with a stable `code`.
+
+| Class | When | Fields |
+|---|---|---|
+| `ApiError` | The API answered outside 2xx | `status`, `code` (the problem's code, or `http_<status>` for a body without one, such as a proxy's page), `title`, `requestId` (`X-Request-ID`), `retryAfterSeconds`, `idempotencyKey`, `quota`, `resource`, `required`, `available`, `problem` (the whole document) |
+| `NetworkError` | No answer: `network_error`, or `timeout` | `idempotencyKey` |
+| `InvalidResponseError` | A success the SDK cannot use: `invalid_response`, `unexpected_redirect` (the SDK never follows a redirect) | `status`, `requestId` |
+| `IncompatibleServerError` | `incompatible_server`: the installation's API major version is not the SDK's | `apiMajor`, `supportedMajor` |
+| `FeatureUnavailableError` | `feature_unavailable`: the installation's release predates the operation | `since`, `serverRelease` |
+
+Other codes of `AgentCapsuleError`: `invalid_configuration`,
+`invalid_argument`, `invalid_token`, `token_expired`,
+`browser_not_allowed`, `crypto_unavailable`.
+
+`ProblemCode` names every code the API answers with, and `ClientErrorCode`
+the SDK's own codes. Codes may be added: compare `error.code` with
+strings, and keep a default branch.
+
+```ts
+import { ProblemCode, isApiError } from "@agentcapsule/sdk";
+
+try {
+  // a call
+} catch (error) {
+  if (isApiError(error, ProblemCode.NOT_FOUND)) {
+    // not visible to this person, or gone
+  } else throw error;
+}
+```
+
+Quote `requestId` to the installation's operator: their logs carry it, and
+never the content.
+
+## Retries and idempotency
+
+Every mutation carries an `Idempotency-Key`: the caller's, or a new random
+one. The SDK retries, with the same key and the same body:
+
+- a network error or a timed-out attempt;
+- 502, 503 and 504, after `Retry-After` when the API sends one;
+- 429, only with `Retry-After`, which the API sends when waiting helps
+  (`attachment_quota_exceeded` comes without one: it is reported at once);
+- 409 `idempotency_key_in_progress`, after a second: the first attempt of
+  the same key still runs, and the retry replays its answer.
+
+It retries at most 3 times, with exponential backoff and jitter, and never
+waits longer than `maxRetryAfterSeconds` (30): a longer `Retry-After`, such
+as `storage_pressure`'s 300, comes back to the caller in
+`ApiError.retryAfterSeconds`. It never retries another 4xx, a 404 of a
+download link included; a 401 only leads to one resend with a fresh token
+(above). The same key with the same body replays the first answer for 24
+hours (`ApiResponse.replayed`); the same key with another body is refused
+with `422 idempotency_key_reused`. After 24 hours a key is forgotten:
+never reuse one for another intent.
+
+To resume an intent after your own process stops, choose the key yourself
+and store it before the call: `{ idempotencyKey: "invite-alice-support" }`.
+A failed call's error carries the key it used.
+
+## TLS with a private CA
+
+In a browser, the operating system's trust store decides. In Node.js, give
+the installation's root certificate to the whole process:
+
+```sh
+NODE_EXTRA_CA_CERTS=/secure/installation-root.pem node server.js
+```
+
+Recent Node.js releases also offer `--use-system-ca` and
+`tls.setDefaultCACertificates()`, process-wide as well. To trust the CA for
+the SDK's requests only, pass a fetch built on
+[undici](https://undici.nodejs.org/)'s `Agent`, a dependency of the
+application, not of the SDK:
+
+```ts
+import { readFileSync } from "node:fs";
+import { Agent, fetch } from "undici";
+import { AgentCapsuleBackend, type FetchLike } from "@agentcapsule/sdk/server";
+
+const dispatcher = new Agent({ connect: { ca: readFileSync("/secure/installation-root.pem") } });
+const privateCaFetch: FetchLike = (url, init) =>
+  fetch(url, { ...init, dispatcher } as Parameters<typeof fetch>[1]) as unknown as Promise<Response>;
+
+const backend = new AgentCapsuleBackend({
+  baseUrl: "https://paas.acme.test",
+  applicationId: "app_…",
+  token: process.env.AGENTCAPSULE_PROVISIONING_TOKEN!,
+  fetch: privateCaFetch,
+});
+```
+
+Never turn certificate verification off.
+
+## Browser notes
+
+- The API answers cross-origin requests only from the origins of the
+  redirect URIs of registered, active applications. Register the
+  application's origin through its redirect URI.
+- The SDK sends the bearer token and never a cookie (`credentials: "omit"`).
+  Keep tokens in memory or `sessionStorage`; see [Token storage](#token-storage).
+- PKCE helpers (`createPkcePair`, `createState`, `createNonce`) use
+  WebCrypto, which a browser offers only to a page served over HTTPS or from
+  localhost.
+- Event streams are read with `fetch`, not `EventSource`, so that the token
+  goes in the `Authorization` header and never in a URL.
+
+## Wire formats
+
+- Times carry the API host's offset and up to microseconds
+  (`2026-11-30T22:47:17.437592+01:00`): read them with `parseTimestamp`,
+  compare `Date`s, never strings, and send `date.toISOString()`.
+- Identifiers are opaque. Build paths with `apiPath`, which encodes each
+  segment and refuses one that could change the route.
+- A download link's `url` is a path: `client.resolveUrl(url)` gives the
+  absolute URL under the base URL, path prefix included. It needs no token.
+- Lists continue after the last item's identifier: `paginate` reads them
+  page by page and stops on a short page.

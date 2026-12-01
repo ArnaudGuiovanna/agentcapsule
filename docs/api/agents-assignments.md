@@ -16,6 +16,9 @@ An agent belongs to **exactly one** domain (constraint `agents_one_domain`):
 The legacy paths (`/v1/agents` with an `acp_` token, wake, sleep, deletion,
 operations) filter on `tenant_id IS NULL`: a legacy service never sees, wakes or
 deletes a tenant agent. A tenant principal never reaches the legacy lists.
+The contract lists the `acp_` bearer only on the legacy domain's own routes,
+marked `deprecated`, tagged `legacy` and `x-agentcapsule-domain: legacy`; on
+these shared paths it describes the tenant domain alone.
 
 ## Routes (delegated JWT)
 
@@ -209,7 +212,7 @@ request IDs on the communication diagnostics route for consent and delivery deta
 Idempotency of `/invocations` is distinct from that of `/messages`: the same key
 on the two routes never replays the response of the other form. Same key and
 same content replays the initial response; same key and different content
-answers 409.
+answers 422 `idempotency_key_reused`.
 
 ### Text and JSON content (EXT-001)
 
