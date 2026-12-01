@@ -1,5 +1,6 @@
 // The developer handoff of `agentcapsule app connection` as the SDK's configuration.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import { AgentCapsuleError, MANAGER_SCOPE, OidcClient, PERSON_SCOPES, parseAppConnection } from "@agentcapsule/sdk";
 
@@ -62,6 +63,33 @@ describe("app connection", () => {
     assert.deepEqual(connection.scopes, [...PERSON_SCOPES, MANAGER_SCOPE]);
     assert.deepEqual(connection.policies, [{ id: `pol_${hex("1")}`, allowedTeams: [{ id: team }, { id: `team_${hex("4")}`, name: "Sales" }], managerIds: [manager] }]);
     assert.deepEqual(parseAppConnection(handoff({ scopes: [...PERSON_SCOPES] })).scopes, [...PERSON_SCOPES]);
+  });
+
+  it("reads the file the CLI writes, as docs/api/app-connection.schema.json describes it", () => {
+    const schema = JSON.parse(readFileSync(new URL("../../../../docs/api/app-connection.schema.json", import.meta.url), "utf8"));
+    const connection = schema.$defs.connection;
+    // Every scope the CLI may hand over is one the SDK knows.
+    assert.deepEqual([...connection.properties.scopes.items.enum].sort(), [...PERSON_SCOPES, MANAGER_SCOPE].sort());
+    // A file shaped like TestApplicationConnectionMatchesItsPublishedSchema's output (cmd/agentcapsule).
+    const file = {
+      version: 1,
+      context: "acme",
+      observed_at: "2026-11-30T00:00:00Z",
+      request_id: "req_1",
+      data: handoff({
+        scopes: connection.properties.scopes.items.enum,
+        policies: [{ id: `pol_${hex("1")}`, allowed_teams: [`team_${hex("2")}`], manager_ids: [`prn_${hex("3")}`] }],
+      }),
+    };
+    for (const field of connection.required) assert.ok(field in file.data, `the fixture lacks ${field}`);
+    for (const field of Object.keys(file.data)) assert.ok(field in connection.properties, `the schema has no ${field}`);
+    const parsed = parseAppConnection(JSON.stringify(file));
+    assert.equal(parsed.clientId, "monapp");
+    assert.deepEqual(parsed.scopes, [...PERSON_SCOPES, MANAGER_SCOPE]);
+    assert.deepEqual(parsed.policies, [{ id: `pol_${hex("1")}`, allowedTeams: [{ id: `team_${hex("2")}` }], managerIds: [`prn_${hex("3")}`] }]);
+    // Without policies (an API before v0.1.19), each policy ID stands alone.
+    const older = parseAppConnection({ ...file, data: { ...file.data, policies: undefined } });
+    assert.deepEqual(older.policies, [{ id: `pol_${hex("1")}`, allowedTeams: undefined, managerIds: undefined }]);
   });
 
   it("refuses what would weaken the sign-in or reach another place", () => {

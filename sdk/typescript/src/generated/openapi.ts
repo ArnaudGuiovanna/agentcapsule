@@ -691,7 +691,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Read public connection configuration and active policy IDs. Requires identity:manage. */
+        /** @description Read public connection configuration and the applied policies, with their allowed teams and managers. Requires identity:manage. */
         get: operations["showApplication"];
         put?: never;
         post?: never;
@@ -3030,6 +3030,15 @@ export interface components {
             generation: number;
             policy_ids: string[];
             revocations?: components["schemas"]["AccessRevocations"];
+        };
+        ApplicationDetail: components["schemas"]["Application"] & {
+            /** @description Applied policies in policy_ids order. A manager invites with a policy ID and one of its allowed teams. */
+            policies: components["schemas"]["ApplicationPolicy"][];
+        };
+        ApplicationPolicy: {
+            id: string;
+            allowed_teams: string[];
+            manager_ids: string[];
         };
         IssuedApplication: {
             id: string;
@@ -5584,7 +5593,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Application"];
+                    "application/json": components["schemas"]["ApplicationDetail"];
                 };
             };
             default: components["responses"]["Problem"];
