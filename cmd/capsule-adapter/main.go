@@ -94,6 +94,9 @@ func run() (result error) {
 		runner = agentadapter.ServerRunner(cfg, supervisor)
 	}
 	engine, err := agentadapter.New(b.Identity.AgentID, b.DataDirectory, store, engPlatform, runner)
+	if err == nil {
+		engine.WatchWorkspace(cfg.WorkspaceDir(b.DataDirectory))
+	}
 	if err != nil {
 		return err
 	}

@@ -33,6 +33,13 @@ const (
 	maxOutputFailures = 6
 	// outputOpenTimeout bounds one opening of the stream.
 	outputOpenTimeout = 20 * time.Second
+	// maxStepFrames bounds the step frames of one run (ADR 026): an eighth
+	// of the 4,096 frames of an attempt, so that steps never take the
+	// text's budget. A step that ends before its start was sent replaces
+	// it: a quick tool costs one frame.
+	maxStepFrames = 512
+	// stepFrameBytes is what a step counts in the backlog.
+	stepFrameBytes = 320
 )
 
 // outputStreams is the platform's side of the stream: in the guest, the
@@ -56,9 +63,10 @@ type liveOutput struct {
 	stop context.CancelFunc
 
 	mu      sync.Mutex
-	written []byte // text written, not yet taken by the sender
-	ended   bool   // the agent ended: send the rest, then close
-	over    bool   // the backlog passed its bound: drop the text
+	written []outItem // text and steps written, in order, not yet taken by the sender
+	steps   int       // step frames taken in, at most maxStepFrames
+	ended   bool      // the agent ended: send the rest, then close
+	over    bool      // the backlog passed its bound: drop the text
 	wake    chan struct{}
 	done    chan struct{}
 
@@ -66,7 +74,7 @@ type liveOutput struct {
 	w        *capsuleprotocol.OutputStreamWriter
 	attempt  int // the attempt the stream is bound to, 0 before it opened
 	opened   int64
-	unacked  []sentText
+	unacked  []sentFrame
 	failures int
 	stopped  bool      // the stream ended for good
 	paced    time.Time // the next frame not before
@@ -74,9 +82,42 @@ type liveOutput struct {
 	closings int
 }
 
-type sentText struct {
-	seq  int64
+// outItem is text, or one step frame: step is its name, state and label.
+type outItem struct {
 	text string
+	step *stepFrame
+}
+
+type stepFrame struct{ name, state, label string }
+
+func (i outItem) size() int {
+	if i.step != nil {
+		return stepFrameBytes
+	}
+	return len(i.text)
+}
+
+// sentFrame is a frame sent and not yet acknowledged: a delta or a step.
+type sentFrame struct {
+	seq int64
+	outItem
+}
+
+// queued appends an item to a queue, joining consecutive text.
+func queued(queue []outItem, item outItem) []outItem {
+	if n := len(queue); item.step == nil && n > 0 && queue[n-1].step == nil {
+		queue[n-1].text += item.text
+		return queue
+	}
+	return append(queue, item)
+}
+
+func queueSize(queue []outItem) int {
+	n := 0
+	for _, i := range queue {
+		n += i.size()
+	}
+	return n
 }
 
 func startLiveOutput(ctx context.Context, streams outputStreams, op string, canceled context.CancelFunc) *liveOutput {
@@ -95,13 +136,41 @@ func (o *liveOutput) write(text string) {
 	}
 	o.mu.Lock()
 	if !o.over {
-		if len(o.written)+len(text) > maxOutputBacklog {
+		if queueSize(o.written)+len(text) > maxOutputBacklog {
 			o.over, o.written = true, nil
 		} else {
-			o.written = append(o.written, text...)
+			o.written = queued(o.written, outItem{text: text})
 		}
 	}
 	o.mu.Unlock()
+	notify(o.wake)
+}
+
+// step takes a step of the run (ADR 026) as a step frame, after the text
+// written before it. It never blocks on the platform. Past maxStepFrames,
+// steps are dropped; the end of a step whose start is still queued
+// replaces that start.
+func (o *liveOutput) step(s Step) {
+	f := stepFrame{name: "tool." + s.Tool, state: capsuleprotocol.StepStarted, label: s.Path}
+	if s.Phase == "end" {
+		f.state = capsuleprotocol.StepDone
+		if s.Status != "ok" {
+			f.state = capsuleprotocol.StepFailed
+		}
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if n := len(o.written); f.state != capsuleprotocol.StepStarted && n > 0 && o.written[n-1].step != nil &&
+		*o.written[n-1].step == (stepFrame{f.name, capsuleprotocol.StepStarted, f.label}) {
+		o.written[n-1].step = &f
+		notify(o.wake)
+		return
+	}
+	if o.over || o.steps >= maxStepFrames || queueSize(o.written)+stepFrameBytes > maxOutputBacklog {
+		return
+	}
+	o.steps++
+	o.written = append(o.written, outItem{step: &f})
 	notify(o.wake)
 }
 
@@ -137,23 +206,25 @@ func (o *liveOutput) run(ctx context.Context) {
 	timer := time.NewTimer(time.Hour)
 	timer.Stop()
 	defer timer.Stop()
-	var queue string
+	var queue []outItem
 	for {
 		o.mu.Lock()
-		queue += string(o.written)
+		for _, item := range o.written {
+			queue = queued(queue, item)
+		}
 		o.written = o.written[:0]
 		ended, over := o.ended, o.over
 		o.mu.Unlock()
-		if over || len(queue)+o.backlog() > maxOutputBacklog {
+		if over || queueSize(queue)+o.backlog() > maxOutputBacklog {
 			o.stopped = true
 		}
 		if o.stopped {
-			queue = ""
+			queue = nil
 		}
 		if o.w != nil && closedWriter(o.w) {
 			o.lost()
 		}
-		owed := queue != "" || o.w == nil && len(o.unacked) > 0
+		owed := len(queue) > 0 || o.w == nil && len(o.unacked) > 0
 		now := time.Now()
 		if owed && !o.stopped && !now.Before(o.retry) && (ended || o.w == nil || !now.Before(o.paced)) {
 			queue = o.send(ctx, queue)
@@ -204,38 +275,51 @@ func closedWriter(w *capsuleprotocol.OutputStreamWriter) bool {
 func (o *liveOutput) backlog() int {
 	n := 0
 	for _, s := range o.unacked {
-		n += len(s.text)
+		n += s.size()
 	}
 	return n
 }
 
+// frame sends one delta or step frame.
+func frame(w *capsuleprotocol.OutputStreamWriter, item outItem) error {
+	if item.step != nil {
+		return w.Step(item.step.name, item.step.state, item.step.label)
+	}
+	return w.Delta(item.text)
+}
+
 // send opens the stream if needed and sends queue as frames; it returns
 // what it could not send yet.
-func (o *liveOutput) send(ctx context.Context, queue string) string {
+func (o *liveOutput) send(ctx context.Context, queue []outItem) []outItem {
 	if o.w == nil && !o.connect(ctx) {
 		return queue
 	}
-	for queue != "" {
-		n := len(queue)
-		if n > maxOutputFrameText {
-			n = maxOutputFrameText
-			for n > 0 && !utf8.RuneStart(queue[n]) {
+	for len(queue) > 0 {
+		item := queue[0]
+		if item.step == nil && len(item.text) > maxOutputFrameText {
+			n := maxOutputFrameText
+			for n > 0 && !utf8.RuneStart(item.text[n]) {
 				n--
 			}
 			if n == 0 {
 				n = maxOutputFrameText
 			}
+			item.text = item.text[:n]
 		}
-		if o.w.Delta(queue[:n]) != nil {
+		if frame(o.w, item) != nil {
 			o.lost()
 			return queue
 		}
-		o.unacked = append(o.unacked, sentText{o.w.Seq(), queue[:n]})
-		queue = queue[n:]
+		o.unacked = append(o.unacked, sentFrame{o.w.Seq(), item})
+		if item.step == nil && len(item.text) < len(queue[0].text) {
+			queue[0].text = queue[0].text[len(item.text):]
+		} else {
+			queue = queue[1:]
+		}
 	}
 	o.paced = time.Now().Add(outputFrameInterval)
 	o.acknowledged()
-	return ""
+	return nil
 }
 
 // connect opens the stream, or opens it again naming its attempt, then sends
@@ -280,12 +364,12 @@ func (o *liveOutput) connect(ctx context.Context) bool {
 		if s.seq <= o.opened {
 			continue // stored, its acknowledgment lost
 		}
-		if w.Delta(s.text) != nil {
+		if frame(w, s.outItem) != nil {
 			o.unacked = append(o.unacked, resend[i:]...)
 			o.lost()
 			return false
 		}
-		o.unacked = append(o.unacked, sentText{w.Seq(), s.text})
+		o.unacked = append(o.unacked, sentFrame{w.Seq(), s.outItem})
 	}
 	return true
 }
