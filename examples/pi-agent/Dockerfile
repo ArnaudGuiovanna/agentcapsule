@@ -63,9 +63,10 @@ RUN --mount=type=bind,source=tools.test.sh,target=/tmp/tools.test.sh \
  && setpriv --reuid=65534 --regid=65534 --clear-groups sh /tmp/tools.test.sh
 COPY --from=build /usr/local/bin/node /usr/local/bin/node
 COPY --from=build /opt/pi/release /opt/pi/release
-COPY models.json start stream.mjs profile.mjs peers.mjs /opt/pi/
+COPY models.json start stream.mjs profile.mjs peers.mjs instructions.md /opt/pi/
 RUN chmod 0755 /opt/pi/start && /usr/local/bin/node --version
 
 # Exercise Pi in its final runtime without shipping the test fixtures.
 RUN --mount=type=bind,source=profile.test.mjs,target=/opt/pi/profile.test.mjs \
-    PI_TEST_BIN=/opt/pi/release/node_modules/.bin/pi node --test /opt/pi/profile.test.mjs
+    --mount=type=bind,source=instructions.test.mjs,target=/opt/pi/instructions.test.mjs \
+    PI_TEST_BIN=/opt/pi/release/node_modules/.bin/pi node --test /opt/pi/profile.test.mjs /opt/pi/instructions.test.mjs
