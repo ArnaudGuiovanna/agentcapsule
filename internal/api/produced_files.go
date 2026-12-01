@@ -88,16 +88,17 @@ func (s *Server) serveProducedFile(w http.ResponseWriter, r *http.Request, token
 	// write that waits for the client returns at once.
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
-	rc := http.NewResponseController(w)
+	end := time.Now().Add(producedDownloadLifetime)
+	sw := &steadyWriter{ResponseWriter: w, rc: http.NewResponseController(w), end: end}
+	sw.move(time.Now())
 	go func() {
 		select {
 		case <-s.guards.downloads.ended():
 			cancel()
-			_ = rc.SetWriteDeadline(time.Now())
+			sw.stop()
 		case <-ctx.Done():
 		}
 	}()
-	end := time.Now().Add(producedDownloadLifetime)
 	file, err := s.catalog.OpenProducedDownload(ctx, token, end)
 	if err != nil {
 		failure(w, err)
@@ -118,8 +119,6 @@ func (s *Server) serveProducedFile(w http.ResponseWriter, r *http.Request, token
 	if ranges := r.Header.Values("Range"); len(ranges) > 1 || len(ranges) == 1 && strings.Contains(ranges[0], ",") {
 		r.Header.Del("Range")
 	}
-	sw := &steadyWriter{ResponseWriter: w, rc: rc, end: end, ctx: ctx}
-	sw.move(time.Now())
 	http.ServeContent(sw, r, "", time.Time{}, file)
 }
 
@@ -129,15 +128,20 @@ func (s *Server) serveProducedFile(w http.ResponseWriter, r *http.Request, token
 // at its end.
 type steadyWriter struct {
 	http.ResponseWriter
-	rc    *http.ResponseController
-	ctx   context.Context
-	end   time.Time
-	moved time.Time
+	rc  *http.ResponseController
+	end time.Time
+	// mu orders the moves of the deadline with stop, which another
+	// goroutine calls.
+	mu      sync.Mutex
+	moved   time.Time
+	stopped bool
 }
 
 func (w *steadyWriter) move(now time.Time) {
-	if w.ctx.Err() != nil {
-		return // ended: the deadline stays where the end set it
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.stopped {
+		return
 	}
 	w.moved = now
 	deadline := now.Add(producedDownloadStall)
@@ -147,9 +151,20 @@ func (w *steadyWriter) move(now time.Time) {
 	_ = w.rc.SetWriteDeadline(deadline)
 }
 
+// stop makes the next write, and one that waits for the client, fail at once.
+func (w *steadyWriter) stop() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.stopped = true
+	_ = w.rc.SetWriteDeadline(time.Now())
+}
+
 func (w *steadyWriter) Write(b []byte) (int, error) {
-	if now := time.Now(); now.Sub(w.moved) >= time.Second {
-		w.move(now)
+	w.mu.Lock()
+	due := time.Since(w.moved) >= time.Second
+	w.mu.Unlock()
+	if due {
+		w.move(time.Now())
 	}
 	return w.ResponseWriter.Write(b)
 }
