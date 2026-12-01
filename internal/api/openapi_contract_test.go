@@ -646,6 +646,11 @@ func TestOpenAPIVersionAndSince(t *testing.T) {
 	if len(baseline) != 173 {
 		t.Fatal("the frozen v0.1.18 list has", len(baseline), "operations, not 173")
 	}
+	// An operation may name the release in preparation, the patch release
+	// after info.version, which that release then sets as info.version.
+	current := releaseVersion.FindStringSubmatch(version)
+	patch, _ := strconv.Atoi(current[3])
+	preparing := fmt.Sprintf("%s.%s.%d", current[1], current[2], patch+1)
 	documented := map[string]bool{}
 	for _, o := range doc.operations() {
 		documented[o.key()] = true
@@ -656,8 +661,8 @@ func TestOpenAPIVersionAndSince(t *testing.T) {
 		case baseline[o.key()]:
 		case !marked || !strings.HasPrefix(since, "v") || !releaseVersion.MatchString(since):
 			t.Errorf("%s: added after v0.1.18 without x-since: \"v<release>\"", o.key())
-		case compareVersions(t, since, "v0.1.18") <= 0 || compareVersions(t, since, version) > 0:
-			t.Errorf("%s: x-since %s is not a release after v0.1.18 and up to %s", o.key(), since, version)
+		case compareVersions(t, since, "v0.1.18") <= 0 || compareVersions(t, since, preparing) > 0:
+			t.Errorf("%s: x-since %s is not a release after v0.1.18 and up to %s", o.key(), since, preparing)
 		}
 	}
 	for _, key := range sortedKeys(baseline) {

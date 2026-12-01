@@ -74,6 +74,17 @@ codes 3 (authentication or authorization) and 4 (other HTTP errors).
 
 For the signed Pi harness, the PDF converter, per-model settings and a peer request with manual consent, follow the [two-agent CLI walkthrough](pi.md).
 
+## Download the files an agent returned
+
+From v0.1.22 an agent may return files with its answer, up to 1 GiB each ([produced files](api/agents-assignments.md#produced-files)). The member who invoked it lists them and saves one:
+
+```sh
+agentcapsule invocation files "$invocation"
+agentcapsule invocation download "$invocation" file_3f9a0c2e7b1d4a6f8e2c5b7a9d0f1e3c --output-file report.pdf
+```
+
+`invocation files` prints each file's `id`, `name`, `media_type`, `size`, `sha256` and `expires_at`. `invocation download` reads the file's size and SHA-256 from that list, mints a download link, and streams the body to a new private file (mode 0600): it never overwrites a file, and never prints the file's bytes or the link. A cut or stalled connection (2 minutes without a byte) resumes on a new link with a `Range` request from the bytes already saved. At the end the CLI checks the size and the SHA-256, then prints `{"invocation_id","id","name","media_type","size","sha256","path"}`. A digest that differs, a 4xx answer or four attempts in a row without progress remove the partial file and exit non-zero. Run it again to start over.
+
 ## Select inference and provision a pool
 
 1. From the verified release manifest, publish the kernel and initrd pair that the organization will use. The reference in this example is `ubuntu@1`. Check that the worker reports the approved image.

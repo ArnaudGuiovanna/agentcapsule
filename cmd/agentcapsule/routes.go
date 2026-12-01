@@ -119,6 +119,9 @@ var commands = map[string]string{
 	"invocation watch":  "GET /invocations/{id}/events",
 	"invocation show":   "GET /invocations/{id}",
 
+	"invocation files":    "GET /invocations/{id}/files",
+	"invocation download": "POST /invocations/{id}/files/{file}/link",
+
 	"key issue":  "POST /service-accounts/{account}/tokens",
 	"key list":   "GET /service-accounts/{account}/tokens",
 	"key revoke": "POST /service-accounts/{account}/tokens/{id}/revoke",
@@ -531,6 +534,7 @@ identity create|show --key-file PATH --display-name NAME
 corpus init DIR [--title TEXT] [--language TAG] | corpus lint DIR (local, no API)
 login --enrollment-file FILE|- | login --key-file PATH | login --token-file FILE|- | session renew | logout
 invocation watch ID [--text] | agent invoke AGENT --file FILE --watch [--text]
+invocation files ID | invocation download ID FILE_ID --output-file PATH
 status [--watch] | doctor | support export --output-file FILE
 operation show|wait ID [--type operation|deployment|rollout|harness-import|invocation|volume-growth|activation|revocation|corpus-build] [--app APP_ID]
 install [--ssh USER@HOST] [--plan-only] (see install --help)

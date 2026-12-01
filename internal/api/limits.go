@@ -60,7 +60,7 @@ func (l RequestLimits) Validate() error {
 // limitKinds name the limits that refuse a request, the values of
 // agentcapsule_api_limited_requests_total.
 var limitKinds = []string{"principal_rate", "organization_rate", "authentication_failures", "invocation_streams",
-	"principal_streams", "organization_streams", "process_streams", "principal_uploads", "process_uploads"}
+	"principal_streams", "organization_streams", "process_streams", "principal_uploads", "process_uploads", "principal_downloads", "process_downloads"}
 
 // guards holds the limits of the v0.1.0 audit: requests (S-07), uploads
 // (S-09), refusals in the trail (L-04) and the key of the sources'
@@ -69,6 +69,7 @@ var limitKinds = []string{"principal_rate", "organization_rate", "authentication
 type guards struct {
 	requests  *requestLimiter
 	uploads   uploadSlots
+	downloads downloadSlots
 	refusals  refusalWindows
 	keyOnce   sync.Once
 	sourceKey []byte
