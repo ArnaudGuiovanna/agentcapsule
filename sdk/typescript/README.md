@@ -301,6 +301,9 @@ source address, shared by everyone behind one NAT.
 | `acceptInvitation(proof)`, `getActivation(id)`, `waitForActivation(id)` | `POST /v1/applications/{id}/accept`, `GET .../activations/{aid}` |
 | `listHeldRequests(agentId)`, `acceptHeldRequest(...)`, `declineHeldRequest(...)` | `GET /v1/agents/{id}/held-requests`, `POST .../{rid}/accept`, `/decline` |
 | `getRequestDiagnostics(agentId, requestId)` | `GET /v1/agents/{id}/requests/{rid}/diagnostics` |
+| `listReceivedRequests(agentId)`, `getReceivedRequestActivity(...)`, `followReceivedRequestActivity(...)` | `GET /v1/agents/{id}/received-requests`, `GET .../{rid}/activity` (v0.1.22) |
+| `listSentRequests()`, `getSentRequest(id)`, `getSentRequestActivity(id)`, `followSentRequestActivity(id)` | `GET /v1/sent-requests`, `GET .../{id}`, `GET .../{id}/activity` (v0.1.22) |
+| `shareRequestBrief(id)`, `shareRequestBriefs(invocationId)`, `invokeSharingRequestBriefs(agentId, input)` | `POST /v1/sent-requests/{id}/share-brief`, `POST /v1/invocations/{id}/share-request-briefs` (v0.1.22) |
 
 The application calls take the client's `applicationId` (set by
 `fromConnection`), or `{ applicationId }`. Every mutation sends an
@@ -393,6 +396,40 @@ for await (const request of client.listHeldRequests(agentId)) {
 ```
 
 There is no list across agents: read each agent the person may invoke.
+
+Since v0.1.22 each held request has `brief_status` (`none`, `private`,
+`shared`). Its `brief` is there once the requester shared it, for a person who
+holds `read_content` on the agent.
+
+### Requests between agents
+
+Since v0.1.22 ([ADR 026](../../docs/adr/026-request-visibility.md)). The
+owner of an agent (who holds `read_content` on it) follows what it does for
+other agents; the person who started a task follows what their agents asked.
+Neither reads the other's content: the requester's brief only once shared,
+and the steps without arguments or content.
+
+```ts
+// The recipient's owner: what the agent received, and its work on one.
+for await (const request of client.listReceivedRequests(agentId)) {
+  console.log(request.sender_agent_id, request.state, request.brief_status, request.brief);
+}
+for await (const page of client.followReceivedRequestActivity(agentId, requestId)) {
+  for (const step of page.steps) console.log(step.tool, step.phase, step.path ?? "");
+  if (page.journal) console.log(page.journal.outcome, page.journal.changes);
+}
+
+// The requester: a task whose requests show their brief, then its requests.
+const invocation = await client.invokeSharingRequestBriefs(agentId, "Ask the finance agent to check Q3.");
+for await (const sent of client.listSentRequests({ agentId })) {
+  if (sent.brief_status === "private") await client.shareRequestBrief(sent.id);
+  const detail = await client.getSentRequest(sent.id); // brief and reply
+}
+```
+
+A follow reads at most once a second and ends once the request is final
+(and, on the recipient's side, its journal came). A release older than
+v0.1.22 gets `FeatureUnavailableError`.
 
 ### Errors of the person client
 

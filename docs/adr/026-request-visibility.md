@@ -66,8 +66,8 @@ ways, both explicit:
 - per request: `POST /v1/sent-requests/{id}/share-brief`;
 - per invocation: `POST /v1/invocations/{id}/share-request-briefs`, for every
   request sent under that invocation's mandate, already sent or later. The
-  SDK offers it as an option of the invocation (`shareRequestBriefs`), so
-  that a person sets it when they start the task.
+  SDK's `invokeSharingRequestBriefs` starts a task and shares its briefs at
+  once, so that a person decides it when they start the task.
 
 Default: not shared. Sharing cannot be withdrawn: a shared brief may already
 have been read. Each share is audited (`agent.request_brief_shared` with the
@@ -240,7 +240,7 @@ reply.
 
 ## Consequences
 
-- Migration 0088 (`request_visibility`) adds `request_briefs`,
+- Migration 0090 (`request_visibility`) adds `request_briefs`,
   `invocation_brief_shares`, `request_activity`, `request_activity_steps`,
   the two audit actions and the audit's `operation_id` reference.
 - The application (lot 8b) shows: on the recipient's side, in "Demandes en

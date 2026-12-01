@@ -169,3 +169,14 @@ The replay of a revocation after a failover now takes that row too. The
 tests of this record still pass, and
 `TestEachRevocationWaitsForAnAdmissionAuthorizedBeforeIt` orders an
 admission and each kind of revocation.
+
+## Requests between agents (ADR 026, December 1, 2026)
+
+[ADR 026](026-request-visibility.md) amends this record for requests between
+the agents of an organization. Their content still belongs to the person
+whose invocation granted the mandate. That person may share the request's
+brief, a summary the requesting agent writes, with whoever holds
+`read_content` on the recipient; nothing else of the content crosses. The
+recipient agent's tool steps and the journal of its own workspace belong to
+the recipient's side: its owner reads them, paths included; the requester
+reads the steps without paths.

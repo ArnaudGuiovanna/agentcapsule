@@ -61,6 +61,17 @@ answers, `agent_request_status` retrieves the reply. A later invocation can read
 the same task. Agent Capsule's manual inbound consent remains the default.
 [Peer requests and permissions](../../docs/adapter.md#other-agents-a2a-endpoint)
 
+From v0.1.22, `agent_ask` also takes a `brief`: one or two sentences, at most
+500 characters, for the recipient's owner. That person sees it only once the
+person who started the task shares it ([ADR 026](../../docs/adr/026-request-visibility.md)).
+`stream.mjs` reports each tool call's start and end to the adapter, on the
+descriptor `AGENTCAPSULE_STEPS_FD` names: the tool, its outcome and duration,
+and for `read`, `write` and `edit` the path in the workspace. It never
+reports a tool's arguments, a command or a content. `adapter.json` names
+`workspace` as the directory whose changes a request's journal reports.
+`steps.test.mjs` checks both, with the locked Pi when `PI_TEST_BIN` names it.
+[Steps and journal](../../docs/adapter.md#steps-and-journal)
+
 ## Model profile and compaction
 
 The CLI can attach a typed control part to a direct invocation. The next parts
