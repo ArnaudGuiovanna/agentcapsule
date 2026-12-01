@@ -48,3 +48,24 @@ func TestHostOIDCAndEnrollmentHelpOnWorkstation(t *testing.T) {
 		}
 	}
 }
+
+func TestUpdateAndRollbackHelpOnWorkstation(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	for _, args := range [][]string{{"update"}, {"update", "--help"}, {"update", "plan", "--help"}, {"help", "update"},
+		{"update", "plan", "-h", "--ssh", "admin@host"}, {"rollback"}, {"rollback", "plan", "--help"}, {"help", "rollback"}} {
+		var out bytes.Buffer
+		if err := run(context.Background(), args, nil, &out, io.Discard); err != nil {
+			t.Fatalf("%v: %v", args, err)
+		}
+		for _, want := range []string{"update plan [--to TAG]", "rollback plan --to TAG", "--local-backup", "--plan host_ID",
+			"--ssh USER@HOST", "--allow-older", "protect against losing this machine", "pg_dumpall", "apply cannot change it"} {
+			if !strings.Contains(out.String(), want) {
+				t.Errorf("%v: help lacks %q", args, want)
+			}
+		}
+	}
+	var out bytes.Buffer
+	if err := run(context.Background(), []string{"help"}, nil, &out, io.Discard); err != nil || !strings.Contains(out.String(), "(see update --help)") {
+		t.Fatalf("command list: %v %q", err, out.String())
+	}
+}

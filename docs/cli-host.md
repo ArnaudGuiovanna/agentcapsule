@@ -265,6 +265,55 @@ restore ID and retains destruction and revocation state. The service
 returns the observed result of the restore. The SQL database also holds the
 OIDC realm when both are on the managed cluster. [Recovery](recovery.md)
 
+### Back up on the host of a single-machine test installation
+
+An update or a rollback backs up first. By default it requires the off-host
+pgBackRest repositories of the profile and refuses without them. On a
+single-machine test installation, pass `--local-backup` to `update plan` or
+`rollback plan` instead:
+
+```sh
+agentcapsule update plan --to v0.1.0 --local-backup
+agentcapsule update apply --plan host_ID
+```
+
+The plan records the option: `local_backup: true` in its request, and
+`backup_scope: on_host` with a `backup_warning` in its receipt (`off_host`
+without the option). Apply cannot change it; make a new plan instead.
+
+- With `pgbackrest_config` in the profile, the operation runs its usual
+  pgBackRest backups and checks, and accepts repositories on this host.
+- Without it, the operation runs `pg_dumpall` against the managed PostgreSQL
+  cluster (`16/agentcapsule`, port 55432): the platform's database, the
+  identity provider's and the roles. The dump goes to
+  `/var/lib/agentcapsule-install/backups/host_ID/cluster.sql`, readable by
+  root only. The operation stops unless `pg_dumpall` succeeds and the file
+  ends with its completion line. The receipt records the path, size, SHA-256
+  and time in `local_database_dump`. The three newest dumps are kept.
+- An installation with an external database (`database_url_file`) cannot use
+  `--local-backup`.
+
+The backup stays on this machine: it does not protect against losing the
+machine or its disk. Agent volumes are not copied; an update does not change
+them. The dump is taken before admissions close, so work accepted after it is
+not in it. Production installations keep off-host repositories.
+
+To restore a dump, use the release that was active when it was taken. As
+root, where the cluster runs (inside the private userspace on a portable
+installation), stop the API, the worker and the identity provider, drop the
+two databases and replay the dump:
+
+```sh
+systemctl stop agentcapsule-api agentcapsule-worker agentcapsule-oidc
+runuser -u postgres -- psql -X -h /run/postgresql -p 55432 -d postgres \
+  -c 'DROP DATABASE agentcapsule' -c 'DROP DATABASE keycloak'
+runuser -u postgres -- psql -X -h /run/postgresql -p 55432 -d postgres \
+  < /var/lib/agentcapsule-install/backups/host_ID/cluster.sql
+```
+
+psql reports that the existing roles already exist; those errors are
+expected. Then start the services again.
+
 ### Rolling PostgreSQL upgrades
 
 On a shared PostgreSQL installation, an admin can apply an expand migration
@@ -312,7 +361,8 @@ switch. For locally signed development builds, pass `--offline` and
 `--development-key` to the plan. Apply takes its operation ID.
 
 The rollback operation verifies the candidate, makes the configured off-host
-backup, closes admissions, drains the workers and checks the live SQL history
+backup (or the local one of `--local-backup`), closes admissions, drains the
+workers and checks the live SQL history
 again. It switches the active binary directory and opens services using
 their existing configuration, authority identities, volume ownership and
 revocation records. The operation then verifies the original starter agent.

@@ -42,6 +42,42 @@ progress until the demonstration agent responds.
 Repeat the plan's options without --plan-only to start installation.
 `
 
+const updateHelp = `Usage: agentcapsule update check [--to TAG]
+       agentcapsule update plan [--to TAG] [--local-backup] [options]
+       agentcapsule update apply --plan host_ID
+       agentcapsule rollback plan --to TAG [--local-backup] [options]
+       agentcapsule rollback apply --plan host_ID
+
+Update the server on this host, or roll it back to an older signed release,
+as root (sudo) or over SSH. A plan verifies the release and the database
+history and returns its operation ID. Apply starts that operation: backup,
+drain, switch, services and a demonstration invocation. Follow it with
+agentcapsule host operation wait host_ID.
+
+  --ssh USER@HOST        Connect from this workstation using SSH and sudo -n
+  --to TAG               Select an exact release tag (required by rollback)
+  --profile FILE         Read the installation profile JSON on the target
+  --offline DIR          Read release assets from this directory on the target
+  --trusted-root FILE    Use this trusted Sigstore root for offline verification
+  --development-key FILE Trust a local public key for an offline -dev.N build
+  --allow-older          Update to a release older than the highest the host
+                         has installed (update plan)
+  --local-backup         Single-machine test installation only: back up on
+                         this host instead of requiring off-host pgBackRest
+                         repositories. Without pgbackrest_config in the
+                         profile, a pg_dumpall of the managed PostgreSQL
+                         cluster goes to /var/lib/agentcapsule-install/backups
+                         (the three newest are kept). The backup does not
+                         protect against losing this machine, and agent
+                         volumes are not copied. The plan records the option;
+                         apply cannot change it.
+
+  sudo agentcapsule update plan
+  sudo agentcapsule update plan --to TAG --local-backup
+  sudo agentcapsule update apply --plan host_ID
+  sudo agentcapsule host operation wait host_ID
+`
+
 const hostOIDCHelp = `Usage: agentcapsule host oidc COMMAND [--ssh USER@HOST]
                          [--admin NAME --admin-password-file FILE|-]
 
@@ -216,6 +252,11 @@ func runHostCommand(ctx context.Context, args []string, in io.Reader, out, errou
 	if slices.Equal(forward, []string{"help", "install"}) ||
 		(forward[0] == "install" && (slices.Contains(forward, "--help") || slices.Contains(forward, "-h"))) {
 		_, err := io.WriteString(out, installHelp)
+		return true, err
+	}
+	if (forward[0] == "update" || forward[0] == "rollback") && (len(forward) == 1 || slices.Contains(forward, "--help") || slices.Contains(forward, "-h")) ||
+		slices.Equal(forward, []string{"help", "update"}) || slices.Equal(forward, []string{"help", "rollback"}) {
+		_, err := io.WriteString(out, updateHelp)
 		return true, err
 	}
 	if len(forward) >= 2 && forward[0] == "host" && forward[1] == "pi" && (len(forward) == 2 || slices.Contains(forward, "--help") || slices.Contains(forward, "-h")) {

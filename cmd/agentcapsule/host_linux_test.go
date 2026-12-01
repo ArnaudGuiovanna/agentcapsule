@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -159,6 +160,30 @@ func TestHostEnrollmentRemovesTheFileOnFailure(t *testing.T) {
 		}
 		if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
 			t.Fatal("failed issue left an output file", tc.answer)
+		}
+	}
+}
+
+func TestUpdatePlanForwardsLocalBackupToTheHost(t *testing.T) {
+	for _, args := range [][]string{
+		{"update", "plan", "--to", "v0.1.21", "--local-backup", "--ssh", "admin@host"},
+		{"rollback", "plan", "--ssh", "admin@host", "--to", "v0.1.20", "--local-backup"},
+	} {
+		argvFile, _ := fakeHost(t, `{"state":"planned","backup_scope":"on_host"}`, 0)
+		var out, errout bytes.Buffer
+		if err := run(t.Context(), args, nil, &out, &errout); err != nil {
+			t.Fatal(args, err, errout.String())
+		}
+		argv, _ := os.ReadFile(argvFile)
+		lines := strings.Split(strings.TrimSpace(string(argv)), "\n")
+		envelope, _ := base64.RawURLEncoding.DecodeString(lines[len(lines)-1])
+		var forwarded []string
+		if err := json.Unmarshal(envelope, &forwarded); err != nil || !slices.Contains(forwarded, "--local-backup") ||
+			slices.Contains(forwarded, "--ssh") || forwarded[1] != args[0] || forwarded[2] != "plan" {
+			t.Fatalf("%v forwarded %s", args, envelope)
+		}
+		if !strings.Contains(out.String(), `"backup_scope":"on_host"`) {
+			t.Fatal("receipt not printed", out.String())
 		}
 	}
 }
