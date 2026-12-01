@@ -46,7 +46,8 @@ these shared paths it describes the tenant domain alone.
 | `PUT /v1/organizations/current/capabilities` | `quota:manage` | `org_owner`, `org_admin` |
 | `GET /v1/organizations/current/quotas` | `usage:read` | `org_owner`, `org_admin`, `auditor` |
 | `POST /v1/attachments/{id}/link`, `POST /v1/invocations/{id}/result/link` | `agent:content:read` | none: the content's own reader with `read_content` |
-| `GET /v1/downloads/{token}` | none | the link itself; see "Temporary download links" |
+| `GET /v1/invocations/{id}/files`, `POST /v1/invocations/{id}/files/{file_id}/link` | `agent:content:read` | none: original requester AND `read_content` permission; see "Produced files" |
+| `GET /v1/downloads/{token}`, `HEAD /v1/downloads/{token}` | none | the link itself; see "Temporary download links" |
 
 The matrix of every route against every role and kind of caller, checked by
 a test, is in [rbac.md](rbac.md).
@@ -531,8 +532,8 @@ a refusal costs no read. The API reads at most 16 bodies at once
 (`-max-uploads`, `503 upload_capacity`) and 2 of one principal
 (`-max-principal-uploads`, `429 too_many_uploads`), each with `Retry-After`
 (request limits in [README.md](README.md)).
-Media type parameters (`charset`, ...) are not kept. Results remain text: an
-agent cannot return a file yet.
+Media type parameters (`charset`, ...) are not kept. An agent returns files
+with its answer the other way: see [Produced files](#produced-files).
 
 The guest reads its files **after** acknowledging "working" (next section):
 during delivery, its platform calls wait for its agent's exclusive turn.
@@ -571,6 +572,78 @@ GET /v1/downloads/dl_...      (no Authorization header)
   `/v1/downloads/{token}`, never the link. The answer carries
   `Content-Disposition: attachment`, `X-Content-SHA256`,
   `Referrer-Policy: no-referrer` and `Cache-Control: no-store`.
+- **`HEAD`** answers what `GET` would, without the body (v0.1.22).
+
+### Produced files
+
+From v0.1.22 an agent returns files with its answer: those it leaves in its
+outputs directory, at most 20 of up to 1 GiB each, 2 GiB in all
+([ADR 025](../adr/025-produced-files.md), [adapter.md](../adapter.md)).
+They are part of the invocation's private result (D-02): only its requester
+lists and downloads them, while they hold `read_content` on the agent
+(scope `agent:content:read`). Anyone else, the agent's administrators and
+auditors included, gets 404 and never learns a file's name.
+
+```http
+GET  /v1/invocations/{id}/files
+→ 200 {"items":[{"id":"file_3f9a…","invocation_id":"op_8c1d…","name":"Rapport trimestriel.pdf",
+        "media_type":"application/pdf","size":482113,"sha256":"9f2b…",
+        "created_at":"2026-12-01T10:02:11Z","expires_at":"2026-12-08T10:02:14Z"}]}
+POST /v1/invocations/{id}/files/{file_id}/link?ttl_seconds=300
+→ 201 {"url":"/v1/downloads/dl_...","expires_at":"..."}
+GET  /v1/downloads/dl_...      (no Authorization header; Range allowed)
+→ 200 or 206, the file's bytes
+```
+
+- **List.** The files in the agent's order, metadata only. An invocation
+  that returned no file, or not yet, lists none. A file is listed while it
+  can be downloaded: 7 days after the invocation completed, never longer
+  than its result. `name` is the agent's: show it as text. `media_type` is
+  the platform's, from the name's extension.
+- **Link.** Minted like a result's link, for one file of that invocation:
+  sealed, 30 seconds to 15 minutes (5 by default), checked again at each
+  use, no `Idempotency-Key`. Another invocation's identifier, an expired or
+  purged file gets 404.
+- **Download.** Streamed from the database, one 512 KiB segment at a time:
+  the API never holds the file. Headers: `Content-Disposition: attachment`
+  with `filename*=UTF-8''…` and an ASCII `filename` fallback,
+  `Content-Type` (active content, HTML, XHTML, SVG, XML, JavaScript and
+  CSS, as `application/octet-stream`), `Content-Length`,
+  `Content-Security-Policy: default-src 'none'; sandbox`,
+  `X-Content-Type-Options: nosniff`, `Cache-Control: no-store`,
+  `Referrer-Policy: no-referrer`, `X-Content-SHA256`, `Accept-Ranges:
+  bytes` and `ETag: "<sha256>"`. No compression.
+- **Ranges.** One range per request (`Range: bytes=N-`, `bytes=N-M`,
+  `bytes=-N`), `206` with `Content-Range`; `If-Range` with the ETag resumes
+  only the same file. Several ranges are ignored: the file comes whole. A
+  range outside the file answers `416`.
+- **Rights during a download.** They are checked again every 8 MiB and
+  after each seek: a revoked token, member or assignment, or a purged file,
+  ends the answer early, a body shorter than its `Content-Length`. The
+  credential's own expiry does not: a person's access token often lasts a
+  few minutes, a large file longer. A service token's expiry, kept in the
+  database, does end it.
+- **Bounds.** A download lasts at most 5 hours (1 GiB at about 70 KB/s),
+  one whose client reads nothing for 2 minutes is let go, and a restart of
+  the API ends the downloads in progress: resume with `Range` on a new
+  link. The API serves 64 downloads at once
+  (`-max-downloads`, `503 download_capacity`) and 4 per principal
+  (`-max-principal-downloads`, `429 too_many_downloads`), with
+  `Retry-After`. A download counts against the request limits of the
+  principal that minted its link, once per request.
+- **In a browser.** Mint the link when the person clicks, then open its
+  URL as a navigation: an `<a href download>` or `window.location`. The
+  browser saves the file under its name and shows the progress; no token,
+  no CORS, nothing rendered by the API's origin. Do not read a large file
+  with `fetch` into memory. A page of an allowed origin may still `fetch` a
+  link: `Content-Disposition` and `X-Content-SHA256` are exposed.
+- **Storage.** The organization's files count against
+  `max_produced_file_bytes` (`POST /v1/queue/limits`, scope `quota:manage`,
+  default 10 GiB, 1 MiB to 1 TiB), shown by `GET /v1/queue`. A file past it
+  is not returned, and the answer says so.
+- **CLI and SDK.** `agentcapsule invocation files ID`, `agentcapsule
+  invocation download ID FILE_ID --output-file PATH` ([cli.md](../cli.md));
+  `listInvocationFiles` and `createFileLink` in the TypeScript SDK.
 
 ## Capabilities (CAP-01, EXT-003)
 
@@ -632,7 +705,8 @@ It then answers exactly `{"status":"working"}` (`capsuleprotocol.WorkingResult`)
   default 3 600);
 - the agent then works (files, model) and files its outcome with
   `POST /v1/invocations/complete` on the platform channel: `completed` with
-  content, or `failed`.
+  content, and the files it returns ([ADR 025](../adr/025-produced-files.md)),
+  or `failed`.
 
 | Event | Effect | Subsequent refusal |
 |---|---|---|

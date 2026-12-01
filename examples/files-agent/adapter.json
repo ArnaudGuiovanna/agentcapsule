@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "command": ["/opt/agent/files-agent"],
+  "input": "stdin",
+  "timeout_seconds": 600
+}

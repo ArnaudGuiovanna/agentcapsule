@@ -126,7 +126,7 @@ func TestTheMigrationRecordsTheStoresOfExistingSubjects(t *testing.T) {
 	if at < 0 {
 		t.Fatal("no revocation-subject-stores migration")
 	}
-	if err := s.migrate(ctx, controlPlaneMigrations[:at]); err != nil {
+	if err := migrateFirst(ctx, s, at); err != nil {
 		t.Fatal(err)
 	}
 	seed(t, s, "auto", 3)

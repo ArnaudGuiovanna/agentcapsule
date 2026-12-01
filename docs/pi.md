@@ -77,6 +77,14 @@ JSON
 
 Each agent can read, write, edit and remove its own workspace files. Deleting a file in PI1's workspace affects only PI1.
 
+## Tools and returned files
+
+From v0.1.22, the Pi package includes Python 3.14 with python-docx, python-pptx, openpyxl, XlsxWriter, reportlab, pypdf, matplotlib, pandas and Pillow, LibreOffice without a display (Writer, Calc and Impress), pandoc, FFmpeg, ImageMagick and Poppler. Its fonts are DejaVu, Liberation, Carlito, Caladea, Noto and Noto Color Emoji. Pi can write Word, PowerPoint, Excel and PDF documents, charts, images and short videos. The agent's machine has no network, so Pi cannot install anything else. Workspace files cannot be executed: Pi runs its scripts through their interpreter. [Pi image](../examples/pi-agent/README.md#tools-and-returned-files)
+
+From v0.1.22, Pi writes each file meant for the requester into the directory named by `AGENTCAPSULE_OUTPUTS_DIR`. Each invocation gets a new, empty directory. The platform returns the files left there with the invocation, up to 1 GiB per file. Working files stay in the workspace. When the variable is unset, Pi says that the file cannot be returned.
+
+The package's `harness.ext4` is 1,920 MiB, within the 2 GiB limit of official packages. Its files use about 1,710 MiB. A LibreOffice conversion of a 30-slide presentation used about 260 MiB of memory.
+
 ## Upgrade two existing Pi agents
 
 After the host update, run `host pi enable` and `pi import` as above. Existing agents keep their harness until an operator selects another release. If PI1 and PI2 already have a published corpus, their model grant and member assignments, keep their IDs and bindings. Back up their volumes and finish any active work before restarting them. [Backup and recovery](recovery.md)

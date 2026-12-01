@@ -56,6 +56,16 @@ export interface ContentResult {
 /** An uploaded file's metadata: never its bytes. */
 export type Attachment = Schemas["Attachment"];
 
+/**
+ * A file an agent returned with an invocation's answer (v0.1.22 and later):
+ * metadata only. `name` is the agent's: show it as text. `media_type` is
+ * the platform's, from the name's extension.
+ */
+export type ProducedFile = Schemas["ProducedFile"];
+
+/** GET /v1/invocations/{id}/files: every returned file, at most 20. */
+export type ProducedFileList = Schemas["ProducedFileList"];
+
 /** A temporary download link, with its absolute URL. */
 export type DownloadLink = Schemas["DownloadLink"] & {
   /** `url` resolved under the client's base URL: open it without a token. */

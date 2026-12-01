@@ -61,7 +61,7 @@ texte n'arrive pas mot à mot dans l'app, et le Markdown s'affiche brut.
 | 7 | Livraison v0.1.22, mise à jour de l'installation, tests réels | — | R | vague 4 (propriétaire) |
 
 Au plus quatre agents en même temps. Chaque lot travaille dans son propre
-worktree (`/home/arnaud/acpaas/agentcapsule-po-<lot>`) ; l'orchestrateur
+worktree voisin (`agentcapsule-po-<lot>`) ; l'orchestrateur
 fusionne avec `--no-ff` dans `pi-outille`. L'app vit dans son dépôt local
 `espace-astutia/` (jamais poussé) ; ses lots partent d'une branche
 `pi-outille` de ce dépôt, fusionnée dans son `main` seulement à la livraison.
