@@ -60,7 +60,7 @@ SMOKE = """
 import * as person from "@agentcapsule/sdk";
 import * as server from "@agentcapsule/sdk/server";
 const options = { baseUrl: "https://paas.example.test", token: () => "not-used" };
-const clients = [new person.AgentCapsule(options), new server.AgentCapsuleBackend(options)];
+const clients = [new person.AgentCapsule(options), new server.AgentCapsuleBackend({ ...options, applicationId: "app_smoke" })];
 console.log(JSON.stringify({
   person: typeof person.AgentCapsule,
   server: typeof server.AgentCapsuleBackend,
