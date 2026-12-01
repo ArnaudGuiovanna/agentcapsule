@@ -16,6 +16,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -487,6 +488,20 @@ func TestAppInvitationScopeExpiryAndManager(t *testing.T) {
 		Slots: []controlplane.PolicySlot{{Name: "personal", PoolID: f.ids["pool"], Permissions: []string{"invoke"}}}}), 201, &policy)
 	f.must(t, "owner", "POST", "/v1/assignment-policies/"+policy.ID+"/apply", "{}", 200, nil)
 	root := "/v1/applications/" + v["app"]
+	// The owner's view gives a manager's handoff the policy, its teams and managers.
+	var shown controlplane.ApplicationDetail
+	f.must(t, "owner", "GET", root, "", 200, &shown)
+	ids := []string{}
+	var applied controlplane.ApplicationPolicy
+	for _, pol := range shown.Policies {
+		ids = append(ids, pol.ID)
+		if pol.ID == policy.ID {
+			applied = pol
+		}
+	}
+	if !slices.Equal(ids, shown.PolicyIDs) || !slices.Equal(applied.AllowedTeams, []string{v["team"]}) || !slices.Equal(applied.ManagerIDs, []string{manager.PrincipalID}) {
+		t.Fatalf("application policies %+v", shown)
+	}
 	in := controlplane.InviteInput{PolicyID: policy.ID, Email: "bob@example.test", TeamID: v["team"], ExpiresAt: time.Now().Add(time.Hour)}
 	var invitation controlplane.Invitation
 	f.must(t, "applicant", "POST", root+"/invitations", stringify(in), 201, &invitation)

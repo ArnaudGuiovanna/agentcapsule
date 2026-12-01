@@ -99,24 +99,20 @@ The initial platform enrollment proof is in
 `/etc/agentcapsule/first-enrollment.token` (0600). Transfer it to the named
 operator through a private channel. It expires after 15 minutes and can be
 redeemed once. Keep the API certificate or its CA with the CLI context.
+To enroll again, after a lost or expired proof or at the 30-day end of a
+platform session chain, run `agentcapsule host enrollment issue --ssh admin@host
+--output-file enrollment.token` on the workstation. It runs
+`agentcapsule-admin issue-enrollment` for the profile's `platform_account`, in
+the private filesystem on a portable installation, and writes the new proof
+only to that new private file. Log in with it within 15 minutes:
+`agentcapsule --context CONTEXT login --enrollment-file enrollment.token`.
 On a portable installation the host receives a copy of the enrollment token and
 the public API certificate at `/etc/agentcapsule/api.crt`. Service configuration
 lives in the private filesystem. For example, root can read the Keycloak bootstrap
 credentials at `/var/lib/agentcapsule-userspace/system/guest/etc/agentcapsule/oidc.env`
 on the host. On a native installation the path is `/etc/agentcapsule/oidc.env`.
-Both layouts use mode 0600.
-Keycloak listens on loopback only: its public port is served by
-`agentcapsule-oidc-edge`, which forwards the realms' pages and endpoints and
-nothing of the administration. Reach the administration console through SSH
-(`ssh -L 9445:127.0.0.1:9445 admin@host`, then `http://localhost:9445/admin/`),
-create a permanent administrator with the master realm's `admin` role, then
-run `agentcapsule host oidc retire-bootstrap-admin --ssh admin@host`: it
-deletes the bootstrap administrator and its two entries, and refuses while no
-other administrator exists. Each install and update does the same on its own
-once a permanent administrator exists, and turns on brute-force detection in
-the master realm and the platform's (the operation's `oidc_bootstrap_admin`
-says `kept` or `retired`). The realm and discovery URL are described in the
-identity provider guide. [OIDC provider](../deploy/oidc/README.md)
+Both layouts use mode 0600. The identity provider has its own section
+below. [Identity provider](#identity-provider)
 
 See the backup guide for the two encrypted repositories, off-host credentials
 and volume shipping. Provide `pgbackrest_config` and `rclone_config` in the
@@ -130,6 +126,54 @@ A missing destination is reported in the install
 result. The single-host authority can be paired to a replica using the
 recovery procedure. Verify custody of the receipt key, transit keys and
 authority recovery material independently. [Recovery](recovery.md)
+
+## Identity provider
+
+Keycloak listens on loopback only: its public port is served by
+`agentcapsule-oidc-edge`, which forwards the realms' pages and endpoints and
+nothing of the administration. Manage the realm `agentcapsule` from the
+workstation with `agentcapsule host oidc`, run as root on the host like the
+other host commands (`--ssh admin@host`). In a local terminal it asks for
+sudo for the helper only, so files it writes stay yours. No console step is
+needed to link an application.
+
+| Command | Effect |
+|---|---|
+| `host oidc client create NAME --redirect-uri URI [--redirect-uri URI ...] [--update]` | Creates a public application client with the bundled `monapp` client's settings: code flow with S256 PKCE only, no direct or implicit grant, the six application scopes on request, `email` by default, the `agentcapsule-api` audience and the subject in access tokens. Its web origins and post-logout redirect URIs are `+`: the origins of its exact HTTPS redirect URIs may call the token endpoint from a browser, and logout may return to a redirect URI. The answer gives the issuer and each signing key's `kid` and fingerprint for `app register --key-fingerprint`. |
+| `host oidc client list` | Lists the realm's clients; `application_profile` says whether a client has these settings. |
+| `host oidc user create USERNAME --email EMAIL --password-file FILE\|- [--temporary-password] [--first-name NAME --last-name NAME] [--update]` | Creates an enabled member with a verified email, which the PaaS checks when the member accepts an invitation. `--temporary-password` asks for a new password at first sign-in. Without names, Keycloak asks the member for them at first sign-in. |
+| `host oidc user disable USERNAME` | Disables the member and ends its Keycloak sessions. Revoke its PaaS access separately. |
+| `host oidc realm update` | Applies the realm's brute-force detection and single-use refresh tokens. |
+| `host oidc retire-bootstrap-admin` | Deletes the bootstrap administrator once another administrator exists. |
+
+A command whose result already holds reports `unchanged`. A client or member
+with other settings is refused, with the differing settings named;
+`--update` then applies the profile and the given redirect URIs, or the
+member's email and names and the given password. A member that is
+`unchanged` keeps its password.
+
+The commands sign in with the bootstrap administrator from `oidc.env` while
+it exists. To retire it, reach the administration console through SSH
+(`ssh -L 9445:127.0.0.1:9445 admin@host`, then `http://localhost:9445/admin/`),
+create a permanent administrator with the master realm's `admin` role, then
+run `agentcapsule host oidc retire-bootstrap-admin --ssh admin@host`: it
+deletes the bootstrap administrator and its two entries, and refuses while no
+other administrator exists. Each install and update does the same on its own
+once a permanent administrator exists, and turns on brute-force detection in
+the master realm and the platform's (the operation's `oidc_bootstrap_admin`
+says `kept` or `retired`). Afterwards, add `--admin NAME
+--admin-password-file FILE|-` to each `host oidc` command. The CLI reads the
+administrator's and the member's passwords on the workstation, from a private
+file or standard input, and sends them inside the helper program over SSH,
+never as arguments.
+
+Keycloak imports the realm at its first start only. An installation set up
+before these settings keeps reusable refresh tokens: after updating it, run
+`agentcapsule host oidc realm update --ssh admin@host` once. Its `monapp`
+client already answers its redirect origin, as Keycloak derived its web
+origins from its redirect URI; `host oidc client create monapp --redirect-uri
+URI --update` records the current profile. The realm and discovery URL are
+described in the identity provider guide. [OIDC provider](../deploy/oidc/README.md)
 
 ## Verify and load offline assets
 

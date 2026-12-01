@@ -971,7 +971,7 @@ paths:
   /v1/applications/{id}:
     get:
       operationId: showApplication
-      description: "Read public connection configuration and active policy IDs. Requires identity:manage."
+      description: "Read public connection configuration and the applied policies, with their allowed teams and managers. Requires identity:manage."
       security: [{delegatedBearer: []}]
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
@@ -981,7 +981,7 @@ paths:
           headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
           content:
             application/json:
-              schema: {$ref: '#/components/schemas/Application'}
+              schema: {$ref: '#/components/schemas/ApplicationDetail'}
         default: {$ref: '#/components/responses/Problem'}
   /v1/applications/{id}/rotate:
     post:
@@ -4719,6 +4719,23 @@ components:
         generation: {type: integer}
         policy_ids: {type: array, items: {type: string}}
         revocations: {$ref: '#/components/schemas/AccessRevocations'}
+    ApplicationDetail:
+      allOf:
+        - {$ref: '#/components/schemas/Application'}
+        - type: object
+          required: [policies]
+          properties:
+            policies:
+              type: array
+              description: "Applied policies in policy_ids order. A manager invites with a policy ID and one of its allowed teams."
+              items: {$ref: '#/components/schemas/ApplicationPolicy'}
+    ApplicationPolicy:
+      type: object
+      required: [id, allowed_teams, manager_ids]
+      properties:
+        id: {type: string}
+        allowed_teams: {type: array, items: {type: string}}
+        manager_ids: {type: array, items: {type: string}}
     IssuedApplication:
       type: object
       required: [id, tenant_id, name, issuer, client_id, audience, redirect_uris, verification_keys, status, generation, policy_ids, provisioning_token]

@@ -821,8 +821,11 @@ def main(argv, cli_version, *, outer=False, planned_portable=False):
     pi = host.add_parser("pi").add_subparsers(dest="sub", required=True).add_parser("enable")
     pi.add_argument("--corpus-repo", required=True, metavar="OWNER/REPOSITORY")
     add_diagnostics(host)
-    host.add_parser("oidc").add_subparsers(dest="sub", required=True).add_parser(
-        "retire-bootstrap-admin", help="delete Keycloak's bootstrap administrator once a permanent one exists")
+    oidc = host.add_parser("oidc").add_subparsers(dest="sub", required=True)
+    oidc.add_parser("retire-bootstrap-admin", help="delete Keycloak's bootstrap administrator once a permanent one exists")
+    add_oidc_admin(oidc)
+    host.add_parser("enrollment").add_subparsers(dest="sub", required=True).add_parser(
+        "issue", help="issue a new platform enrollment for the installation's platform account")
     operations = host.add_parser("operation").add_subparsers(dest="sub", required=True)
     for action in ("show", "wait", "resume"):
         p = operations.add_parser(action)
@@ -858,7 +861,12 @@ def main(argv, cli_version, *, outer=False, planned_portable=False):
         return diagnose(args)
     if args.command == "host" and args.group == "oidc":
         preflight()
+        if args.sub != "retire-bootstrap-admin":
+            return oidc_admin(args)
         return {"schema": SCHEMA, "oidc_bootstrap_admin": harden_oidc(required=True)}
+    if args.command == "host" and args.group == "enrollment":
+        preflight()
+        return issue_host_enrollment()
     if args.command == "host":
         directory = opdir(args.id)
         if args.sub == "resume":

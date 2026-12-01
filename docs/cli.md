@@ -4,7 +4,7 @@ Use the portable `agentcapsule` binary on the administrator's workstation. A pla
 
 | Responsibility | Entry point | Where authorization is checked |
 |---|---|---|
-| Install, upgrade, inspect host services, archive and restore | `install`, `update`, `host`, `archive`, `restore` | On the Linux host. `install` and `host pi enable` can request sudo in a local terminal. Run other host operations as root locally or through `--ssh USER@HOST` with noninteractive sudo |
+| Install, upgrade, inspect host services, archive and restore | `install`, `update`, `host`, `archive`, `restore` | On the Linux host. `install`, `host pi enable`, `host oidc` and `host enrollment` can request sudo in a local terminal. Run other host operations as root locally or through `--ssh USER@HOST` with noninteractive sudo |
 | Enroll an operator, create an organization, set quotas, approve a system image | Platform context over HTTPS | Platform credential and current revocation state |
 | Manage Acme, providers, deployments, MonApp and permissions | Organization context over HTTPS | Organization, role, scopes and effective assignments |
 | Accept an invitation, invoke an agent, read a result | MonApp's public HTTP contract | Member's verified OIDC identity and current rights |
@@ -51,7 +51,7 @@ agentcapsule login --key-file owner.pem
 agentcapsule team create --name Support --idempotency-key create-support
 ```
 
-A platform operator can rotate their session with `session renew` and invalidate it with `logout`. If an exchange response is lost, repeating the command recovers the credential already persisted privately on the workstation. Sessions renewed from one enrollment form a chain: revoking one (`session revoke ID`) revokes the sessions renewed from it, and no session of the chain lasts beyond 30 days after the enrollment. Then `session renew` answers 409 `expired`: issue a new enrollment on the host (`agentcapsule-admin issue-enrollment`) and log in again. Organization logout clears the local login. Membership and issuer revocation are separate server operations.
+A platform operator can rotate their session with `session renew` and invalidate it with `logout`. If an exchange response is lost, repeating the command recovers the credential already persisted privately on the workstation. Sessions renewed from one enrollment form a chain: revoking one (`session revoke ID`) revokes the sessions renewed from it, and no session of the chain lasts beyond 30 days after the enrollment. Then `session renew` answers 409 `expired`: issue a new enrollment with `agentcapsule host enrollment issue --ssh admin@host --output-file enrollment.token` and log in again with `login --enrollment-file enrollment.token` within 15 minutes. The command runs `agentcapsule-admin issue-enrollment` on the host for the installation's platform account and writes the single-use proof only to that new private file. Organization logout clears the local login. Membership and issuer revocation are separate server operations.
 
 ## Follow an invocation as it streams
 
@@ -120,7 +120,17 @@ The starter echoes text. For inference use an imported model-capable harness, re
 
 MonApp is the example client application for the fictional organization Acme. In this scenario a member signs in to MonApp and can use a personal assistant and the team's shared Support assistant. Substitute your application's name, issuer and callback URI when configuring your own environment. The command-line acceptance client exercises this user journey over HTTPS. [Acceptance client](../examples/monapp/verify.py)
 
-Configure the issuer, client and exact redirect URI. The platform operator approves the issuer and client ID for Acme first; until then registration answers 403 `application_client_not_approved`:
+With the bundled identity provider, the platform operator creates MonApp's client and its members from the workstation, without the Keycloak console. The client gets the settings of the bundled `monapp` client: a public client, code flow with S256 PKCE, the six application scopes, the `agentcapsule-api` audience, and the exact redirect URIs. Their origins may call the token endpoint from a browser. `user create` gives the member an enabled account and a verified email; `--temporary-password` asks for a new password at first sign-in. The CLI reads passwords on the workstation from a private file or standard input, never from the command line. Rerunning either command with the same settings reports `unchanged`. [Host commands](cli-host.md#identity-provider)
+
+```sh
+agentcapsule host oidc client create monapp --redirect-uri https://monapp.acme.test/signin/callback \
+  --ssh admin@host > monapp-client.json
+agentcapsule host oidc user create alice --email alice@acme.test --first-name Alice --last-name Martin \
+  --temporary-password --password-file alice-initial.txt --ssh admin@host
+fingerprint=$(jq -er '.signing_keys[0].key_fingerprint' monapp-client.json)
+```
+
+The client's answer gives the issuer and the fingerprint of each signing key in `signing_keys`. Hand the fingerprints to Acme's owner through a trusted channel. The platform operator approves the issuer and client ID for Acme first; until then registration answers 403 `application_client_not_approved`:
 
 ```sh
 agentcapsule --context platform-dev organization approve-client "$org" --file - --idempotency-key approve-monapp <<'JSON'
@@ -128,10 +138,11 @@ agentcapsule --context platform-dev organization approve-client "$org" --file - 
 JSON
 ```
 
-Put the registration document in `monapp.yaml` and the policy in `arrival.yaml`. Use the real pool, shared agent and team IDs. Give the backend access to the private registration output. Hand the developer the output of `app connection` after applying the policy. It includes the API origin, discovery URL, audience, client ID, redirects, PKCE method and authorized policy references. [Registration and policy examples](api/applications.md) · [Installation realm](../deploy/oidc/README.md)
+Put the registration document in `monapp.yaml` and the policy in `arrival.yaml`. Use the real pool, shared agent and team IDs. Leave `verification_keys` out of `monapp.yaml`: `app register` then reads the issuer's discovery document and keys over HTTPS, with `--issuer-ca` for a private CA. It prints the key ID and RFC 7638 fingerprint of each RS256 signing key and asks for confirmation in a terminal. Elsewhere, pass each fingerprint with `--key-fingerprint SHA256:...`. A missing, extra or unpublished fingerprint refuses the registration. A file with `verification_keys` is registered as written. Give the backend access to the private registration output. Hand the developer the output of `app connection` after applying the policy. It includes the API origin, discovery URL, audience, client ID, redirects, PKCE method, the scopes to request and each applied policy with its allowed teams and managers. A manager needs a policy ID and one of its teams to invite. [Registration and policy examples](api/applications.md) · [Handoff schema](api/app-connection.schema.json) · [Installation realm](../deploy/oidc/README.md)
 
 ```sh
-agentcapsule app register monapp --config monapp.yaml --output-file monapp-backend.json
+agentcapsule app register monapp --config monapp.yaml --issuer-ca oidc-ca.pem \
+  --key-fingerprint "$fingerprint" --output-file monapp-backend.json
 app=$(jq -er '.data.id' monapp-backend.json)
 policy=$(agentcapsule assignment-policy plan --file arrival.yaml | jq -er '.data.id')
 agentcapsule assignment-policy apply --plan "$policy"

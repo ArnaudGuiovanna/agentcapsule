@@ -48,7 +48,7 @@ class BinaryRollbackTests(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
         self.api = {"__name__": "host_test", "HELPER_SOURCE": b"test"}
-        for name in ("setup.py", "diagnose.py", "host.py"):
+        for name in ("setup.py", "diagnose.py", "oidcadmin.py", "host.py"):
             path = ROOT / "internal/hostops" / name
             exec(compile(path.read_bytes(), str(path), "exec"), self.api)
         self.state = self.root / "state"
