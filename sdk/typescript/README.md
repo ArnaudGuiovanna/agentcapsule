@@ -103,8 +103,9 @@ call rejects with the signal's reason.
 browser or on the application's server. Its token is the person's OIDC
 access token. It reaches what an application token may reach: the person's
 organization, the agents assigned to them, their invocations and files,
-invitations, and the requests their agents hold for approval.
-Administration (roles, teams, assignments, agents) stays in the CLI.
+invitations, the requests their agents hold for approval, and, for a
+manager, the teams they manage. Administration (roles, permissions, teams,
+assignments, agents) stays in the CLI.
 
 ### Configuration
 
@@ -139,10 +140,19 @@ each policy's `allowedTeams` and `managerIds` (`policies`).
 | `agent:content:read` | results, live events, download links |
 | `member:accept` | accepting an invitation |
 | `member:invite` | inviting members: managers only |
+| `managed-team:read` | a manager's teams, their agents and access (v0.1.22) |
+| `managed-member:read` | the members of a manager's teams (v0.1.22) |
+| `managed-member:manage` | moving a manager's member to another of their teams, or recording their departure (v0.1.22) |
 
 `PERSON_SCOPES` holds the first seven, and every sign-in asks for them.
 `startSignIn({ manager: true })` adds `MANAGER_SCOPE`, `member:invite`; the
 API also requires the manager in the policy's `manager_ids`.
+`startSignIn({ managerArea: true })` adds `MANAGER_AREA_SCOPES`, the last
+three, which the API honours only for a person an applied policy names in
+`manager_ids`. Scopes listed in `scopes` or in the app connection wait for
+those sign-ins. The identity provider must offer them to the client
+(`host oidc realm update`, then `host oidc client create NAME --update`,
+with the bundled realm).
 
 ### Sign-in in a browser
 
@@ -380,6 +390,32 @@ const ready = await client.waitForActivation(activation.id, { onUpdate: (a) => p
 `waitForActivation` waits the interval the API gives while `preparing` or
 `waiting_capacity`, and throws `ActivationFailedError` for `failed` or
 `disabled`.
+
+### Manager area
+
+Since v0.1.22 ([ADR 027](../../docs/adr/027-manager-area.md)). A person named
+in an applied policy's `manager_ids` manages that policy's allowed teams,
+for this application. After a sign-in with `managerArea: true`:
+
+```ts
+const teams = await client.listManagedTeams(); // 403 for a person who manages none
+for await (const member of client.listManagedMembers(teams[0].id)) {
+  show(member.email, member.state, member.manager);
+}
+for await (const agent of client.listManagedAgents(teams[0].id)) {
+  show(agent.name, agent.state, agent.access); // the team's and its members' assignments
+}
+await client.transferMember(member.activation_id, { version: member.version + 1, team_id: otherTeamId });
+await client.disableMember(member.activation_id, { version: member.version + 1 }); // the member's departure
+```
+
+The API reads the managed teams at each request. A team or an activation
+outside them answers 404. A manager cannot act on themself or on another
+manager (`member.manager`), and moves a member only to a team they manage
+(403). Send the activation's next `version`: a 409 means another event came
+first, so read the members again. A departure cannot be undone. No method
+shows an invocation, a result or a file of a member. Pages hold 1 to 100
+items. An older installation throws `FeatureUnavailableError`.
 
 ### Held requests
 

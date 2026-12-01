@@ -13,6 +13,11 @@ the tenant; no request parameter can select another organization.
 | POST /v1/members/{id}/role | `{"role":"agent_user"}` | 200 Member | `member:manage`; target policy |
 | POST /v1/members/{id}/revoke | `{}` | 200 Member | `member:manage`; target policy |
 
+An application's token never reaches these routes. A manager named in an
+application's policy reads the e-mail and state of the members of the teams
+they manage through the application's own routes
+([applications.md](applications.md#manage-a-team-from-the-application)).
+
 Member contains `principal_id`, `issuer`, `subject`, `display_name`, `role`,
 `status` and `created_at`. Status describes the membership (`active` or
 `revoked`). Listing includes revoked human memberships, ordered by principal ID.

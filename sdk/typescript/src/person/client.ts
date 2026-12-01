@@ -229,8 +229,8 @@ async function bytesOf(data: AttachmentFile["data"]): Promise<Uint8Array<ArrayBu
  * The client of the person signed in to the application, in a browser or on
  * the application's server: its token is the person's OIDC access token, and
  * every call is checked by the platform against that person's rights. It
- * offers what an application token may do (six scopes), and nothing that
- * administers the organization.
+ * offers what an application token may do, and nothing that administers the
+ * organization but a manager's own teams (ADR 027).
  */
 export class AgentCapsule extends BaseClient {
   /** The default application of the invitation and activation calls. */
