@@ -289,7 +289,8 @@ source address, shared by everyone behind one NAT.
 | `listAgents()`, `listAgentsPage()`, `getAgent(id)` | `GET /v1/agents`, `GET /v1/agents/{id}` |
 | `getAgentCapabilities(id)`, `getAgentDirectory(id)`, `getAgentInbound(id)` | `GET /v1/agents/{id}/capabilities`, `/directory`, `/inbound` |
 | `invoke(agentId, input)` | `POST /v1/agents/{id}/invocations` |
-| `getInvocation(id)`, `listInvocations(agentId, {state})`, `listInvocationsPage(...)` | `GET /v1/invocations/{id}`, `GET /v1/agents/{id}/invocations` |
+| `getInvocation(id)`, `listInvocations(agentId, {state, conversationId})`, `listInvocationsPage(...)` | `GET /v1/invocations/{id}`, `GET /v1/agents/{id}/invocations` |
+| `listConversations(agentId)`, `listConversationsPage(...)` | `GET /v1/agents/{id}/conversations` (v0.1.22) |
 | `cancelInvocation(id)` | `POST /v1/invocations/{id}/cancel` |
 | `waitForInvocation(id)` | polls `GET /v1/invocations/{id}` |
 | `getResult(id)`, `createResultLink(id)` | `GET /v1/invocations/{id}/result`, `POST .../result/link` |
@@ -319,8 +320,31 @@ for await (const event of stream) {
 ```
 
 `invoke` takes text, or `{content, attachments, ttl_seconds, run_at,
-work_timeout_seconds}` with text and JSON parts. 202 means durably accepted,
-never processed.
+work_timeout_seconds, conversation_id}` with text and JSON parts. 202 means
+durably accepted, never processed.
+
+### Conversations
+
+From v0.1.22, a label groups the person's invocations of an agent into
+conversations that every device of the person lists. `newConversationId()`
+makes a new, unguessable label; pass it as `conversation_id` with each
+message of the conversation.
+
+```ts
+const conversation = newConversationId();
+await client.invoke(agentId, { conversation_id: conversation, content: [{ type: "text", text: "Hello" }] });
+for await (const c of client.listConversations(agentId)) sidebar.add(c.conversation_id, c.last_invocation_at, c.last_state);
+for await (const inv of client.listInvocations(agentId, { conversationId: conversation })) history.add(inv);
+```
+
+The list is metadata: the label, the first and last invocation, their count
+and the last one's state, never content or a title. Derive a title from an
+invocation the person may read, such as the first one's result, and keep it.
+The agent does not receive the label: an agent that keeps one history per
+conversation reads it from the content, as the Pi agent does
+([Pi conversations](../../examples/pi-agent/README.md#conversations)).
+On an older installation, a label, the `conversationId` filter and the
+conversation list raise `FeatureUnavailableError` before sending anything.
 
 `follow` reads the stream with `fetch` and gives typed events: `state` (a
 repeated one is given once), `delta`, `step`, `reset`, `truncated` and
