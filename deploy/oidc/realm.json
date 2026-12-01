@@ -13,6 +13,8 @@
   "quickLoginCheckMilliSeconds": 1000,
   "minimumQuickLoginWaitSeconds": 60,
   "accessTokenLifespan": 300,
+  "revokeRefreshToken": true,
+  "refreshTokenMaxReuse": 0,
   "clientScopes": [
     {
       "name": "org:read",
@@ -106,8 +108,12 @@
       "redirectUris": [
         "${MONAPP_REDIRECT_URI}"
       ],
+      "webOrigins": [
+        "+"
+      ],
       "attributes": {
-        "pkce.code.challenge.method": "S256"
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "+"
       },
       "defaultClientScopes": [
         "email"

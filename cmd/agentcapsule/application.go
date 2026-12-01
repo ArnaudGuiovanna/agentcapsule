@@ -15,17 +15,29 @@ type appKey struct {
 	Kty, Kid, N, E string
 }
 
-type registration struct {
-	ID               string   `json:"id"`
-	Tenant           string   `json:"tenant_id"`
-	Issuer           string   `json:"issuer"`
-	ClientID         string   `json:"client_id"`
-	Audience         string   `json:"audience"`
-	RedirectURIs     []string `json:"redirect_uris"`
-	Policies         []string `json:"policy_ids"`
-	Status           string   `json:"status"`
-	VerificationKeys []appKey `json:"verification_keys"`
+// appPolicy is what a manager needs to invite: the policy and its teams.
+type appPolicy struct {
+	ID           string   `json:"id"`
+	AllowedTeams []string `json:"allowed_teams"`
+	ManagerIDs   []string `json:"manager_ids"`
 }
+
+type registration struct {
+	ID               string      `json:"id"`
+	Tenant           string      `json:"tenant_id"`
+	Issuer           string      `json:"issuer"`
+	ClientID         string      `json:"client_id"`
+	Audience         string      `json:"audience"`
+	RedirectURIs     []string    `json:"redirect_uris"`
+	Policies         []string    `json:"policy_ids"`
+	PolicyDetails    []appPolicy `json:"policies"`
+	Status           string      `json:"status"`
+	VerificationKeys []appKey    `json:"verification_keys"`
+}
+
+// appScopes are the scopes a signed-in member's client requests: the
+// identity, then the six an application token can carry.
+var appScopes = []string{"openid", "email", "org:read", "agent:read", "agent:invoke", "agent:content:read", "member:accept", "member:invite"}
 
 func (a registration) discoveryURL() string {
 	return strings.TrimRight(a.Issuer, "/") + "/.well-known/openid-configuration"
@@ -41,11 +53,21 @@ func (cli console) applicationCommand(ctx context.Context, a action, c connectio
 	if a.name == "app verify" {
 		return cli.verifyApplication(ctx, app, issuerCA, r.RequestID)
 	}
-	// Select public fields for the developer handoff, including for disabled registrations.
-	return cli.print(map[string]any{"api_url": c.URL, "application_id": app.ID, "organization_id": app.Tenant, "issuer": app.Issuer,
+	// Select public fields for the developer handoff, including for disabled
+	// registrations (docs/api/app-connection.schema.json).
+	handoff := map[string]any{"api_url": c.URL, "application_id": app.ID, "organization_id": app.Tenant, "issuer": app.Issuer,
 		"discovery_url": app.discoveryURL(), "client_id": app.ClientID, "audience": app.Audience,
 		"redirect_uris": app.RedirectURIs, "policy_ids": app.Policies, "status": app.Status,
-		"response_type": "code", "code_challenge_method": "S256"}, r.RequestID)
+		"response_type": "code", "code_challenge_method": "S256", "scopes": appScopes}
+	if app.PolicyDetails != nil {
+		for _, pol := range app.PolicyDetails {
+			if pol.ID == "" || pol.AllowedTeams == nil || pol.ManagerIDs == nil {
+				return errors.New("invalid application connection response")
+			}
+		}
+		handoff["policies"] = app.PolicyDetails
+	}
+	return cli.print(handoff, r.RequestID)
 }
 
 func httpsEndpoint(raw string) bool {
@@ -97,46 +119,12 @@ func (cli console) verifyApplication(ctx context.Context, app registration, ca, 
 		return err
 	}
 	defer h.CloseIdleConnections()
-	var meta struct {
-		Issuer        string   `json:"issuer"`
-		Authorization string   `json:"authorization_endpoint"`
-		Token         string   `json:"token_endpoint"`
-		JWKS          string   `json:"jwks_uri"`
-		ResponseTypes []string `json:"response_types_supported"`
-		Grants        []string `json:"grant_types_supported"`
-		Challenges    []string `json:"code_challenge_methods_supported"`
-	}
-	if err := getIssuerDocument(ctx, h, app.discoveryURL(), &meta); err != nil {
-		return fmt.Errorf("OIDC discovery: %w", err)
-	}
-	if meta.Issuer != app.Issuer {
-		return errors.New("OIDC discovery issuer differs from the registration")
-	}
-	if !httpsEndpoint(meta.Authorization) || !httpsEndpoint(meta.Token) || !httpsEndpoint(meta.JWKS) {
-		return errors.New("OIDC discovery requires HTTPS authorization, token and JWKS endpoints")
-	}
-	if !slices.Contains(meta.ResponseTypes, "code") || (meta.Grants != nil && !slices.Contains(meta.Grants, "authorization_code")) {
-		return errors.New("OIDC discovery does not support the authorization code flow")
-	}
-	pkce := "unadvertised"
-	if meta.Challenges != nil {
-		if !slices.Contains(meta.Challenges, "S256") {
-			return errors.New("OIDC discovery excludes S256 PKCE")
-		}
-		pkce = "S256"
-	}
-	var jwks struct {
-		Keys []struct {
-			appKey
-			Alg, Use string
-			Ops      []string `json:"key_ops"`
-		} `json:"keys"`
-	}
-	if err := getIssuerDocument(ctx, h, meta.JWKS, &jwks); err != nil {
-		return fmt.Errorf("OIDC JWKS: %w", err)
+	pkce, keys, err := discoverIssuer(ctx, h, app.Issuer)
+	if err != nil {
+		return err
 	}
 	published := make(map[appKey]bool)
-	for _, key := range jwks.Keys {
+	for _, key := range keys {
 		if key.Kty == "RSA" && key.Kid != "" && key.N != "" && key.E != "" && (key.Alg == "" || key.Alg == "RS256") && (key.Use == "" || key.Use == "sig") &&
 			(key.Ops == nil || slices.Contains(key.Ops, "verify")) {
 			published[key.appKey] = true

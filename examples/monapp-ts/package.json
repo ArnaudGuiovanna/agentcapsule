@@ -1,0 +1,24 @@
+{
+  "name": "monapp-ts-acceptance",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The MonApp acceptance client on the TypeScript SDK: the signed-in person and the application's server through @agentcapsule/sdk.",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22.19"
+  },
+  "scripts": {
+    "build": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.json",
+    "test": "npm run build && node --test dist/test/*.test.js",
+    "scenario": "node dist/src/prepare.js",
+    "verify": "node dist/src/verify.js"
+  },
+  "dependencies": {
+    "@agentcapsule/sdk": "file:../../sdk/typescript"
+  },
+  "devDependencies": {
+    "@types/node": "20.19.43",
+    "typescript": "5.9.3"
+  }
+}

@@ -170,7 +170,7 @@ func TestInvocationEventsRevokeAndCapacity(t *testing.T) {
 	f.must(t, "owner", "POST", "/v1/agents/"+f.ids["agent"]+"/assignments/"+assignment+"/revoke", "{}", 200, nil)
 	for _, read := range readers {
 		body, err := io.ReadAll(read)
-		if err != nil || !strings.HasSuffix(string(body), "event: revoked\ndata: {}\n\n") {
+		if err != nil || !strings.HasSuffix(string(body), "event: revoked\ndata: {\"reason\":\"access_changed\"}\n\n") {
 			t.Fatal("live revocation", string(body), err)
 		}
 	}

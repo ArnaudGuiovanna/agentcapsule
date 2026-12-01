@@ -364,9 +364,10 @@ func (s *Store) Ready(ctx context.Context) error {
 	return checkMigrationLedger(ctx, tx, controlPlaneMigrations)
 }
 
-// ReadyForRestoreTest also accepts the intact v0.1.5 ledger. Before an
-// upgrade the target's read-only verifier checks the source backups before
-// any migration runs. Migration 86 changes only idle-watch write privileges.
+// ReadyForRestoreTest also accepts the intact ledger of the release before.
+// Before an upgrade the target's read-only verifier checks the source
+// backups before any migration runs. Migration 87 only adds
+// app_activations.invitation_id, which the verifier never reads.
 func (s *Store) ReadyForRestoreTest(ctx context.Context) error {
 	tx, err := s.begin(ctx)
 	if err != nil {
@@ -377,7 +378,7 @@ func (s *Store) ReadyForRestoreTest(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if applied < len(controlPlaneMigrations) && !(applied == 85 && len(controlPlaneMigrations) == 86) {
+	if applied < len(controlPlaneMigrations) && !(applied == 86 && len(controlPlaneMigrations) == 87) {
 		return fmt.Errorf("%w: unsupported restore-test schema %d", ErrMigrationHistory, applied)
 	}
 	return nil

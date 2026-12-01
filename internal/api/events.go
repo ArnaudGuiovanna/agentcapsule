@@ -243,6 +243,19 @@ func (s *subscriber) read(ctx context.Context) (controlplane.OutputStreamView, e
 func lostRights(err error) bool {
 	return errors.Is(err, controlplane.ErrForbidden) || errors.Is(err, controlplane.ErrNotFound) || errors.Is(err, controlplane.ErrAuthentication)
 }
+
+// revoked is the data of the revoked event (SDK-07): credential_expired
+// when the caller's credential reached its exp, by PostgreSQL's clock, so
+// that its client signs in again and resumes; access_changed otherwise.
+func revoked(err error) any {
+	reason := "access_changed"
+	if errors.Is(err, controlplane.ErrCredentialExpired) {
+		reason = "credential_expired"
+	}
+	return struct {
+		Reason string `json:"reason"`
+	}{reason}
+}
 func (s *subscriber) page(ctx context.Context, v controlplane.OutputStreamView, policy <-chan struct{}) (more, finished bool, err error) {
 	if v.State != s.state || s.pos.attempt != v.Attempt {
 		if err = s.writer.write("state", "", map[string]any{"state": v.State, "attempt": v.Attempt}); err != nil {
@@ -424,7 +437,7 @@ func (s *Server) followEvents(ctx context.Context, w http.ResponseWriter, sub *s
 		more, finished, e := sub.page(ctx, view, policy)
 		if e != nil || finished {
 			if lostRights(e) {
-				_ = sub.writer.write("revoked", "", struct{}{})
+				_ = sub.writer.write("revoked", "", revoked(e))
 			}
 			return
 		}
@@ -448,7 +461,7 @@ func (s *Server) followEvents(ctx context.Context, w http.ResponseWriter, sub *s
 		view, err = sub.read(ctx)
 		if err != nil {
 			if lostRights(err) {
-				_ = sub.writer.write("revoked", "", struct{}{})
+				_ = sub.writer.write("revoked", "", revoked(err))
 			}
 			return
 		}

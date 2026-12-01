@@ -24,6 +24,13 @@ var (
 	ErrInProgress     = errors.New("idempotent operation is in progress")
 )
 
+// ErrCredentialExpired and ErrActivationRequired are ErrAuthentication too
+// (identity/current.go).
+var (
+	ErrCredentialExpired  = identity.ErrCredentialExpired
+	ErrActivationRequired = identity.ErrActivationRequired
+)
+
 // Principal comes exclusively from Authenticate. HTTP request fields must never
 // populate it. Administrative service identities do not represent a data owner.
 type Principal struct {

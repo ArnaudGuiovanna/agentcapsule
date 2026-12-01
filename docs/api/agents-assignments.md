@@ -16,6 +16,9 @@ An agent belongs to **exactly one** domain (constraint `agents_one_domain`):
 The legacy paths (`/v1/agents` with an `acp_` token, wake, sleep, deletion,
 operations) filter on `tenant_id IS NULL`: a legacy service never sees, wakes or
 deletes a tenant agent. A tenant principal never reaches the legacy lists.
+The contract lists the `acp_` bearer only on the legacy domain's own routes,
+marked `deprecated`, tagged `legacy` and `x-agentcapsule-domain: legacy`; on
+these shared paths it describes the tenant domain alone.
 
 ## Routes (delegated JWT)
 
@@ -209,7 +212,7 @@ request IDs on the communication diagnostics route for consent and delivery deta
 Idempotency of `/invocations` is distinct from that of `/messages`: the same key
 on the two routes never replays the response of the other form. Same key and
 same content replays the initial response; same key and different content
-answers 409.
+answers 422 `idempotency_key_reused`.
 
 ### Text and JSON content (EXT-001)
 
@@ -652,7 +655,11 @@ On reconnect, send the last received event ID in `Last-Event-ID`
 an inline result starts its retention clock.
 
 The server rechecks access on policy changes and every ten seconds. A
-`revoked` event ends the subscription. Idle streams receive a heartbeat
+`revoked` event ends the subscription. Its data says why:
+`{"reason":"credential_expired"}` when the caller's token reached its
+`exp`, by PostgreSQL's clock: sign in again, then reconnect with
+`Last-Event-ID`; `{"reason":"access_changed"}` otherwise. Servers before
+v0.1.19 send `{}`. Idle streams receive a heartbeat
 every 15 seconds. Reconnect after the server's 15-minute deadline.
 
 ## Directory publication (INT-02)

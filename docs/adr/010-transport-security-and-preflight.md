@@ -331,3 +331,20 @@ the jails' mount (devices and execution allowed) and pins the jailer and
 Firecracker at its own start, which it refuses otherwise. The other
 mandatory checks stay the worker's. A worker with a `helper` section refuses
 to run as root (`worker_runs_as_its_account_not_root`).
+
+## Changes for the SDK APP
+
+### Realm administration from the host helper (audit SDK-02)
+
+`agentcapsule host oidc` creates application clients and members and applies
+the realm's settings through the same loopback administration, as root on
+the host: an application is linked without the console. It signs in with the
+bootstrap administrator while `oidc.env` holds it, then with a named
+permanent administrator. The workstation reads that administrator's
+password, and a member's, from a private file or standard input and sends
+them inside the helper program over SSH (`HELPER_INPUT`), never as an
+argument, so no process listing or log on either side shows them. Clients
+get the bundled `monapp` client's settings, with web origins and post-logout
+redirect URIs `+` (the redirect URIs); the realm makes refresh tokens
+single-use. Keycloak imports the realm at its first start only, so an
+earlier installation gets the realm settings with `host oidc realm update`.
