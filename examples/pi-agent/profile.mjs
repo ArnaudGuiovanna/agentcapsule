@@ -1,9 +1,9 @@
 // Entry point for a job-json adapter command. Only a typed control part from
 // a direct invocation can select a model profile. Settings live for one run.
 import { createHash } from "node:crypto";
-import { access, mkdir, mkdtemp, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
+import { access, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { runPi } from "./stream.mjs";
 
@@ -55,12 +55,35 @@ export function parseJob(job) {
   if (control.action === "status" && fields.length === 0 && parts.length === 1) {
     return { status: true, ...label };
   }
+  if (control.action === "history") return historyControl(control, fields, parts, label);
   if (control.action !== "invoke" || parts.length < 2
       || (fields.length !== 0 && (fields.length !== 4 || !profileKeys.every(key => Object.hasOwn(control, key))))) {
     throw new Error("Pi invocation needs a model profile and a prompt");
   }
   const text = parts.slice(1).map(p => p.type === "text" ? p.text : JSON.stringify(p.json)).join("\n\n");
   return { profile: fields.length ? checkedProfile(control) : defaults, ...label, text };
+}
+
+// A history cursor is the ID of a Pi session entry: 8 hex digits or a UUID.
+const historyCursor = /^[A-Za-z0-9_-]{1,64}$/;
+
+function historyControl(control, fields, parts, label) {
+  const paging = fields.filter(key => key === "before" || key === "limit");
+  const profile = fields.filter(key => !paging.includes(key));
+  if (label.conversation === undefined || parts.length !== 1
+      || (profile.length !== 0 && (profile.length !== 4 || !profileKeys.every(key => Object.hasOwn(control, key))))) {
+    throw new Error("Pi history needs a conversation and no prompt");
+  }
+  const input = { history: true, profile: profile.length ? checkedProfile(control) : defaults, ...label, limit: 100 };
+  if (Object.hasOwn(control, "before")) {
+    if (typeof control.before !== "string" || !historyCursor.test(control.before)) throw new Error("invalid Pi history cursor");
+    input.before = control.before;
+  }
+  if (Object.hasOwn(control, "limit")) {
+    if (!Number.isInteger(control.limit) || control.limit < 1 || control.limit > 200) throw new Error("invalid Pi history limit");
+    input.limit = control.limit;
+  }
+  return input;
 }
 
 const reasonValues = ["manual", "threshold", "overflow"];
@@ -84,8 +107,140 @@ async function lastCompaction(path) {
   }
 }
 
+// The adapter cuts an answer at 30 KiB with a note. A history page stays
+// under 28 KiB.
+const historyBudget = 28 * 1024;
+
+// The session that Pi's --continue resumes: the most recently modified
+// session file whose header names the workspace.
+async function continuedSession(dir, workspace) {
+  let names;
+  try {
+    names = (await readdir(dir)).filter(name => name.endsWith(".jsonl"));
+  } catch (error) {
+    if (error.code === "ENOENT") return null;
+    throw error;
+  }
+  const files = await Promise.all(names.map(async name => ({ path: join(dir, name), mtime: (await stat(join(dir, name))).mtimeMs })));
+  files.sort((a, b) => b.mtime - a.mtime);
+  for (const { path } of files) {
+    // Pi skips a line that does not parse, and so does this reader.
+    const entries = (await readFile(path, "utf8")).split("\n").flatMap(line => {
+      try {
+        return line.trim() ? [JSON.parse(line)] : [];
+      } catch {
+        return [];
+      }
+    });
+    const header = entries[0];
+    if (header?.type === "session" && typeof header.cwd === "string" && header.cwd && resolve(header.cwd) === resolve(workspace)) {
+      return entries.slice(1);
+    }
+  }
+  return null;
+}
+
+// Pi's context follows parentId from the last entry back to the root. A
+// branch the session left is not part of the conversation.
+function activePath(entries) {
+  const byId = new Map(entries.map(entry => [entry?.id, entry]));
+  const path = [];
+  const seen = new Set();
+  for (let entry = entries.at(-1); entry && typeof entry.id === "string" && !seen.has(entry.id); entry = byId.get(entry.parentId)) {
+    seen.add(entry.id);
+    path.push(entry);
+  }
+  return path.reverse();
+}
+
+const textOf = content => typeof content === "string" ? content
+  : Array.isArray(content) ? content.map(part => part?.type === "text" && typeof part.text === "string" ? part.text : "").join("") : "";
+
+function entryTime(entry) {
+  const time = new Date(entry.timestamp ?? entry.message?.timestamp ?? NaN);
+  return Number.isNaN(time.getTime()) ? null : time.toISOString();
+}
+
+// One message per prompt and one per answer. Only text is public, as in
+// stream.mjs: an answer joins the text of the assistant messages after its
+// prompt, as the invocation returned it. Reasoning, tool calls and results,
+// compaction summaries, extension messages and system prompts stay out.
+function transcript(path) {
+  const messages = [];
+  let answer;
+  for (const entry of path) {
+    const message = entry.type === "message" ? entry.message : undefined;
+    if (message?.role === "user") {
+      answer = undefined;
+      messages.push({ id: entry.id, role: "user", text: textOf(message.content), at: entryTime(entry) });
+    } else if (message?.role === "assistant") {
+      if (!answer) messages.push(answer = { id: entry.id, role: "assistant", text: "", at: null });
+      const text = textOf(message.content);
+      if (text) {
+        answer.text += text;
+        answer.at = entryTime(entry);
+      }
+    }
+  }
+  return messages.filter(message => message.role === "user" || message.text);
+}
+
+// Cut a message that alone exceeds a page, on a character boundary.
+function cutToFit(item, room) {
+  const fits = text => Buffer.byteLength(JSON.stringify({ ...item, text, truncated: true })) <= room;
+  const prefix = n => item.text.slice(0, /[\uD800-\uDBFF]/.test(item.text[n - 1] ?? "") ? n - 1 : n);
+  let low = 0;
+  let high = Math.min(item.text.length, room);
+  while (low < high) {
+    const middle = Math.ceil((low + high) / 2);
+    if (fits(prefix(middle))) low = middle;
+    else high = middle - 1;
+  }
+  return { ...item, text: prefix(low), truncated: true };
+}
+
+// Never runs Pi: the person's and the agent's text of one conversation, read
+// from the session file that invoke continues for this profile.
+async function readHistory(home, { profile, conversation, before, limit }) {
+  const result = { version: 1, conversation, messages: [], before: null, compacted: false };
+  const key = createHash("sha256").update(JSON.stringify([profile.provider, profile.alias, conversation])).digest("hex");
+  const entries = await continuedSession(join(home, "pi-conversations", key), join(home, "workspace"));
+  if (!entries) return result;
+  const path = activePath(entries);
+  result.compacted = path.some(entry => entry.type === "compaction");
+  const messages = transcript(path);
+  const end = before === undefined ? messages.length : messages.findIndex(message => message.id === before);
+  // Newest first, under the budget with the longest cursor and a newline.
+  const room = historyBudget - 1 - Buffer.byteLength(JSON.stringify({ ...result, before: "x".repeat(64), compacted: false }));
+  const page = [];
+  let used = 0;
+  let first = end;
+  for (let i = end - 1; i >= 0 && page.length < limit; i--) {
+    const { role, text, at } = messages[i];
+    const item = { role, text, at, truncated: false };
+    const size = Buffer.byteLength(JSON.stringify(item)) + (page.length ? 1 : 0);
+    if (used + size > room) {
+      if (page.length === 0) {
+        page.push(cutToFit(item, room));
+        first = i;
+      }
+      break;
+    }
+    page.push(item);
+    used += size;
+    first = i;
+  }
+  result.messages = page.reverse();
+  result.before = page.length && first > 0 ? messages[first].id : null;
+  return result;
+}
+
 export async function runJob(job, { home = process.env.HOME, pi = join(image, "release/node_modules/.bin/pi") } = {}) {
   const input = parseJob(job);
+  if (input.history) {
+    process.stdout.write(JSON.stringify(await readHistory(home, input)) + "\n");
+    return 0;
+  }
   const state = join(home, ".pi-agent");
   const conversationKey = input.conversation === undefined ? undefined
     : createHash("sha256").update(input.conversation).digest("hex");
