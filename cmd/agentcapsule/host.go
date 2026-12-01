@@ -85,7 +85,7 @@ Manage the bundled Keycloak realm "agentcapsule" on the host, as root.
 
   client create NAME --redirect-uri URI [--redirect-uri URI ...] [--update]
       Create a public application client with the bundled monapp client's
-      settings: code flow with S256 PKCE only, the six application scopes on
+      settings: code flow with S256 PKCE only, the application scopes on
       request, the agentcapsule-api audience. The origins of its redirect
       URIs may call the token endpoint from a browser, and its redirect URIs
       are its post-logout redirects. An identical client reports unchanged;
@@ -95,7 +95,8 @@ Manage the bundled Keycloak realm "agentcapsule" on the host, as root.
   client list
   realm update
       Apply the bundled realm's brute-force detection and single-use
-      refresh tokens to a realm imported from an earlier release.
+      refresh tokens, and declare the application scopes it lacks, to a
+      realm imported from an earlier release.
   user create USERNAME --email EMAIL --password-file FILE|-
       [--temporary-password] [--first-name NAME --last-name NAME] [--update]
       Create an enabled member with a verified email. --temporary-password

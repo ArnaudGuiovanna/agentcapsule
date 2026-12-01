@@ -30,7 +30,8 @@ RFC_N = ("0vx7agoebGcQSuuPiLJXZptN9nndrQmbXEps2aiAFbWhM78LhWx4cbbfAAtVT86zwu1RK7
 RFC_THUMBPRINT = "SHA256:NzbLsXh8uDCcd-6MNwXF4W_7noWXFZAfHkxZsRGC9Xs"
 SMALL_N = base64.urlsafe_b64encode((1 << 1023 | 1).to_bytes(128, "big")).decode().rstrip("=")
 PASSWORD = "member-secret-1"  # gitleaks:allow test fixture, not a credential
-SCOPES = ("email", "profile", "org:read", "agent:read", "agent:invoke", "agent:content:read", "member:accept", "member:invite")
+SCOPES = ("email", "profile", "org:read", "agent:read", "agent:invoke", "agent:content:read", "member:accept", "member:invite",
+          "managed-team:read", "managed-member:read", "managed-member:manage")
 
 
 class FakeKeycloak(http.server.BaseHTTPRequestHandler):
@@ -77,8 +78,14 @@ class FakeKeycloak(http.server.BaseHTTPRequestHandler):
         if not url.path.startswith(REALM + "/"):
             return self.reply(404)
         rest = parts[4:]
+        if rest == ["client-scopes"] and self.command == "POST":
+            if body["name"] in s["scopes"]:
+                return self.reply(409)
+            s["scopes"].append(body["name"])
+            s["scope_bodies"].append(body)
+            return self.reply(201)
         if rest == ["client-scopes"]:
-            return self.reply(200, [dict(id="cs-" + n, name=n) for n in SCOPES])
+            return self.reply(200, [dict(id="cs-" + n, name=n) for n in s["scopes"]])
         if rest == ["clients"] and self.command == "GET":
             name = query.get("clientId", [None])[0]
             return self.reply(200, [self.client_rep(c) for c in s["clients"].values() if name in (None, c["clientId"])])
@@ -178,6 +185,7 @@ class OIDCAdminTests(HelperTest):
         super().setUp()
         self.kc = dict(admins={"operator": "bootstrap-secret", "ops-admin": "permanent-secret"},  # gitleaks:allow test fixture
                        clients={}, users={}, calls=[], bodies=[], logouts=[], added_default_scopes=[],
+                       scopes=list(SCOPES), scope_bodies=[],
                        realm=dict(self.api["BRUTE_FORCE"], realm="agentcapsule", revokeRefreshToken=False, refreshTokenMaxReuse=0),
                        jwks=[dict(kty="RSA", use="sig", alg="RS256", kid="rfc", n=RFC_N, e="AQAB"),
                              dict(kty="RSA", use="enc", alg="RSA-OAEP", kid="enc", n=RFC_N, e="AQAB"),
@@ -234,7 +242,7 @@ class OIDCAdminTests(HelperTest):
         self.assertEqual(client["attributes"]["post.logout.redirect.uris"], "+")
         self.assertEqual(client["webOrigins"], ["+"])
         self.assertEqual(client["default"], ["email"])
-        self.assertEqual(len(client["optional"]), 6)
+        self.assertEqual(len(client["optional"]), 9)
         self.assertEqual({m["protocolMapper"] for m in client["mappers"]}, {"oidc-audience-mapper", "oidc-sub-mapper"})
         self.kc["calls"].clear()
         again = self.run_helper(["host", "oidc", "client", "create", "web", "--redirect-uri", uris[2],
@@ -294,6 +302,34 @@ class OIDCAdminTests(HelperTest):
         self.assertEqual(self.run_helper(["host", "oidc", "realm", "update"])["status"], "unchanged")
         self.assertEqual(self.mutations(), [])
         self.assertIs(self.api["oidc_client_create"](self.token, "web", ["https://app.example.net/cb"])["refresh_token_rotation"], True)
+
+    def test_realm_update_declares_the_application_scopes_once(self):
+        # A realm imported from a release before the manager scopes (ADR 027).
+        # A realm and a client from a release before the manager scopes (ADR 027).
+        older = ("managed-team:read", "managed-member:read", "managed-member:manage")
+        self.kc["realm"]["revokeRefreshToken"] = True
+        self.api["oidc_client_create"](self.token, "web", ["https://app.example.net/cb"])
+        client = next(iter(self.kc["clients"].values()))
+        client["optional"] = [n for n in client["optional"] if n not in older]
+        self.kc["scopes"] = [n for n in SCOPES if n not in older]
+        with self.assertRaisesRegex(ValueError, "the realm lacks the client scope managed-team:read"):
+            self.api["oidc_client_create"](self.token, "web", ["https://app.example.net/cb"], update=True)
+        result = self.run_helper(["host", "oidc", "realm", "update"])
+        self.assertEqual((result["status"], result["changed"], result["client_scopes_added"]), ("updated", [], list(older)))
+        self.assertEqual(self.kc["scope_bodies"], [dict(name=n, protocol="openid-connect", attributes={"include.in.token.scope": "true"})
+                                                   for n in older])
+        self.kc["calls"].clear()
+        again = self.run_helper(["host", "oidc", "realm", "update"])
+        self.assertEqual((again["status"], again["client_scopes_added"]), ("unchanged", []))
+        self.assertEqual(self.mutations(), [])
+        self.assertEqual(self.api["oidc_client_create"](self.token, "web", ["https://app.example.net/cb"], update=True)["status"], "updated")
+        self.assertEqual(sorted(client["optional"]), sorted(self.api["APP_OPTIONAL_SCOPES"]))
+
+    def test_realm_declares_every_application_scope(self):
+        realm = json.loads((ROOT / "deploy/oidc/realm.json").read_text())
+        declared = {s["name"]: s for s in realm["clientScopes"]}
+        for name in self.api["APP_OPTIONAL_SCOPES"]:
+            self.assertEqual({k: declared[name][k] for k in ("protocol", "attributes")}, self.api["APP_SCOPE"], name)
 
     def test_scopes_keycloak_adds_to_a_new_client_are_removed(self):
         self.kc["added_default_scopes"] = ["profile"]

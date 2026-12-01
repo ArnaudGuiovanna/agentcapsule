@@ -31,7 +31,7 @@
         "policy_ids": {"type": "array", "items": {"type": "string"}, "description": "Applied assignment policies."},
         "policies": {
           "type": "array",
-          "description": "Applied policies with what a manager needs to invite: the policy ID and one of its allowed teams. A signed-in member cannot read teams.",
+          "description": "Applied policies with what a manager needs to invite: the policy ID and one of its allowed teams. A signed-in member reads no team; a manager reads the teams they manage with managed-team:read (ADR 027).",
           "items": {"$ref": "#/$defs/policy"}
         },
         "status": {"enum": ["active", "disabled"]},
@@ -39,8 +39,9 @@
         "code_challenge_method": {"const": "S256"},
         "scopes": {
           "type": "array",
-          "description": "The scopes to request at sign-in.",
-          "items": {"enum": ["openid", "email", "org:read", "agent:read", "agent:invoke", "agent:content:read", "member:accept", "member:invite"]}
+          "description": "The scopes a sign-in may request. member:invite is for a manager's sign-in; managed-team:read, managed-member:read and managed-member:manage for a manager's area (ADR 027).",
+          "items": {"enum": ["openid", "email", "org:read", "agent:read", "agent:invoke", "agent:content:read", "member:accept", "member:invite",
+            "managed-team:read", "managed-member:read", "managed-member:manage"]}
         }
       }
     },

@@ -12,7 +12,7 @@ the workstation only.
 OIDC_REALM = "agentcapsule"
 # What the bundled `monapp` client sets (deploy/oidc/realm.json), for every
 # application client: a public browser client, code flow with S256 PKCE only,
-# the six application scopes on request, the API audience and the subject.
+# the application scopes on request, the API audience and the subject.
 # "+" stands for the redirect URIs: their origins may call the token
 # endpoint from a browser (CORS), and they are the post-logout redirects.
 APP_CLIENT = dict(protocol="openid-connect", enabled=True, publicClient=True, bearerOnly=False,
@@ -26,7 +26,11 @@ REALM_PROFILE = dict(BRUTE_FORCE, revokeRefreshToken=True, refreshTokenMaxReuse=
 APP_GRANTS_OFF = ("oauth2.device.authorization.grant.enabled", "oidc.ciba.grant.enabled",
                   "standard.token.exchange.enabled")
 APP_DEFAULT_SCOPES = ("email",)
-APP_OPTIONAL_SCOPES = ("org:read", "agent:read", "agent:invoke", "agent:content:read", "member:accept", "member:invite")
+APP_OPTIONAL_SCOPES = ("org:read", "agent:read", "agent:invoke", "agent:content:read", "member:accept", "member:invite",
+                       "managed-team:read", "managed-member:read", "managed-member:manage")
+# How the realm declares each application scope (realm.json): granted on
+# request, and named in the access token's scope claim.
+APP_SCOPE = dict(protocol="openid-connect", attributes={"include.in.token.scope": "true"})
 APP_MAPPERS = (
     dict(name="PaaS API audience", protocol="openid-connect", protocolMapper="oidc-audience-mapper",
          config={"included.custom.audience": "agentcapsule-api", "access.token.claim": "true", "id.token.claim": "false"}),
@@ -282,17 +286,31 @@ def realm_differences(token):
     return [k for k, v in REALM_PROFILE.items() if (realm or {}).get(k) != v]
 
 
+def missing_client_scopes(token):
+    """The application scopes the realm does not declare (email is Keycloak's own)."""
+    _, realm_scopes = realm_call(token, "GET", "/client-scopes", expect=(200,), what="client scope listing")
+    names = {s.get("name") for s in realm_scopes or []}
+    return [name for name in APP_OPTIONAL_SCOPES if name not in names]
+
+
 def oidc_realm_update(token):
     # The realm is imported at the first start only: an installation from
-    # an earlier realm.json gets these settings here.
+    # an earlier realm.json gets these settings and scopes here. A client
+    # offers a new scope after `client create NAME --update`.
     diff = realm_differences(token)
     if diff:
         realm_call(token, "PUT", "", body={k: REALM_PROFILE[k] for k in diff}, what="realm update")
         left = realm_differences(token)
         if left:
             raise ValueError("the identity provider kept other realm settings: " + ", ".join(left))
-    return dict(status="updated" if diff else "unchanged", changed=diff, refresh_token_rotation=True,
-                brute_force_protected=True)
+    added = missing_client_scopes(token)
+    for name in added:
+        realm_call(token, "POST", "/client-scopes", body=dict(APP_SCOPE, name=name), expect=(201,), what="client scope creation")
+    left = missing_client_scopes(token)
+    if left:
+        raise ValueError("the identity provider lacks the client scopes " + ", ".join(left))
+    return dict(status="updated" if diff or added else "unchanged", changed=diff, client_scopes_added=added,
+                refresh_token_rotation=True, brute_force_protected=True)
 
 
 def find_user(token, username):
