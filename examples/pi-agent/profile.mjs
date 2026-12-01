@@ -104,7 +104,7 @@ export async function runJob(job, { home = process.env.HOME, pi = join(image, "r
     const args = [pi, "--print", "--mode", "json", "--provider", p.provider,
       "--model", p.alias, "--no-extensions", "-e", join(image, "peers.mjs"),
       "--tools", "read,write,edit,bash,agent_discover,agent_ask,agent_request_status",
-      "--append-system-prompt", "Your writable workspace is the current directory. Shared read-only corpora are under /corpus, with INDEX.md in each mount. For peer requests use agent_ask. If consent is pending, report the request ID and use agent_request_status to retrieve its reply."];
+      "--append-system-prompt", await readFile(join(image, "instructions.md"), "utf8")];
     if (job.kind === "invocation") {
       // Preserve v0.1.5 sessions for its default alias. Other provider/alias
       // pairs have separate histories, including when a caller switches back.
