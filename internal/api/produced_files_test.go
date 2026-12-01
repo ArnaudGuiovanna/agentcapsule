@@ -24,6 +24,18 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
+// stopProducedVM records the VM of producedVM stopped, as its worker does,
+// so that another test's worker may boot the agent again.
+func stopProducedVM(t *testing.T, store *controlplane.Store, vm controlplane.VMCaller) {
+	t.Helper()
+	if err := store.BeginPlacementStop(t.Context(), vm.AgentID, vm.HostID, vm.Generation); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.ObservePlacementStopped(t.Context(), vm.AgentID, vm.HostID, vm.Generation, false); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // producedVM confirms a placement of agent, as a worker that booted it, and
 // gives the caller its platform calls come from.
 func producedVM(t *testing.T, store *controlplane.Store, agent string) controlplane.VMCaller {
@@ -307,11 +319,13 @@ func TestHTTPProducedFilesAreListedLinkedAndDownloaded(t *testing.T) {
 }
 
 // narrowServer serves s over TCP with small socket buffers, so that what the
-// handler wrote and the client has not read stays well under a segment.
-func narrowServer(t *testing.T, s *Server) (*httptest.Server, *http.Client) {
+// handler wrote and the client has not read stays well under a segment. A
+// write timeout other than 0 is the server's, as agentcapsule-api sets one.
+func narrowServer(t *testing.T, s *Server, writeTimeout time.Duration) (*httptest.Server, *http.Client) {
 	t.Helper()
 	server := httptest.NewUnstartedServer(s)
 	server.Listener = narrowListener{server.Listener}
+	server.Config.WriteTimeout = writeTimeout
 	server.Start()
 	t.Cleanup(server.Close)
 	dial := func(ctx context.Context, network, addr string) (net.Conn, error) {
@@ -354,8 +368,7 @@ func TestHTTPProducedFileIsStreamedWithBoundedMemory(t *testing.T) {
 	data := randomData(t, 40*wire.ProducedSegmentBytes+777)
 	sum := sha256.Sum256(data)
 	id := returnFiles(t, l.store, transit, vm, op, producedFile{"big.bin", data})[0]
-	server, client := narrowServer(t, l.server)
-	server.Config.WriteTimeout = time.Second
+	server, client := narrowServer(t, l.server, time.Second)
 
 	base := liveHeap()
 	res, err := client.Get(server.URL + mintFileLink(t, l.server, bob, op, id, "").URL)
@@ -440,7 +453,7 @@ func TestHTTPProducedFileDownloadEndsWhenItsTokenIsRevoked(t *testing.T) {
 	data := randomData(t, 20*wire.ProducedSegmentBytes)
 	id := returnFiles(t, l.store, transit, vm, op, producedFile{"export.csv", data})[0]
 	link := mintFileLink(t, l.server, issued.Token, op, id, "")
-	server, client := narrowServer(t, l.server)
+	server, client := narrowServer(t, l.server, 0)
 	res, err := client.Get(server.URL + link.URL)
 	if err != nil || res.StatusCode != 200 {
 		t.Fatal(res, err)
@@ -491,7 +504,7 @@ func TestHTTPProducedFileDownloadsAreBounded(t *testing.T) {
 	// A client that stops reading is let go after the stall bound.
 	producedDownloadStall = 2 * time.Second
 	defer func() { producedDownloadStall = 2 * time.Minute }()
-	server, client := narrowServer(t, l.server)
+	server, client := narrowServer(t, l.server, 0)
 	open := func(token, op, id string) *http.Response {
 		t.Helper()
 		res, err := client.Get(server.URL + mintFileLink(t, l.server, token, op, id, "").URL)
@@ -578,7 +591,7 @@ func TestHTTPProducedFileDownloadEndsAtShutdown(t *testing.T) {
 	op := invokeAs(t, l.server, agent, bob, "files")
 	data := randomData(t, 8*wire.ProducedSegmentBytes)
 	id := returnFiles(t, l.store, transit, vm, op, producedFile{"a.bin", data})[0]
-	server, client := narrowServer(t, l.server)
+	server, client := narrowServer(t, l.server, 0)
 	res, err := client.Get(server.URL + mintFileLink(t, l.server, bob, op, id, "").URL)
 	if err != nil || res.StatusCode != 200 {
 		t.Fatal(res, err)

@@ -425,7 +425,6 @@ type rbacFixture struct {
 	own       map[string]map[string]string
 	n         int
 	appIssuer string // the issuer of the application whose member is app-member
-	vm        *controlplane.VMCaller
 }
 
 func (f *rbacFixture) next() string {
@@ -543,15 +542,14 @@ func (f *rbacFixture) complete(t *testing.T, op string) {
 }
 
 // produce has the actor invoke the agent, which returns a file (ADR 025):
-// the invocation and the file.
+// the invocation and the file. The agent's VM stops again afterwards.
 func (f *rbacFixture) produce(t *testing.T, actor string) (string, string) {
 	t.Helper()
-	if f.vm == nil {
-		vm := producedVM(t, f.l.store, f.ids["agent"])
-		f.vm = &vm
-	}
+	vm := producedVM(t, f.l.store, f.ids["agent"])
 	op := f.invoke(t, actor)
-	return op, returnFiles(t, f.l.store, f.transit, *f.vm, op, producedFile{"matrix.txt", []byte("private file")})[0]
+	id := returnFiles(t, f.l.store, f.transit, vm, op, producedFile{"matrix.txt", []byte("private file")})[0]
+	stopProducedVM(t, f.l.store, vm)
+	return op, id
 }
 
 func (f *rbacFixture) upload(t *testing.T, actor string) string {
