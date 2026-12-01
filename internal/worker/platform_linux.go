@@ -105,7 +105,9 @@ func platformError(err error) error {
 		// An alias the organization did not grant to this agent (ADR 011):
 		// the guest's existing code, so that no guest change is needed.
 		code = "unauthorized"
-	case errors.Is(err, controlplane.ErrBudgetExceeded):
+	case errors.Is(err, controlplane.ErrBudgetExceeded), errors.Is(err, controlplane.ErrStorageQuota):
+		// A model budget, or the organization's storage of produced files
+		// (ADR 025).
 		code = "quota_exceeded"
 	case errors.Is(err, llmgateway.ErrRateLimited):
 		code = "rate_limited"
@@ -251,6 +253,47 @@ func (a platformAPI) CompleteInvocation(ctx context.Context, key string, in caps
 		}
 		var err error
 		out, err = transit.CompleteInvocationFromVM(ctx, a.caller, key, in)
+		return err
+	})
+	end(err)
+	return out, platformError(err)
+}
+
+// DeclareProducedFile and WriteProducedSegment receive the files an
+// invocation's agent returns with its answer (ADR 025), under the shared
+// admission like any other guest effect. Neither name nor byte is traced.
+func (a platformAPI) DeclareProducedFile(ctx context.Context, in capsuleprotocol.ProducedFile) (capsuleprotocol.ProducedReceipt, error) {
+	ctx, end := a.trace(ctx, "declare_produced_file", "invocation", in.OperationID)
+	var out capsuleprotocol.ProducedReceipt
+	err := a.withApplication(ctx, func(ctx context.Context) error {
+		if a.transit == nil {
+			return controlplane.ErrTransitKey
+		}
+		transit := a.transit()
+		if transit == nil {
+			return controlplane.ErrTransitKey
+		}
+		var err error
+		out, err = transit.DeclareProducedFileFromVM(ctx, a.caller, in)
+		return err
+	})
+	end(err)
+	return out, platformError(err)
+}
+
+func (a platformAPI) WriteProducedSegment(ctx context.Context, in capsuleprotocol.ProducedSegment) (capsuleprotocol.ProducedReceipt, error) {
+	ctx, end := a.trace(ctx, "write_produced_segment", "", "")
+	var out capsuleprotocol.ProducedReceipt
+	err := a.withApplication(ctx, func(ctx context.Context) error {
+		if a.transit == nil {
+			return controlplane.ErrTransitKey
+		}
+		transit := a.transit()
+		if transit == nil {
+			return controlplane.ErrTransitKey
+		}
+		var err error
+		out, err = transit.WriteProducedSegmentFromVM(ctx, a.caller, in)
 		return err
 	})
 	end(err)

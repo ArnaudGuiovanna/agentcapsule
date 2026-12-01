@@ -41,6 +41,12 @@ func (r remotePlatform) ReadAttachment(ctx context.Context, id string, index int
 func (r remotePlatform) CompleteInvocation(ctx context.Context, key string, in InvocationCompletion) (CompletionReceipt, error) {
 	return r.client.CompleteInvocation(ctx, key, in)
 }
+func (r remotePlatform) DeclareProducedFile(ctx context.Context, in ProducedFile) (ProducedReceipt, error) {
+	return r.client.DeclareProducedFile(ctx, in)
+}
+func (r remotePlatform) WriteProducedSegment(ctx context.Context, in ProducedSegment) (ProducedReceipt, error) {
+	return r.client.WriteProducedSegment(ctx, in)
+}
 func (r remotePlatform) PostOwner(ctx context.Context, key string, input OwnerPost) (OwnerPostReceipt, error) {
 	return r.client.PostOwner(ctx, key, input)
 }
@@ -59,6 +65,9 @@ func (r remotePlatform) openStream(ctx context.Context, path string, body io.Rea
 
 // The guest's A2A endpoint reads cards and request states through this bridge.
 var _ PeerAPI = remotePlatform{}
+
+// The adapter sends an invocation's files through it (ADR 025).
+var _ ProducedFileAPI = remotePlatform{}
 
 // NewLocalPlatformServer retains the remote credential inside the supervisor.
 // A local client cannot itself be re-exported as a trusted remote endpoint.

@@ -2636,6 +2636,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/invocations/{id}/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The files the invocation's agent returned with its answer (ADR 025), with the rule of the result read: its requester, while they hold read_content on the agent (agent:content:read). Any other caller gets 404 and learns no file name: the agent's administrators and auditors included. An invocation that returned no file, or not yet, lists none. A file is listed while it can be downloaded: 7 days after the invocation completed, never longer than its result. Metadata only: the bytes go through a link (POST /v1/invocations/{id}/files/{file_id}/link). */
+        get: operations["listInvocationFiles"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/invocations/{id}/files/{file_id}/link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Mints a temporary download link to a file the invocation returned (ADR 016, ADR 025), with the rule of the list: its requester, while they hold read_content. Any other caller, another invocation's identifier, or a file purged or past its expiry gets 404. Minting stores nothing, so it takes no Idempotency-Key, as for a result's link. In a browser, open the link's URL as a navigation (a link or a new tab): it needs no token and no CORS, and the file is saved, never shown. */
+        post: operations["createProducedFileLink"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/downloads/{token}": {
         parameters: {
             query?: never;
@@ -2643,13 +2677,14 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Serves what a temporary link opens, without an Authorization header. The link is sealed by the platform: it names one resource and carries the credential that minted it, narrowed to agent:content:read, and shows neither. Each download checks that credential, the membership, the assignment and the resource again, as a read with the bearer would; a revocation closes the link at once. An expired, changed or revoked link, or a resource no longer stored, is the same 404. The request log records the route pattern, never the link. */
+        /** @description Serves what a temporary link opens, without an Authorization header. The link is sealed by the platform: it names one resource and carries the credential that minted it, narrowed to agent:content:read, and shows neither. Each download checks that credential, the membership, the assignment and the resource again, as a read with the bearer would; a revocation closes the link at once. An expired, changed or revoked link, or a resource no longer stored, is the same 404. The request log records the route pattern, never the link. Since v0.1.22, a file an agent returned (ADR 025) is streamed: one range per request (Range, If-Range with the ETag; several ranges are ignored and the file comes whole), Accept-Ranges bytes, an ETag from its digest, Content-Security-Policy default-src 'none'; sandbox, and active content (HTML, XHTML, SVG, XML, JavaScript, CSS) served as application/octet-stream. Its rights are checked again every 8 MiB and after each seek: a revoked credential, member or assignment ends the answer early, a body shorter than its Content-Length. The credential's own expiry does not end a download in progress; a download lasts at most 5 hours, and a client that reads nothing for 2 minutes is let go: resume with Range on a new link. */
         get: operations["openDownload"];
         put?: never;
         post?: never;
         delete?: never;
         options?: never;
-        head?: never;
+        /** @description What GET /v1/downloads/{token} answers, without the body: the status, Content-Length, Content-Type, Content-Disposition, ETag and X-Content-SHA256. It checks the link and the rights as GET does, and reading a result's headers starts its retention as GET does. */
+        head: operations["headDownload"];
         patch?: never;
         trace?: never;
     };
@@ -3608,6 +3643,12 @@ export interface components {
             max_attachment_bytes?: number;
             /** @description Sleeping agents the organization's agents may wake through requests in a rolling hour (0 or absent = 60). Replies, statuses, invocations by people and explicit wakes are not counted. */
             max_peer_wakes_per_hour?: number;
+            /**
+             * Format: int64
+             * @description Since v0.1.22. Bytes of the files its agents returned (ADR 025) the organization may hold, purged files aside (1 MiB to 1 TiB; 0 or absent = 10 GiB). An agent's file past it is not returned, and its answer says so. An older server ignores the field.
+             * @example 10737418240
+             */
+            max_produced_file_bytes?: number;
             /** @description True while the organization has configured nothing (100 per agent, 1000 in total). */
             default?: boolean;
         };
@@ -3875,6 +3916,29 @@ export interface components {
             url: string;
             /** Format: date-time */
             expires_at: string;
+        };
+        /** @description A file an agent returned with an invocation's answer (ADR 025), since v0.1.22. Metadata only: the bytes go through a download link. */
+        ProducedFile: {
+            id: string;
+            invocation_id: string;
+            /** @description The name the agent gave it: 1 to 200 bytes of UTF-8, without slash, backslash or control character. Show it as text, never as markup. */
+            name: string;
+            /** @description The platform's, from the name's extension; application/octet-stream when unknown. The agent does not choose it. A download serves active content (HTML, XHTML, SVG, XML, JavaScript, CSS) as application/octet-stream. */
+            media_type: string;
+            /** Format: int64 */
+            size: number;
+            sha256: string;
+            /** Format: date-time */
+            created_at: string;
+            /**
+             * Format: date-time
+             * @description From then on the file can no longer be listed or downloaded: 7 days after the invocation completed, sooner when its result is purged.
+             */
+            expires_at: string;
+        };
+        /** @description Every file the invocation returned, in the agent's order; at most 20, so no page. */
+        ProducedFileList: {
+            items: components["schemas"]["ProducedFile"][];
         };
         InboundPolicy: {
             agent_id: string;
@@ -9296,7 +9360,141 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    listInvocationFiles: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The returned files, in the agent's order */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "items": [
+                     *         {
+                     *           "id": "file_3f9a0c2e7b1d4a6f8e2c5b7a9d0f1e3c",
+                     *           "invocation_id": "op_8c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f",
+                     *           "name": "Rapport trimestriel.pdf",
+                     *           "media_type": "application/pdf",
+                     *           "size": 482113,
+                     *           "sha256": "9f2b5c0e8a1d4f7b3c6e9a2d5f8b1c4e7a0d3f6b9c2e5a8d1f4b7c0e3a6d9f2b",
+                     *           "created_at": "2026-12-01T10:02:11Z",
+                     *           "expires_at": "2026-12-08T10:02:14Z"
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ProducedFileList"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    createProducedFileLink: {
+        parameters: {
+            query?: {
+                /** @description How long the link works. */
+                ttl_seconds?: number;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceID"];
+                file_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A link to GET without credentials until expires_at */
+            201: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "url": "/v1/downloads/dl_q0Zf3pX1",
+                     *       "expires_at": "2026-12-01T10:07:30Z"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["DownloadLink"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
     openDownload: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Since v0.1.22, a returned file only: one byte range. */
+                Range?: string;
+                /** @description Since v0.1.22, a returned file only: its ETag; another serves the whole file. */
+                "If-Range"?: string;
+            };
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The file, with its media type, or the result as application/json. Content-Disposition attachment with the file name (a returned file: filename*=UTF-8'' and an ASCII filename), X-Content-SHA256, Referrer-Policy no-referrer, Cache-Control no-store. */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    "X-Content-SHA256"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": string;
+                };
+            };
+            /** @description Since v0.1.22, a returned file only. The range asked for, with Content-Range. */
+            206: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    "Content-Range"?: string;
+                    /** @description The whole file's digest. */
+                    "X-Content-SHA256"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": string;
+                };
+            };
+            404: components["responses"]["Problem"];
+            /** @description Since v0.1.22, a returned file only. The range lies outside the file. The body is plain text, not a problem document. */
+            416: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    "Content-Range"?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            429: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    headDownload: {
         parameters: {
             query?: never;
             header?: never;
@@ -9307,16 +9505,14 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The file, with its media type, or the result as application/json. Content-Disposition attachment with the file name, X-Content-SHA256, Referrer-Policy no-referrer, Cache-Control no-store. */
+            /** @description The headers of the download, without its body */
             200: {
                 headers: {
                     "X-Request-ID": components["headers"]["X-Request-ID"];
                     "X-Content-SHA256"?: string;
                     [name: string]: unknown;
                 };
-                content: {
-                    "*/*": string;
-                };
+                content?: never;
             };
             404: components["responses"]["Problem"];
             default: components["responses"]["Problem"];

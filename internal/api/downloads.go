@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -53,17 +54,25 @@ func (s *Server) resultLink(w http.ResponseWriter, r *http.Request) {
 // (v0.1.0 audit, L-05).
 const downloadWriteTimeout = 2 * time.Minute
 
+// downloadOpenTimeout bounds the database work of a link that opens in
+// memory: the bound of every route but the streams (ServeHTTP), which the
+// download route has for its produced files.
+const downloadOpenTimeout = 10 * time.Second
+
 // downloadLink serves what a link opens. It needs no Authorization header:
 // the link carries the identity it was minted for, checked again now. Every
 // refusal is the same 404. The request log records the route pattern, never
 // the link. Its downloads are charged to that identity's limits, read from
-// the link's seal before any database work.
+// the link's seal before any database work. A produced file is streamed
+// (produced_files.go); a result or an attachment opens in memory. HEAD is
+// GET without the body.
 func (s *Server) downloadLink(w http.ResponseWriter, r *http.Request) {
-	if !method(w, r, "GET") {
+	if !method(w, r, "GET", "HEAD") {
 		return
 	}
+	token := r.PathValue("token")
 	if l := s.guards.requests; l != nil {
-		holder, err := s.catalog.DownloadHolder(r.PathValue("token"))
+		holder, err := s.catalog.DownloadHolder(token)
 		if err != nil {
 			failure(w, err)
 			return
@@ -73,7 +82,13 @@ func (s *Server) downloadLink(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	out, err := s.catalog.OpenDownload(r.Context(), r.PathValue("token"))
+	if s.catalog.StreamsDownload(token) {
+		s.serveProducedFile(w, r, token)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), downloadOpenTimeout)
+	defer cancel()
+	out, err := s.catalog.OpenDownload(ctx, token)
 	if err != nil {
 		failure(w, err)
 		return
@@ -89,5 +104,7 @@ func (s *Server) downloadLink(w http.ResponseWriter, r *http.Request) {
 	// slow client: the deadline moves, as an upload's does.
 	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(downloadWriteTimeout))
 	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write(out.Body)
+	if r.Method != "HEAD" {
+		_, _ = w.Write(out.Body)
+	}
 }

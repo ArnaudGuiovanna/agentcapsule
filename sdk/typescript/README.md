@@ -304,6 +304,7 @@ source address, shared by everyone behind one NAT.
 | `waitForInvocation(id)` | polls `GET /v1/invocations/{id}` |
 | `getResult(id)`, `createResultLink(id)` | `GET /v1/invocations/{id}/result`, `POST .../result/link` |
 | `follow(id)` | `GET /v1/invocations/{id}/events` |
+| `listInvocationFiles(id)`, `createFileLink(id, fileId)` | `GET /v1/invocations/{id}/files`, `POST .../files/{file_id}/link` (v0.1.22) |
 | `uploadAttachment(agentId, file)` | `POST /v1/agents/{id}/attachments` |
 | `getAttachment(id)`, `deleteAttachment(id)`, `createAttachmentLink(id)` | `GET`, `DELETE /v1/attachments/{id}`, `POST .../link` |
 | `downloadUrl(link)` | the absolute URL of `/v1/downloads/{token}` |
@@ -368,6 +369,34 @@ window.open(link.href, "_blank", "noopener");
 The upload sends the file's name, media type and SHA-256. A link works for
 30 seconds to 15 minutes, never past the token's expiry, without a token.
 Never retry a link that answers 404: it expired or was revoked.
+
+### Files an agent returns
+
+From v0.1.22, an agent may return files with its answer: up to 20, of up
+to 1 GiB each. Only the person who invoked it lists and downloads them,
+while they hold `read_content`, for 7 days after the invocation completed.
+
+```ts
+for (const file of await client.listInvocationFiles(invocationId)) {
+  row.add(file.name, file.size, file.media_type); // text, never markup
+}
+// When the person clicks "Download":
+const link = await client.createFileLink(invocationId, file.id);
+const a = document.createElement("a");
+a.href = link.href;
+a.download = "";
+a.click();
+```
+
+Mint the link when the person asks: it works for a few minutes. Open it as
+a navigation, as above or with `window.location.assign(link.href)`: the
+browser downloads the file itself, streamed, under its name, and shows the
+progress; it needs no token and no CORS, and never shows the file in the
+page. Do not `fetch()` a large file into memory. The answer carries the
+file's SHA-256 in `X-Content-SHA256`. A download in progress stops if the
+person loses the right; it survives the token's own expiry, at most 5
+hours. On an older installation both calls raise `FeatureUnavailableError`
+before sending anything.
 
 ### Invitations and activation
 

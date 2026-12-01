@@ -22,13 +22,14 @@ SPEC.loader.exec_module(GUEST)
 class WorkerScenarios(unittest.TestCase):
     def test_every_product_worker_test_is_listed(self):
         declared = GUEST.declared_worker_tests(GUEST.ROOT / "internal/worker")
-        listed = GUEST.REQUIRED_WORKER | GUEST.PI_WORKER | GUEST.SLIM_WORKER | GUEST.RCLONE_WORKER
+        listed = GUEST.REQUIRED_WORKER | GUEST.PI_WORKER | GUEST.SLIM_WORKER | GUEST.RCLONE_WORKER | GUEST.FILES_WORKER
         self.assertTrue(declared)
         self.assertEqual(sorted(declared - listed), [], "product worker tests the KVM run does not require")
         self.assertEqual(sorted(listed - declared), [], "required product worker tests that do not exist")
 
     def test_conditional_scenarios_stay_conditional(self):
-        self.assertFalse(GUEST.REQUIRED_WORKER & (GUEST.PI_WORKER | GUEST.SLIM_WORKER | GUEST.RCLONE_WORKER))
+        self.assertFalse(GUEST.REQUIRED_WORKER & (GUEST.PI_WORKER | GUEST.SLIM_WORKER | GUEST.RCLONE_WORKER | GUEST.FILES_WORKER))
+        self.assertEqual(GUEST.FILES_WORKER, {"TestProductWorkerTenantAgentReturnsFiles"})
         self.assertEqual(GUEST.RCLONE_WORKER, {"TestProductWorkerRestoresAgentFromShippedArchiveOnAnotherHost"})
         self.assertEqual(GUEST.PI_WORKER, {"TestProductWorkerTenantRunsPiOnARealModel", "TestProductPiStreamsBeforeTheProviderFinishes"})
         self.assertEqual(GUEST.SLIM_WORKER, {"TestProductWorkerTenantAgentsTalkOverSLIM", "TestProductWorkerTenantFlagshipJourney",

@@ -9,7 +9,9 @@ unmodified Python agent (the OpenAI SDK in a tool loop) that reads an attached
 file through a tool call. With --pi, Pi (the coding agent) runs the same way,
 configured only through its own models.json and environment, through both
 APIs: it reads the file with its read tool and keeps its session across
-invocations. A local Ollama serves both APIs with no paid credential. No VM, no PostgreSQL: the metering of these calls and the guest
+invocations. Pi, as its image runs it, also streams a slow local provider's
+tokens through the adapter's output stream to the platform channel's host,
+each before the provider ends. A local Ollama serves both APIs with no paid credential. No VM, no PostgreSQL: the metering of these calls and the guest
 path are covered by the PostgreSQL and KVM campaigns.
 """
 import argparse
@@ -24,9 +26,11 @@ import urllib.request
 
 ROOT = Path(__file__).resolve().parents[1]
 REQUIRED = {"TestLiveOfficialSDKsThroughTheModelEndpoint", "TestLiveUnmodifiedAgentAnswersAnInvocation"}
-PI_TESTS = {"TestLivePiAnswersInvocations", "TestLivePiAnswersInvocations/capsule-anthropic", "TestLivePiAnswersInvocations/capsule-openai"}
+PI_TESTS = {"TestLivePiAnswersInvocations", "TestLivePiAnswersInvocations/capsule-anthropic", "TestLivePiAnswersInvocations/capsule-openai",
+            "TestLivePiStreamsEachTokenBeforeTheProviderEnds"}
 SOURCES = ["go.mod", "go.sum", "internal/agentadapter", "internal/llmgateway", "internal/llmpolicy", "internal/addrpolicy", "internal/capsuleprotocol/llm.go",
-           "scripts/verify-adapter.py", "scripts/adapter-sdk-requirements.txt", "examples/pi-agent/stream.mjs"]
+           "scripts/verify-adapter.py", "scripts/adapter-sdk-requirements.txt", "examples/pi-agent/stream.mjs",
+           "examples/pi-agent/profile.mjs", "examples/pi-agent/peers.mjs", "examples/pi-agent/models.json"]
 
 
 def sha256(path):

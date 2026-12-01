@@ -18,8 +18,10 @@ import (
 
 // conventionNotMutations are the routes other than GET that store nothing.
 var conventionNotMutations = map[string]string{
-	"POST /v1/attachments/{file}/link":       "a sealed link: nothing is stored, two calls give two links (ADR 016)",
-	"POST /v1/invocations/{inv}/result/link": "a sealed link: nothing is stored, two calls give two links (ADR 016)",
+	"POST /v1/attachments/{file}/link":                  "a sealed link: nothing is stored, two calls give two links (ADR 016)",
+	"POST /v1/invocations/{inv}/result/link":            "a sealed link: nothing is stored, two calls give two links (ADR 016)",
+	"POST /v1/invocations/{made}/files/{produced}/link": "a sealed link: nothing is stored, two calls give two links (ADR 016)",
+	"HEAD /v1/downloads/dl_matrix":                      "a read, without the body",
 }
 
 // idempotencyOtherBody is, for each mutation that takes input, another valid

@@ -20,7 +20,9 @@ func (m *Agentcapsule) PiAgent(ctx context.Context,
 		return nil, err
 	}
 	image := example.DockerBuild(dagger.DirectoryDockerBuildOpts{Platform: platform})
-	return m.Adapt(image, example.File("adapter.json"), manifest, 640), nil
+	// The document, image and video tools fill about 1,710 MiB. Official
+	// packages may use up to 2,048 MiB.
+	return m.Adapt(image, example.File("adapter.json"), manifest, 1920), nil
 }
 
 var releaseVersionPattern = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9][A-Za-z0-9.-]*)?$`)

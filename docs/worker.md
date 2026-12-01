@@ -373,6 +373,13 @@ activates no key. During a rotation, also provide all the keys needed for the
 contents still retained. Each pass purges at most
 `min(dispatch_batch * 4, 1000)` expired contents.
 
+**Files returned by agents** ([ADR 025](adr/025-produced-files.md)). The
+same pass purges, at most `min(dispatch_batch * 4, 1000)` at a time, the files
+nobody may read any more: 7 days after their invocation completed, with their
+result, as soon as their invocation ended without naming them, or with their
+agent. It then deletes the stored segments of purged files, at most 256
+(128 MiB) per pass. A finished invocation's record waits for them.
+
 **Finished records** (since the v0.1.0 audit, P-04). Once its content is gone,
 a finished invocation, wake, sleep or request between agents, and what hangs on
 it (its mailbox entries, idempotency key, inbox items, closure, mandate and

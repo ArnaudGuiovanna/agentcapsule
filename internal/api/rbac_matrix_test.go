@@ -257,7 +257,10 @@ var rbacRoutes = append([]rbacRoute{
 	{Method: "DELETE", Path: "/v1/attachments/{fresh}", Success: 200, Want: rbacSender, fresh: rbacFreshFile, Note: "a disposable file of the user, the application member's own for it"},
 	{Method: "POST", Path: "/v1/attachments/{file}/link", Success: 201, Want: rbacLink, Note: "the caller's own, else the user's"},
 	{Method: "POST", Path: "/v1/invocations/{inv}/result/link", Success: 201, Want: rbacLink, Note: "the caller's own, else the user's"},
+	{Method: "GET", Path: "/v1/invocations/{made}/files", Success: 200, Want: rbacLink, Note: "the caller's own invocation that returned a file, else the user's"},
+	{Method: "POST", Path: "/v1/invocations/{made}/files/{produced}/link", Success: 201, Want: rbacLink, Note: "the caller's own returned file, else the user's"},
 	{Method: "GET", Path: "/v1/downloads/dl_matrix", Success: 200, Want: "404 404 404 404 404 404 404 404 404 404 404 404 404 404 404", Note: "the link is the credential: a bearer opens nothing"},
+	{Method: "HEAD", Path: "/v1/downloads/dl_matrix", Success: 200, Want: "404 404 404 404 404 404 404 404 404 404 404 404 404 404 404", Note: "the link is the credential: a bearer opens nothing"},
 
 	{Method: "GET", Path: "/v1/users", Success: 200, Want: rbacLegacyOnly, Note: "historical owner domain"},
 	{Method: "POST", Path: "/v1/users", Success: 201, Want: rbacLegacyOnly, body: `{"display_name":"X"}`, Note: "historical owner domain"},
@@ -538,6 +541,17 @@ func (f *rbacFixture) complete(t *testing.T, op string) {
 	if err = f.transit.AcknowledgeInstruction(ctx, mailbox, attempt.Token, []byte(`{"content":[{"type":"text","text":"private answer"}]}`)); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// produce has the actor invoke the agent, which returns a file (ADR 025):
+// the invocation and the file. The agent's VM stops again afterwards.
+func (f *rbacFixture) produce(t *testing.T, actor string) (string, string) {
+	t.Helper()
+	vm := producedVM(t, f.l.store, f.ids["agent"])
+	op := f.invoke(t, actor)
+	id := returnFiles(t, f.l.store, f.transit, vm, op, producedFile{"matrix.txt", []byte("private file")})[0]
+	stopProducedVM(t, f.l.store, vm)
+	return op, id
 }
 
 func (f *rbacFixture) upload(t *testing.T, actor string) string {
@@ -936,6 +950,8 @@ func newRBACFixture(t *testing.T) *rbacFixture {
 	f.own["user"] = map[string]string{"inv": f.invoke(t, "user"), "file": f.upload(t, "user")}
 	f.complete(t, f.own["user"]["inv"])
 	f.ids["inv"], f.ids["file"] = f.own["user"]["inv"], f.own["user"]["file"]
+	f.own["user"]["made"], f.own["user"]["produced"] = f.produce(t, "user")
+	f.ids["made"], f.ids["produced"] = f.own["user"]["made"], f.own["user"]["produced"]
 
 	// The revoked member was assigned too; its organization then revoked it.
 	f.assign(t, f.ids["revoked_principal"], false, all...)
@@ -1003,6 +1019,7 @@ func newRBACFixture(t *testing.T) *rbacFixture {
 	f.static["app-backend"] = app["backend"]
 	f.own["app-member"] = map[string]string{"inv": f.invoke(t, "app-member"), "file": f.upload(t, "app-member")}
 	f.complete(t, f.own["app-member"]["inv"])
+	f.own["app-member"]["made"], f.own["app-member"]["produced"] = f.produce(t, "app-member")
 	return f
 }
 

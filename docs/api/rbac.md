@@ -243,7 +243,10 @@ only its own.
 | `DELETE /v1/attachments/{id}` (a disposable file of the user, the application member's own for it) | 404 | 404 | 404 | 404 | yes | 404 | 404 | 404 | 404 | 404 | 401 | 401 | 404 | yes | 403 |
 | `POST /v1/attachments/{id}/link` (the caller's own, else the user's) | 404 | 404 | 404 | 404 | yes | 404 | 404 | 404 | 404 | 404 | 401 | 401 | 404 | yes | 404 |
 | `POST /v1/invocations/{id}/result/link` (the caller's own, else the user's) | 404 | 404 | 404 | 404 | yes | 404 | 404 | 404 | 404 | 404 | 401 | 401 | 404 | yes | 404 |
+| `GET /v1/invocations/{id}/files` (the caller's own invocation that returned a file, else the user's) | 404 | 404 | 404 | 404 | yes | 404 | 404 | 404 | 404 | 404 | 401 | 401 | 404 | yes | 404 |
+| `POST /v1/invocations/{id}/files/{file_id}/link` (the caller's own returned file, else the user's) | 404 | 404 | 404 | 404 | yes | 404 | 404 | 404 | 404 | 404 | 401 | 401 | 404 | yes | 404 |
 | `GET /v1/downloads/{token}` (the link is the credential: a bearer opens nothing) | 404 | 404 | 404 | 404 | 404 | 404 | 404 | 404 | 404 | 404 | 404 | 404 | 404 | 404 | 404 |
+| `HEAD /v1/downloads/{token}` (the link is the credential: a bearer opens nothing) | 404 | 404 | 404 | 404 | 404 | 404 | 404 | 404 | 404 | 404 | 404 | 404 | 404 | 404 | 404 |
 | `GET /v1/users` (historical owner domain) | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 401 | 401 | 403 | 403 | 403 |
 | `POST /v1/users` (historical owner domain) | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 401 | 401 | 403 | 403 | 403 |
 | `POST /v1/users/{id}/tokens` (historical owner domain) | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 401 | 401 | 403 | 403 | 403 |

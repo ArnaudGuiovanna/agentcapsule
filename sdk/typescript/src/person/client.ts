@@ -30,10 +30,15 @@ import type {
   ManagedMember,
   ManagedTeam,
   ManagedTransferInput,
+  ProducedFile,
+  ProducedFileList,
   RequestDecision,
   RequestDiagnostics,
   TenantAgent,
 } from "./types.js";
+
+/** The release that first serves the files an agent returns (`x-since` of listInvocationFiles). */
+const FILES_SINCE = "v0.1.22";
 
 /** The options of the signed-in person's client. */
 export interface AgentCapsuleOptions extends ClientOptions {
@@ -362,6 +367,41 @@ export class AgentCapsule extends BaseClient {
   /** POST /v1/invocations/{id}/result/link: a link that opens the result without a token, for a few minutes. */
   async createResultLink(invocationId: string, options?: LinkOptions): Promise<DownloadLink> {
     return this.#link(apiPath`/v1/invocations/${invocationId}/result/link`, options);
+  }
+
+  /**
+   * GET /v1/invocations/{id}/files: the files the agent returned with the
+   * invocation's answer, in its order (v0.1.22 and later). For the
+   * requester while they hold `read_content`, like the result; 404 for
+   * anyone else. Metadata only: name, media type, size, SHA-256 and expiry.
+   * An invocation that returned no file gives an empty list.
+   */
+  async listInvocationFiles(invocationId: string, control?: RequestControl): Promise<ProducedFile[]> {
+    const path = apiPath`/v1/invocations/${invocationId}/files`;
+    const answer = await this.#json<ProducedFileList>({ ...controlOf(control), method: "GET", path, since: FILES_SINCE });
+    if (!answer || !Array.isArray(answer.items)) throw new InvalidResponseError("invalid_response", "a list answer has no items", 200);
+    return answer.items;
+  }
+
+  /**
+   * POST /v1/invocations/{id}/files/{fileId}/link: a link that downloads one
+   * returned file without a token, for a few minutes (v0.1.22 and later).
+   * Open its `href` as a navigation (`<a href download>`, or
+   * `window.location.assign`): the browser saves the file under its name
+   * and shows the progress. Mint the link when the person asks, not ahead.
+   */
+  async createFileLink(invocationId: string, fileId: string, options?: LinkOptions): Promise<DownloadLink> {
+    const ttl = checkSeconds(options?.ttlSeconds, "ttlSeconds");
+    const path = apiPath`/v1/invocations/${invocationId}/files/${fileId}/link`;
+    const link = await this.#json<components["schemas"]["DownloadLink"]>({
+      ...controlOf(options),
+      method: "POST",
+      path,
+      query: { ttl_seconds: ttl },
+      idempotencyKey: false,
+      since: FILES_SINCE,
+    });
+    return { ...link, href: this.downloadUrl(link) };
   }
 
   /**
