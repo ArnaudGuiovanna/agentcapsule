@@ -78,7 +78,7 @@ Décisions prises sur les options de l’audit :
 | 4 | Terminé le 30 novembre 2026 : `sdk/typescript`, sans dépendance d’exécution. |
 | 5 | Terminé le 30 novembre 2026 : client de la personne connectée, connexion OIDC avec PKCE, suivi en direct, demandes en attente entre agents. |
 | 6 | Terminé le 1er décembre 2026 : client du serveur de l’application (`@agentcapsule/sdk/server`), activations, changement d’équipe, départ, réconciliation. |
-| 7 | Client de recette fusionné ([`examples/monapp-ts`](../examples/monapp-ts/README.md), vérifié en CI) ; son exécution sur l’installation v0.1.18 attend les étapes root du mainteneur (`owner-root-steps.sh setup`). |
+| 7 | Terminé le 1er décembre 2026 : [`examples/monapp-ts`](../examples/monapp-ts/README.md) exécuté sur l’installation v0.1.18 réelle avec Keycloak. Toutes les assertions du client Python passent : expiration des invitations, rejeux idempotents, isolation entre membres et entre organisations, refus du pool, transfert d’équipe, départ, révocation de l’application (4 révocations confirmées). Non couverts, faute de montage chez le fournisseur d’identité : mauvaise audience, adresse réattribuée. Prérequis découvert : une image système approuvée (`ubuntu@1`). |
 | 8 | Terminé le 30 novembre 2026 : CI du SDK, archive npm reproductible et signée dans la release, publication npm avec provenance derrière la variable `NPM_PUBLISH`, documentation. |
 
-Vérification de la branche `sdk` (d4fb300) : 198 tests TypeScript, campagne PostgreSQL complète (2284 tests réussis, aucun ignoré, aucun échec, reprise après crash comprise), hygiène du dépôt, exemples OpenAPI, tests des scripts de release et de Keycloak.
+Vérification de la branche `sdk` (d4fb300, avant la fusion du client de recette) : 198 tests TypeScript, campagne PostgreSQL complète (2284 tests réussis, aucun ignoré, aucun échec, reprise après crash comprise), hygiène du dépôt, exemples OpenAPI, tests des scripts de release et de Keycloak.
