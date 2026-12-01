@@ -656,7 +656,8 @@ It then answers exactly `{"status":"working"}` (`capsuleprotocol.WorkingResult`)
   default 3 600);
 - the agent then works (files, model) and files its outcome with
   `POST /v1/invocations/complete` on the platform channel: `completed` with
-  content, or `failed`.
+  content, and the files it returns ([ADR 025](../adr/025-produced-files.md)),
+  or `failed`.
 
 | Event | Effect | Subsequent refusal |
 |---|---|---|
