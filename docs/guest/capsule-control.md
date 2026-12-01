@@ -329,6 +329,50 @@ not working, answered at delivery, canceled), `expired` (409), `unavailable`
   `closed`), `Acked`, `Canceled`, `Done` and `Reason`;
   `ReopenOutputStream(ctx, operationID, attempt)` opens again.
 
+### Files returned with an invocation (`POST /v1/invocations/files`)
+
+A harness that answered `working` may return files with its outcome, up to
+1 GiB each ([ADR 025](../adr/025-produced-files.md)). It declares each file,
+sends it in segments, then names the stored files in its completion. No
+capability is needed.
+
+```json
+POST /v1/invocations/files          {"produced_file":{"operation_id":"op_…","position":0,"name":"report.pdf","size":1200000,"sha256":"…"}}
+                                    → {"produced":{"file_id":"file_…","segments":3,"received":0,"state":"uploading"}}
+POST /v1/invocations/files/segment  {"produced_segment":{"file_id":"file_…","index":0,"data":"<base64>"}}
+                                    → {"produced":{"file_id":"file_…","segments":3,"received":1,"state":"uploading"}}
+POST /v1/invocations/complete       {"completion":{"operation_id":"op_…","outcome":"completed","content":[…],"files":["file_…"]}}
+```
+
+- **Limits.** A file is 1 byte to 1 GiB, at position 0 to 19 of the run's
+  list, with a name of 1 to 200 bytes of UTF-8 without `/`, `\` or control
+  characters; at most 2 GiB per invocation. Every segment holds 512 KiB but
+  the last. The platform chooses the media type from the name's extension.
+- **Order.** Segments go in order, one call at a time. A segment the host
+  holds already is acknowledged again unchanged; one past `received` is
+  `invalid`. Declaring the same file again (same position, name, size and
+  digest) finds it and says where it stands: after a lost answer or a
+  restart, the harness resumes from `received`. Another file at that
+  position is `conflict`.
+- **Integrity.** At the last segment the host compares the SHA-256 of what
+  it stored with the declared one; a difference refuses the file
+  (`conflict`) and purges it.
+- **When.** Only the invocation's agent, from its current boot, while the
+  invocation works on the same attempt and before its due time; otherwise
+  `transition`, `expired` or `not_found`, as for a completion. Past the
+  organization's storage for returned files: `quota_exceeded` (429).
+- **The outcome.** `files` names at most 20 stored files, only with
+  `completed`. They become readable by the requester alone, under the
+  result's rule; every other file of the invocation is purged. A named file
+  that is not stored refuses the completion (`invalid`). A `failed` outcome
+  purges them all.
+- **The bridge.** capsule-init checks each declaration, segment and
+  completion before it forwards it, as for every other route. An older
+  capsule-init or worker answers `not_found` to the two routes.
+- **Go.** `PlatformClient.DeclareProducedFile` and `WriteProducedSegment`;
+  `capsule-adapter` uses them for the files a command leaves in
+  `AGENTCAPSULE_OUTPUTS_DIR` ([adapter.md](../adapter.md#what-the-agent-sees)).
+
 ## Rebuilding and switching images
 
 An image built before the capabilities endpoint existed does not contain it.
