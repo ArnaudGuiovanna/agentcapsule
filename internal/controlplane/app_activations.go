@@ -491,71 +491,80 @@ func (a *Accounts) SyncActivation(ctx context.Context, p Principal, appID, id, k
 		return APIReceipt{}, err
 	}
 	out, err := a.withTenantReceipt(ctx, tx, p, "activation.sync/"+id, key, in, func() (int, any, error) {
-		if in.Version < v.Version || in.Version == v.Version && in != v.MemberEvent || v.Disabled && !in.Disabled {
-			return 0, nil, ErrTransition
-		}
-		actor := Principal{ID: appID, TenantID: p.TenantID}
-		revoked := a.store.revocations(tx, p.TenantID)
-		if !v.Disabled {
-			var role, status string
-			if err := tx.QueryRow(ctx, "SELECT role,status FROM memberships WHERE tenant_id=$1 AND principal_id=$2", p.TenantID, v.PrincipalID).Scan(&role, &status); err != nil {
-				return 0, nil, err
-			}
-			if status != "active" || role != "agent_user" {
-				return 0, nil, ErrForbidden
-			}
-			if err := eligibleTeam(ctx, tx, p.TenantID, in.TeamID, pol.PolicySpec); err != nil {
-				return 0, nil, err
-			}
-			if in.Disabled {
-				if _, err := tx.Exec(ctx, "UPDATE memberships SET status='revoked' WHERE tenant_id=$1 AND principal_id=$2", p.TenantID, v.PrincipalID); err != nil {
-					return 0, nil, err
-				}
-				if _, err := tx.Exec(ctx, "UPDATE team_memberships SET status='revoked' WHERE tenant_id=$1 AND principal_id=$2", p.TenantID, v.PrincipalID); err != nil {
-					return 0, nil, err
-				}
-				if err := revoked.add(ctx, authoritylog.AccessMember, p.TenantID, [][]string{{v.PrincipalID}}); err != nil {
-					return 0, nil, err
-				}
-			} else {
-				if v.TeamID != in.TeamID {
-					tag, err := tx.Exec(ctx, `UPDATE team_memberships SET status='revoked' WHERE tenant_id=$1 AND principal_id=$2 AND team_id=$3 AND source_app_id=$4 AND status='active'`, p.TenantID, v.PrincipalID, v.TeamID, appID)
-					if err != nil {
-						return 0, nil, err
-					}
-					if tag.RowsAffected() == 1 {
-						if err = revoked.add(ctx, authoritylog.AccessTeamMembership, p.TenantID, [][]string{{v.TeamID, v.PrincipalID}}); err != nil {
-							return 0, nil, err
-						}
-					}
-					if err = joinAppTeam(ctx, tx, actor, v.PrincipalID, in.TeamID); err != nil {
-						return 0, nil, err
-					}
-				}
-				if err := a.allocateSlots(ctx, tx, actor, v, pol); err != nil {
-					return 0, nil, err
-				}
-			}
-		}
-		if in.Version > v.Version {
-			if _, err := tx.Exec(ctx, `UPDATE app_activations SET version=$2,team_id=nullif($3,''),disabled=$4 WHERE id=$1`, id, in.Version, in.TeamID, in.Disabled); err != nil {
-				return 0, nil, err
-			}
-			if err := auditApplication(ctx, tx, p, id, "application.member_updated"); err != nil {
-				return 0, nil, err
-			}
-			v.MemberEvent = in
-		}
-		if err := activationState(ctx, tx, p.TenantID, &v, pol); err != nil {
-			return 0, nil, err
-		}
-		body, err := revoked.body(v)
-		return 200, body, err
+		return a.memberEvent(ctx, tx, p, appID, v, pol, in, "application.member_updated")
 	})
 	if err != nil {
 		return APIReceipt{}, err
 	}
 	return a.store.settled(ctx, out, commit(ctx, tx))
+}
+
+// memberEvent applies a versioned event to the activation v of the
+// application appID, whose policy is pol, as p, and audits it with action
+// when it is new: the backend's and an administrator's (SyncActivation), a
+// manager's (ADR 027). A lower version, or the same version with another
+// event, is stale (ErrTransition); the same event again changes nothing.
+func (a *Accounts) memberEvent(ctx context.Context, tx pgx.Tx, p Principal, appID string, v Activation, pol AssignmentPolicy, in MemberEvent, action string) (int, any, error) {
+	if in.Version < v.Version || in.Version == v.Version && in != v.MemberEvent || v.Disabled && !in.Disabled {
+		return 0, nil, ErrTransition
+	}
+	actor := Principal{ID: appID, TenantID: p.TenantID}
+	revoked := a.store.revocations(tx, p.TenantID)
+	if !v.Disabled {
+		var role, status string
+		if err := tx.QueryRow(ctx, "SELECT role,status FROM memberships WHERE tenant_id=$1 AND principal_id=$2", p.TenantID, v.PrincipalID).Scan(&role, &status); err != nil {
+			return 0, nil, err
+		}
+		if status != "active" || role != "agent_user" {
+			return 0, nil, ErrForbidden
+		}
+		if err := eligibleTeam(ctx, tx, p.TenantID, in.TeamID, pol.PolicySpec); err != nil {
+			return 0, nil, err
+		}
+		if in.Disabled {
+			if _, err := tx.Exec(ctx, "UPDATE memberships SET status='revoked' WHERE tenant_id=$1 AND principal_id=$2", p.TenantID, v.PrincipalID); err != nil {
+				return 0, nil, err
+			}
+			if _, err := tx.Exec(ctx, "UPDATE team_memberships SET status='revoked' WHERE tenant_id=$1 AND principal_id=$2", p.TenantID, v.PrincipalID); err != nil {
+				return 0, nil, err
+			}
+			if err := revoked.add(ctx, authoritylog.AccessMember, p.TenantID, [][]string{{v.PrincipalID}}); err != nil {
+				return 0, nil, err
+			}
+		} else {
+			if v.TeamID != in.TeamID {
+				tag, err := tx.Exec(ctx, `UPDATE team_memberships SET status='revoked' WHERE tenant_id=$1 AND principal_id=$2 AND team_id=$3 AND source_app_id=$4 AND status='active'`, p.TenantID, v.PrincipalID, v.TeamID, appID)
+				if err != nil {
+					return 0, nil, err
+				}
+				if tag.RowsAffected() == 1 {
+					if err = revoked.add(ctx, authoritylog.AccessTeamMembership, p.TenantID, [][]string{{v.TeamID, v.PrincipalID}}); err != nil {
+						return 0, nil, err
+					}
+				}
+				if err = joinAppTeam(ctx, tx, actor, v.PrincipalID, in.TeamID); err != nil {
+					return 0, nil, err
+				}
+			}
+			if err := a.allocateSlots(ctx, tx, actor, v, pol); err != nil {
+				return 0, nil, err
+			}
+		}
+	}
+	if in.Version > v.Version {
+		if _, err := tx.Exec(ctx, `UPDATE app_activations SET version=$2,team_id=nullif($3,''),disabled=$4 WHERE id=$1`, v.ID, in.Version, in.TeamID, in.Disabled); err != nil {
+			return 0, nil, err
+		}
+		if err := auditApplication(ctx, tx, p, v.ID, action); err != nil {
+			return 0, nil, err
+		}
+		v.MemberEvent = in
+	}
+	if err := activationState(ctx, tx, p.TenantID, &v, pol); err != nil {
+		return 0, nil, err
+	}
+	body, err := revoked.body(v)
+	return 200, body, err
 }
 
 // RetryWaitingActivations continues durable waiting slots after a pool grows
