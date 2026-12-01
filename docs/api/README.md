@@ -111,6 +111,7 @@ One caller must not starve the others:
 | One organization's requests, all its principals together | 1,000 at once, then 100 a second | `-organization-burst`, `-organization-rate` | `429 organization_rate_limited` |
 | Failed authentications of one source address (an IPv4 address, or an IPv6 /64) | 60 a minute | `-authentication-failures-per-minute` | `429 authentication_rate_limited` |
 | Attachment bodies read at once, in the process and per principal | 16, and 2 | `-max-uploads`, `-max-principal-uploads` | `503 upload_capacity`, `429 too_many_uploads` |
+| Downloads of files agents returned, at once, in the process and per principal (v0.1.22) | 64, and 4 | `-max-downloads`, `-max-principal-downloads` | `503 download_capacity`, `429 too_many_downloads` ([produced files](agents-assignments.md#produced-files)) |
 | Event subscriptions per principal and per organization | 32, and 200, under `-max-event-streams` (1,000) | `-max-principal-event-streams`, `-max-organization-event-streams` | `429 too_many_principal_streams`, `429 too_many_organization_streams` ([ADR 022](../adr/022-native-streaming.md#changes-after-the-v010-audit)) |
 
 - Each request limit is a token bucket. A refusal carries `Retry-After`: the
@@ -176,6 +177,9 @@ allows `https://monapp.acme.test`.
   `Vary`. Any other preflight answers `403 cors_not_allowed` without a CORS
   header. A preflight is answered before authentication and the request
   limits, without SQL, and never counts as a failed authentication.
+- A download link needs no CORS: open it as a navigation (a link or a new
+  tab), which sends no `Origin` and gets no CORS header. A file returned by
+  an agent may hold 1 GiB: never read it into a page with `fetch`.
 - Every other answer to an allowed origin, errors, event streams and
   downloads included, carries `Access-Control-Allow-Origin` and
   `Access-Control-Expose-Headers: Retry-After, X-Request-ID,
@@ -303,8 +307,9 @@ refused with `422`, or, where the target is part of the route's receipt
 (organization disable, organization quotas, release deprecation, agent deletion, wake, sleep,
 invocation cancel and replay, held request decisions, attachment deletion),
 runs as a new request: it never gives back the first target's answer. The
-only routes other than `GET` without a key are the two download-link routes,
+only routes other than `GET` without a key are the three download-link routes,
 which store nothing ([ADR 016](../adr/016-content-links-capabilities.md)),
+`HEAD /v1/downloads/{token}`, a read,
 and `PUT /v1/me/messaging-settings`, of the closed legacy domain. A test
 checks all of it on every route. A revocation is checked before an old
 receipt is read again. Personal tokens are stored as hashes; their replayable

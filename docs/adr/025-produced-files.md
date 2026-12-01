@@ -4,7 +4,7 @@ Date: December 1, 2026. **Status: accepted** on December 1, 2026, with the
 product owner's decisions of the [tooled Pi plan](../plan-pi-outille.md)
 (a produced file is at most 1 GiB and downloadable). Lot 2a builds the guest
 side, the platform channel and the storage; lot 2b builds the public API,
-the download links and the SDK on the interfaces below. Five defaults are
+the download links and the SDK on the interfaces below. Six defaults are
 pending the product owner (see [Questions](#questions-for-the-product-owner)).
 References: EVT-04 of the [roadmap](../../ROADMAP.md),
 [ADR 016](016-content-links-capabilities.md) (download links, transit
@@ -314,6 +314,43 @@ a command that writes a file to the stored, decryptable bytes; the KVM test
 `TestProductWorkerTenantAgentReturnsFiles` (`verify-product-guest.py
 --files-harness`).
 
+## Serving, as lot 2b built it
+
+What §7 left to lot 2b, and the choices it made (December 1, 2026):
+
+- **Routes.** `GET /v1/invocations/{id}/files` answers `{"items": [...]}`,
+  at most 20, without pages. `POST /v1/invocations/{id}/files/{file_id}/link`
+  seals the purpose `produced_file` and the file; the invocation in the
+  path must be the file's. `GET` and `HEAD /v1/downloads/{token}` serve it.
+  The organization's limit is read with `GET /v1/queue` and set with
+  `POST /v1/queue/limits` (the queue limits' route is a `POST`, not a
+  `PUT`). The invocation's view gets no count of files: administrators and
+  auditors read it, and must not learn that files exist.
+- **Streaming.** `http.ServeContent` on the reader, one segment in memory.
+  One range per request: a request for several ranges gets the whole file,
+  since each range would cost a seek, a check of the rights and a segment
+  for a few bytes. An `ETag` from the digest makes `If-Range` safe; there is
+  no `Last-Modified`.
+- **The credential's expiry.** A link opens only while the credential that
+  minted it is valid, as before. Once a download has started, the reader's
+  checks every 8 MiB still refuse a revoked token, member, assignment,
+  application or organization, but no longer the token's own expiry, up to
+  the end of the download: a person's access token often lasts 5 minutes,
+  and a 1 GiB file over a slow link takes longer. A service token's expiry
+  is the database's and still ends it.
+- **Time and capacity.** The API's write timeout (15 s) and request
+  deadline (10 s) are sized for short answers. A produced file's download
+  moves its write deadline as the body leaves: it ends after 2 minutes
+  without progress, and at 5 hours in all (1 GiB at about 70 KB/s). The
+  process serves 64 such downloads at once, 4 per principal
+  (`-max-downloads`, `-max-principal-downloads`): about 1 MiB of memory
+  and, per segment, one short transaction each. The other links keep their
+  in-memory path and their 10-second bound.
+- **Clients.** The TypeScript SDK's person client has `listInvocationFiles`
+  and `createFileLink`; an application opens the link as a navigation. The
+  CLI has `invocation files` and `invocation download`, which resumes with
+  `Range` and checks the digest.
+
 ## Questions for the product owner
 
 1. **Retention.** (a) 7 days after the invocation completed, whether
@@ -332,3 +369,8 @@ a command that writes a file to the stored, decryptable bytes; the KVM test
 5. **Folders.** (a) Only the top of the directory, a folder reported (built).
    (b) Folders kept as names with `/`. Recommendation: (a): names stay plain
    file names, safe to save on any system.
+6. **A download and the token's expiry** (lot 2b). (a) A download in
+   progress outlives the token's own expiry, up to 5 hours; a revocation
+   still ends it within 8 MiB (built). (b) It ends when the token expires,
+   like any later request: a 1 GiB file then needs a fast link or several
+   resumed ranges. Recommendation: (a).
