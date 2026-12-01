@@ -42,14 +42,15 @@ class HostCapacityTests(unittest.TestCase):
         self.worker = self.etc / "worker.json"
         self.worker.write_text(json.dumps({"max_active": 2, "root": str(self.root / "runtime"), "provisioning": {"first_uid": 62100}}))
         self.worker.chmod(0o640)
-        self.profile = self.api["normalize_profile"]({"api_name": "agents.example", "max_active": 2})
+        # An installation made with the defaults before v0.1.22.
+        self.profile = self.api["normalize_profile"]({"api_name": "agents.example", "max_active": 2, "storage_mib": 8192})
         self.api["save"](self.state / "profile.json", self.profile)
         self.calls = []
-        self.fail = None
+        self.failing = None
 
         def run(*argv, **_):
             self.calls.append(tuple(str(a) for a in argv))
-            if self.fail and self.fail(argv):
+            if self.failing and self.failing(argv):
                 raise subprocess.CalledProcessError(1, [str(a) for a in argv])
         def launch(directory):
             # The operation runs at once, as its systemd unit would; a failure
@@ -73,6 +74,11 @@ class HostCapacityTests(unittest.TestCase):
 
     def installed(self):
         return json.loads(self.worker.read_text())["max_active"], self.api["read"](self.state / "profile.json")
+
+    def test_a_new_installation_holds_two_tooled_pi_agents(self):
+        # Two 10 GiB Pi disks, the corpus builder's 512 MiB and the probe's 128 MiB.
+        self.assertGreaterEqual(self.api["normalize_profile"]({})["storage_mib"], 2 * 10240 + 512 + 128)
+        self.assertGreaterEqual(self.api["normalize_profile"]({})["max_active"], 2)
 
     def test_show_reports_the_budget_the_worker_would_measure(self):
         shown = self.capacity(sub="show")
@@ -137,7 +143,7 @@ class HostCapacityTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "more than the 102400 MiB file system"):
             self.capacity(storage_mib=200 * 1024)
         # The platform refuses a limit below what the volumes reserve.
-        self.fail = lambda argv: "configure-host" in [str(a) for a in argv]
+        self.failing = lambda argv: "configure-host" in [str(a) for a in argv]
         with self.assertRaisesRegex(ValueError, "host operation failed"):
             self.capacity(storage_mib=1024)
         failed = sorted((self.state / "operations").iterdir(), key=lambda d: d.stat().st_mtime)[-1]
@@ -146,7 +152,7 @@ class HostCapacityTests(unittest.TestCase):
 
     def test_a_worker_that_does_not_restart_gets_its_configuration_back(self):
         original = self.worker.read_bytes()
-        self.fail = lambda argv: "is-active" in argv
+        self.failing = lambda argv: "is-active" in argv
         with self.assertRaisesRegex(ValueError, "host operation failed"):
             self.capacity(max_active=3)
         self.assertEqual(self.worker.read_bytes(), original)
@@ -154,7 +160,7 @@ class HostCapacityTests(unittest.TestCase):
         self.assertEqual(self.calls.count(("systemctl", "restart", "agentcapsule-worker.service")), 2)
         # The failed operation can be resumed once the worker starts again.
         failed = next((self.state / "operations").iterdir())
-        self.fail = None
+        self.failing = None
         self.api["submit"](failed)
         self.assertEqual(self.api["read"](failed / "status.json")["state"], "succeeded")
         self.assertEqual(self.installed()[0], 3)

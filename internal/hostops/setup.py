@@ -21,7 +21,7 @@ import urllib.parse
 
 def normalize_profile(raw):
     defaults = dict(schema="agentcapsule.install/v1", api_name=socket.getfqdn(), api_port=9443,
-                    platform_account="sysadmin", host_id="local", storage_mib=8192, max_active=2,
+                    platform_account="sysadmin", host_id="local", storage_mib=32768, max_active=2,
                     first_uid=62100, last_uid=63123, allow_internal_providers=[], database_url_file=None,
                     api_database_url_file=None, worker_database_url_file=None,
                     tls_certificate=None, tls_key=None, tls_ca=None, interop_certs=None, pgbackrest_config=None,
