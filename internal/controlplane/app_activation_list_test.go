@@ -11,7 +11,7 @@ import (
 func TestMigrationLinksEachActivationToItsInvitation(t *testing.T) {
 	ctx := t.Context()
 	s := migrationStore(t)
-	if err := s.migrate(ctx, controlPlaneMigrations[:86]); err != nil {
+	if err := migrateFirst(ctx, s, 86); err != nil {
 		t.Fatal(err)
 	}
 	for _, q := range []string{

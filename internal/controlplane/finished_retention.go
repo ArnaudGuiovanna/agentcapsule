@@ -85,6 +85,7 @@ const finishedInvocations = `SELECT o.id FROM platform_operations o JOIN owner_i
       AND NOT EXISTS(SELECT 1 FROM corpus_builds x WHERE x.conversion_invocation_id=o.id)
       AND NOT EXISTS(SELECT 1 FROM corpus_extensions x WHERE x.invocation_id=o.id)
       AND NOT EXISTS(SELECT 1 FROM attachments x WHERE x.operation_id=o.id AND x.status<>'purged')
+      AND NOT EXISTS(SELECT 1 FROM produced_files x WHERE x.operation_id=o.id AND NOT x.erased)
     ORDER BY o.completed_at LIMIT $3 FOR UPDATE OF o,i SKIP LOCKED`
 
 // PurgeFinished deletes, for host's agents, at most limit finished requests,
@@ -174,6 +175,8 @@ func (s *Store) PurgeFinished(ctx context.Context, host string, now *time.Time, 
 			`DELETE FROM invocation_streams WHERE operation_id=ANY($1)`,
 			`DELETE FROM attachment_segments WHERE attachment_id IN (SELECT id FROM attachments WHERE operation_id=ANY($1))`,
 			`DELETE FROM attachments WHERE operation_id=ANY($1)`,
+			`DELETE FROM produced_file_segments WHERE file_id IN (SELECT id FROM produced_files WHERE operation_id=ANY($1))`,
+			`DELETE FROM produced_files WHERE operation_id=ANY($1)`,
 			`DELETE FROM outbox o USING agent_mailboxes m WHERE o.mailbox_id=m.id AND m.instruction_id=ANY($1)`,
 			`DELETE FROM agent_mailboxes WHERE instruction_id=ANY($1)`,
 		}, invocations); err != nil {
