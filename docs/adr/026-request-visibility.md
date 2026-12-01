@@ -118,8 +118,9 @@ prove them.
 **From Pi.** `stream.mjs` turns Pi's `tool_execution_start` and
 `tool_execution_end` into steps and writes them, one JSON object per line, to
 the file descriptor that `AGENTCAPSULE_STEPS_FD` names (3), when it is set.
-Any command run by capsule-adapter gets that descriptor; Pi itself and the
-commands it runs write nothing there.
+Any command run by capsule-adapter gets that descriptor. A process the agent
+starts may inherit it and write a step there too: like any step, it passes
+the same checks, and it describes the recipient's own work.
 
 **Invocations.** The steps of an invocation's run go on its output stream, as
 the `step` frames of [ADR 022](022-native-streaming.md):
