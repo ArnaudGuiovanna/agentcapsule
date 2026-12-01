@@ -47,7 +47,6 @@ const (
 	skipQuota       = "the organization's storage for returned files is full"
 	skipRefused     = "refused by the platform"
 	skipUnsupported = "this platform does not accept files from agents yet"
-	skipEnded       = "the invocation ended first"
 )
 
 // maxNotedNames bounds the names the answer lists; the rest are counted.
