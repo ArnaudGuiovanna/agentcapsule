@@ -20,7 +20,8 @@ import (
 var unauditedRoutes = []string{
 	"POST /v1/applications/{id}/accept",
 	"POST /v1/agents/{id}/messages", "POST /v1/agents/{id}/invocations", "POST /v1/invocations/{id}/cancel",
-	"POST /v1/attachments/{id}/link", "POST /v1/invocations/{id}/result/link",
+	"POST /v1/attachments/{id}/link", "POST /v1/invocations/{id}/result/link", "POST /v1/invocations/{id}/files/{file_id}/link",
+	"HEAD /v1/downloads/{token}",
 	"POST /v1/users", "POST /v1/users/{id}/tokens", "PUT /v1/me/messaging-settings",
 	"POST /v1/me/inbox/requests/{id}/accept", "POST /v1/me/inbox/requests/{id}/decline", "POST /v1/agent-requests/{id}/cancel",
 }
