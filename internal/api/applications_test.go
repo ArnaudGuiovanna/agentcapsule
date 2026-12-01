@@ -151,6 +151,8 @@ var applicationRoutesMatrix = []rbacRoute{
 	{Method: "POST", Path: "/v1/applications/{app}/accept", Success: 200, Want: "401 401 401 401 401 401 401 401 401 401 401 401 401 S 401", body: `{"proof":"{proof}"}`, fresh: inviteFixture, Note: "requires the recipient's OIDC access token and invitation proof: the application member is the recipient"},
 	{Method: "GET", Path: "/v1/applications/{app}/activations/{activation}", Success: 200, Want: "S S 403 403 403 403 403 403 403 404 401 401 403 S S", fresh: activationFixture, Note: "the application columns are its member and backend"},
 	{Method: "PUT", Path: "/v1/applications/{app}/activations/{activation}", Success: 200, Want: "S S 403 403 403 403 403 403 403 404 401 401 403 403 S", body: `{"version":2}`, fresh: activationFixture, revokes: "team_membership", Note: "the application columns are its member and backend"},
+	{Method: "GET", Path: "/v1/applications/{app}/activations", Success: 200, Want: "F F 403 403 403 403 403 403 403 404 401 401 403 403 F", fresh: activationListFixture, hides: []string{"{other_activation}"},
+		Note: "the application's activations only; the application columns are its member and backend"},
 	{Method: "GET", Path: "/v1/access/explain?member={user_principal}&agent={agent}", Success: 200, Want: rbacManage},
 }
 

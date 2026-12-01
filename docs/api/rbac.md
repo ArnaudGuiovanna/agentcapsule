@@ -266,6 +266,7 @@ only its own.
 | `POST /v1/applications/{id}/accept` (requires the recipient's OIDC access token and invitation proof: the application member is the recipient) | 401 | 401 | 401 | 401 | 401 | 401 | 401 | 401 | 401 | 401 | 401 | 401 | 401 | yes | 401 |
 | `GET /v1/applications/{id}/activations/{activation_id}` (the application columns are its member and backend) | yes | yes | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 404 | 401 | 401 | 403 | yes | yes |
 | `PUT /v1/applications/{id}/activations/{activation_id}` (the application columns are its member and backend) | yes | yes | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 404 | 401 | 401 | 403 | 403 | yes |
+| `GET /v1/applications/{id}/activations` (the application's activations only; the application columns are its member and backend) | filtered | filtered | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 404 | 401 | 401 | 403 | 403 | filtered |
 | `GET /v1/access/explain` | yes | yes | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 404 | 401 | 401 | 403 | 403 | 403 |
 <!-- rbac-matrix:end -->
 

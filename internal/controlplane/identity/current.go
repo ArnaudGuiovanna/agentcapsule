@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -14,6 +15,24 @@ import (
 )
 
 var ErrAuthentication = errors.New("authentication required")
+
+// Two failures of a verified credential say more than ErrAuthentication,
+// which they wrap (SDK-07, SDK-10):
+var (
+	// ErrCredentialExpired: the credential's exp passed, by PostgreSQL's
+	// clock. An event stream that ends on it tells its client to sign in
+	// again rather than that its rights changed.
+	ErrCredentialExpired = fmt.Errorf("%w: credential expired", ErrAuthentication)
+	// ErrActivationRequired: an application token, current in every other
+	// respect, whose subject never had an activation of that application.
+	// The person must accept an invitation first. A departed member, a
+	// revoked application or a withdrawn client stay ErrAuthentication.
+	ErrActivationRequired = fmt.Errorf("%w: activation required", ErrAuthentication)
+)
+
+// applicationLeeway is how far ahead of PostgreSQL's clock an application
+// token's iat and nbf may be, as in the verifier (SDK-18). exp has none.
+const applicationLeeway = "interval '30 seconds'"
 
 type Organization struct {
 	ID            string    `json:"id"`
@@ -142,11 +161,15 @@ func ResolveDelegation(ctx context.Context, tx pgx.Tx, v delegatedidentity.Verif
 	if status != "active" || generation != v.TrustGeneration || generation <= 0 || !verified || v.IssuedAt.Before(minimum) {
 		return CurrentOrganization{}, ErrAuthentication
 	}
-	var revoked, validTime bool
+	var revoked, expired, validTime bool
 	err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM delegation_revocations WHERE tenant_id=$1 AND issuer=$2 AND token_id=$3),
-		$4::timestamptz>clock_timestamp() AND $5::timestamptz<=clock_timestamp() AND $6::timestamptz<=clock_timestamp()`, v.TenantID, v.Issuer, v.TokenID, v.ExpiresAt, v.IssuedAt, v.NotBefore).Scan(&revoked, &validTime)
+		$4::timestamptz<=clock_timestamp(),
+		$4::timestamptz>clock_timestamp() AND $5::timestamptz<=clock_timestamp() AND $6::timestamptz<=clock_timestamp()`, v.TenantID, v.Issuer, v.TokenID, v.ExpiresAt, v.IssuedAt, v.NotBefore).Scan(&revoked, &expired, &validTime)
 	if err != nil {
 		return CurrentOrganization{}, err
+	}
+	if !revoked && expired {
+		return CurrentOrganization{}, ErrCredentialExpired
 	}
 	if revoked || !validTime {
 		return CurrentOrganization{}, ErrAuthentication
@@ -174,7 +197,15 @@ func ResolveServiceToken(ctx context.Context, tx pgx.Tx, tenant, token string) (
         WHERE t.id=$1 AND t.tenant_id=$2 AND p.kind='service'
           AND t.revoked_at IS NULL AND t.expires_at>clock_timestamp()`, token, tenant).Scan(&current.PrincipalID, &current.DisplayName, &status, &current.Role, &membership)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return CurrentOrganization{}, ErrAuthentication
+		// Said only of an unrevoked token whose lifetime ended.
+		var expired bool
+		err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM service_tokens WHERE id=$1 AND tenant_id=$2 AND revoked_at IS NULL AND expires_at<=clock_timestamp())`, token, tenant).Scan(&expired)
+		if err == nil && expired {
+			err = ErrCredentialExpired
+		} else if err == nil {
+			err = ErrAuthentication
+		}
+		return CurrentOrganization{}, err
 	}
 	if err != nil {
 		return CurrentOrganization{}, err
@@ -203,9 +234,42 @@ func ResolveApplication(ctx context.Context, tx pgx.Tx, b Application) (CurrentO
         JOIN principals p ON (p.tenant_id,p.id)=(v.tenant_id,v.principal_id)
         JOIN memberships m ON (m.tenant_id,m.principal_id)=(p.tenant_id,p.id)
         WHERE a.tenant_id=$1 AND a.id=$2 AND a.generation=$3 AND a.minimum_iat<=$6 AND p.issuer=a.issuer AND p.subject=$4
-        AND p.status='active' AND m.status='active' AND $5>clock_timestamp() AND $6<=clock_timestamp() AND $7<=clock_timestamp()`, b.Tenant, b.App, b.Generation, b.Subject, b.Expires, b.Issued, b.NotBefore).Scan(&current.PrincipalID, &current.DisplayName, &current.Role)
+        AND p.status='active' AND m.status='active' AND $5>clock_timestamp()
+        AND $6<=clock_timestamp()+`+applicationLeeway+` AND $7<=clock_timestamp()+`+applicationLeeway, b.Tenant, b.App, b.Generation, b.Subject, b.Expires, b.Issued, b.NotBefore).Scan(&current.PrincipalID, &current.DisplayName, &current.Role)
 	if errors.Is(err, pgx.ErrNoRows) {
-		err = ErrAuthentication
+		err = unresolvedApplication(ctx, tx, b)
 	}
 	return current, err
+}
+
+// unresolvedApplication says why a verified application token resolves to
+// no member: ErrCredentialExpired once its exp passed; ErrActivationRequired
+// while the application is current, the token's times are valid and its
+// subject never had an activation, disabled ones included, of an
+// application of the same issuer and client ID; otherwise ErrAuthentication.
+// The other applications are those of a client that moved to another
+// organization (ADR 001, S-10): the members it had there keep their 401. It
+// looks up the token's own subject only.
+func unresolvedApplication(ctx context.Context, tx pgx.Tx, b Application) error {
+	var expired, current, activated bool
+	err := tx.QueryRow(ctx, `SELECT $1::timestamptz<=clock_timestamp(),
+        EXISTS(SELECT 1 FROM applications a
+          JOIN principals signer ON signer.id=a.signing_principal AND signer.status='active'
+          JOIN principals integration ON integration.id=a.id AND integration.status='active'
+          WHERE a.tenant_id=$2 AND a.id=$3 AND a.generation=$4 AND a.minimum_iat<=$5)
+        AND $5::timestamptz<=clock_timestamp()+`+applicationLeeway+` AND $6::timestamptz<=clock_timestamp()+`+applicationLeeway+`,
+        EXISTS(SELECT 1 FROM applications current JOIN applications a ON (a.issuer,a.client_id)=(current.issuer,current.client_id)
+          JOIN app_activations v ON (v.tenant_id,v.app_id)=(a.tenant_id,a.id)
+          JOIN principals p ON (p.tenant_id,p.id)=(v.tenant_id,v.principal_id)
+          WHERE current.tenant_id=$2 AND current.id=$3 AND p.issuer=a.issuer AND p.subject=$7)`,
+		b.Expires, b.Tenant, b.App, b.Generation, b.Issued, b.NotBefore, b.Subject).Scan(&expired, &current, &activated)
+	switch {
+	case err != nil:
+		return err
+	case expired:
+		return ErrCredentialExpired
+	case current && !activated:
+		return ErrActivationRequired
+	}
+	return ErrAuthentication
 }

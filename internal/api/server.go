@@ -39,6 +39,8 @@ type Server struct {
 	authority AuthorityStatus
 	// guards holds the request, upload and refusal limits (limits.go).
 	guards guards
+	// origins are the browser origins the API answers (cors.go).
+	origins corsOrigins
 }
 
 // AuthorityStatus gives the authority service's mode: standalone,
@@ -248,6 +250,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	traced, span := s.tracing.start(r.Context(), requestID)
 	var served *http.Request
 	defer func() { s.tracing.finish(span, route, r.Method, served, recorder) }()
+	// Browser access: a preflight is answered here, before authentication,
+	// the limits and any SQL (cors.go).
+	if s.cors(w, r) {
+		return
+	}
 	if path.Clean(r.URL.Path) != r.URL.Path || strings.Contains(strings.ToLower(r.URL.EscapedPath()), "%2f") {
 		problem(w, 400, "invalid_path")
 		return
@@ -309,6 +316,10 @@ func failure(w http.ResponseWriter, err error) {
 		quotaProblem(w, 409, "organization_quota_exceeded", quota.Quota)
 	case errors.As(err, &below):
 		quotaProblem(w, 409, "quota_below_agent", below.Quota)
+	case errors.Is(err, controlplane.ErrActivationRequired):
+		// A verified application token: accept an invitation first. Not a
+		// failed authentication (SDK-10).
+		problem(w, 403, "activation_required")
 	case errors.Is(err, controlplane.ErrAuthentication):
 		problem(w, 401, "authentication_required")
 	case errors.Is(err, controlplane.ErrClientNotApproved):
@@ -494,6 +505,16 @@ func (s *Server) principal(w http.ResponseWriter, r *http.Request) (controlplane
 		p, err = s.store.AuthenticateDelegation(r.Context(), s.delegations.Load(), fields[1])
 	}
 	if err != nil {
+		// A verified token whose subject must accept an invitation first is
+		// no failed authentication of its source (SDK-10): it is charged to
+		// the principal it will be, and its organization, so that it does
+		// not cost unbounded SQL either.
+		if unactivated, ok := controlplane.UnactivatedSubject(err); ok && limits != nil {
+			if limit, wait := limits.authenticated(fields[1], unactivated, known); limit != "" {
+				s.refuseLimited(w, limit, wait)
+				return controlplane.Principal{}, false
+			}
+		}
 		failure(w, err)
 		return p, false
 	}

@@ -32,6 +32,12 @@ export const ProblemCode = {
   CORPUS_INCOMPATIBLE: "corpus_incompatible",
   CORPUS_NAME_TAKEN: "corpus_name_taken",
   CORPUS_UNAVAILABLE: "corpus_unavailable",
+  /**
+   * 403 to a browser preflight from an origin that is no redirect URI's of
+   * an active application, or for a method or header the API does not read.
+   * The browser reports it as a network error.
+   */
+  CORS_NOT_ALLOWED: "cors_not_allowed",
   DEPLOYMENT_CAPACITY_EXCEEDED: "deployment_capacity_exceeded",
   EXPIRED: "expired",
   FORBIDDEN: "forbidden",

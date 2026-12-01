@@ -10,7 +10,7 @@ import (
 
 func (s *Server) version(w http.ResponseWriter, r *http.Request) {
 	if method(w, r, "GET") {
-		jsonResponse(w, 200, map[string]int{"api_major": 1, "cli_protocol": 1})
+		jsonResponse(w, 200, map[string]any{"api_major": 1, "cli_protocol": 1, "release": Release, "api_version": APIVersion})
 	}
 }
 func (s *Server) platformDiagnostics(w http.ResponseWriter, r *http.Request) {

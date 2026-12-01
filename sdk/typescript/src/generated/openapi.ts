@@ -821,6 +821,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/applications/{id}/activations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description List this application's activations in ID order, each with the invitation whose acceptance created it. Requires this application's backend token with application:sync, or member:manage. Another application's backend gets 404. A page ends the list when it has fewer than limit items; the next page starts after its last ID. */
+        get: operations["listActivations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/access/explain": {
         parameters: {
             query?: never;
@@ -2966,8 +2983,11 @@ export interface components {
             result?: components["schemas"]["InvocationResult"];
             result_available?: boolean;
         };
-        /** @description The caller's rights failed during the subscription; the server then closes. */
-        RevokedEvent: Record<string, never>;
+        /** @description The caller's rights failed during the subscription; the server then closes. reason is credential_expired when the caller's credential reached its exp, by PostgreSQL's clock: sign in again, then resume with Last-Event-ID. It is access_changed otherwise. Since v0.1.19; older servers send {}. */
+        RevokedEvent: {
+            /** @enum {string} */
+            reason?: "credential_expired" | "access_changed";
+        };
         PlatformSession: {
             id: string;
             /** @constant */
@@ -3108,6 +3128,8 @@ export interface components {
             application_id: string;
             policy_id: string;
             principal_id: string;
+            /** @description The invitation whose acceptance created the activation. Since v0.1.19; absent from an answer replayed from an earlier receipt. */
+            invitation_id?: string;
             version: number;
             team_id?: string;
             disabled: boolean;
@@ -3123,6 +3145,10 @@ export interface components {
                 running: number;
             };
             revocations?: components["schemas"]["AccessRevocations"];
+        };
+        /** @description A page; the next one starts after the last item's id (README, pages). */
+        AppActivationPage: {
+            items: components["schemas"]["AppActivation"][];
         };
         AppAccessSource: {
             assignment_id: string;
@@ -4039,6 +4065,10 @@ export interface components {
         ApiVersion: {
             api_major: number;
             cli_protocol: number;
+            /** @description The release the server was built for, such as v0.1.19; development when unstamped. Sent since v0.1.19; absent from older servers. */
+            release?: string;
+            /** @description The info.version of the contract the server implements. Sent since v0.1.19; absent from older servers. */
+            api_version?: string;
         };
         CurrentOrganization: {
             organization: components["schemas"]["Organization"];
@@ -5805,6 +5835,36 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AppActivation"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listActivations: {
+        parameters: {
+            query?: {
+                /** @description The last activation ID of the previous page. */
+                after?: string;
+                limit?: number;
+                /** @description Only the activation this invitation was accepted into: none, or one. */
+                invitation_id?: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppActivationPage"];
                 };
             };
             default: components["responses"]["Problem"];
