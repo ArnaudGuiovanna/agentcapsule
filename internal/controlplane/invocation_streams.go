@@ -36,8 +36,12 @@ type StreamLimits struct {
 	Retention time.Duration
 }
 
-// DefaultStreamLimits are output_streams' defaults.
-var DefaultStreamLimits = StreamLimits{MaxBytes: 2 << 20, MaxFrames: 4096, Retention: 10 * time.Minute}
+// DefaultStreamLimits are output_streams' defaults. 32,768 frames hold 27
+// minutes of uninterrupted text at capsule-adapter's pace (one frame every
+// 50 ms at most), for an agent that talks between its tool runs during a
+// task of up to an hour; 8 MiB keeps frames of a few tokens under the byte
+// limit until then.
+var DefaultStreamLimits = StreamLimits{MaxBytes: 8 << 20, MaxFrames: 32768, Retention: 10 * time.Minute}
 
 // Valid holds the bounds of the worker's settings.
 func (l StreamLimits) Valid() bool {
