@@ -3441,7 +3441,7 @@ export interface components {
             run_at?: string;
             /** @description Files uploaded beforehand by the same principal for this agent, in the desired order. All or nothing: a single unusable file rejects the invocation (409 attachment_unavailable). */
             attachments?: string[];
-            /** @description If the agent acknowledges with 'working', time allowed (3600 by default) to post its result. Beyond that, the invocation fails with `work_timeout`. Does not bound delivery. */
+            /** @description If the agent acknowledges with 'working', time allowed (5400 by default) to post its result. Beyond that, the invocation fails with `work_timeout`. Does not bound delivery. */
             work_timeout_seconds?: number;
         };
         QueueLimits: {

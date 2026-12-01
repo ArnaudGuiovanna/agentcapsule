@@ -5136,7 +5136,7 @@ components:
           uniqueItems: true
           items: {type: string, pattern: '^att_[0-9a-f]{32}$'}
           description: "Files uploaded beforehand by the same principal for this agent, in the desired order. All or nothing: a single unusable file rejects the invocation (409 attachment_unavailable)."
-        work_timeout_seconds: {type: integer, minimum: 60, maximum: 86400, description: "If the agent acknowledges with 'working', time allowed (3600 by default) to post its result. Beyond that, the invocation fails with `work_timeout`. Does not bound delivery."}
+        work_timeout_seconds: {type: integer, minimum: 60, maximum: 86400, description: "If the agent acknowledges with 'working', time allowed (5400 by default) to post its result. Beyond that, the invocation fails with `work_timeout`. Does not bound delivery."}
     QueueLimits:
       type: object
       required: [max_pending_per_agent, max_pending_tenant]

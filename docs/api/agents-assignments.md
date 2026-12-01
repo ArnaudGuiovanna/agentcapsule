@@ -580,7 +580,8 @@ It then answers exactly `{"status":"working"}` (`capsuleprotocol.WorkingResult`)
   delivery semantics do not change);
 - the operation stays `RUNNING`, the invocation is `working`, with
   `result_due_at` = acknowledgment + `work_timeout_seconds` (60 to 86 400;
-  default 3 600);
+  default 5 400: an adapted agent's run of up to one hour, then 30 minutes
+  to return its files and post its outcome);
 - the agent then works (files, model) and files its outcome with
   `POST /v1/invocations/complete` on the platform channel: `completed` with
   content, or `failed`.
