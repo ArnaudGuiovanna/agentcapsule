@@ -10,6 +10,16 @@ import type { components } from "../generated/openapi.js";
 import type { AppConnection } from "./connection.js";
 import { ActivationFailedError, personError } from "./errors.js";
 import { InvocationStream, type FollowOptions } from "./follow.js";
+import {
+  FINAL_REQUEST_STATES,
+  type ActivityFollowOptions,
+  type ActivityOptions,
+  type BriefShare,
+  type InvocationBriefShare,
+  type ReceivedRequest,
+  type RequestActivity,
+  type SentRequest,
+} from "./requests.js";
 import type {
   Activation,
   AgentCapabilities,
@@ -112,6 +122,8 @@ export interface ActivationWaitOptions extends AppRequestControl {
 }
 
 const PROOF = /^[!-~]{1,512}$/;
+/** The release that first serves the requests between agents' views (ADR 026). */
+const REQUESTS_SINCE = "v0.1.22";
 const DIGEST = /^[0-9a-fA-F]{64}$/;
 const MEDIA_TYPE = /^[a-z0-9][a-z0-9!#$&^_.+-]{0,126}\/[a-z0-9][a-z0-9!#$&^_.+-]{0,126}$/;
 const DOWNLOAD = /^\/v1\/downloads\/[A-Za-z0-9_-]{1,8192}$/;
@@ -521,6 +533,149 @@ export class AgentCapsule extends BaseClient {
   /** GET /v1/agents/{id}/requests/{rid}/diagnostics: consent and delivery of a request, metadata only. */
   async getRequestDiagnostics(agentId: string, requestId: string, control?: RequestControl): Promise<RequestDiagnostics> {
     return this.#json({ ...controlOf(control), method: "GET", path: apiPath`/v1/agents/${agentId}/requests/${requestId}/diagnostics` });
+  }
+
+  // Requests between agents, as each side sees them (ADR 026, v0.1.22 and
+  // later: an older release gets FeatureUnavailableError).
+
+  /**
+   * GET /v1/agents/{id}/received-requests: the requests the agent received,
+   * the newest first, for its owner (read_content): sender, requester,
+   * state, the brief once shared, and how far the agent's work went.
+   */
+  listReceivedRequests(agentId: string, options?: ListOptions): AsyncIterableIterator<ReceivedRequest> {
+    return this.#requests<ReceivedRequest>(apiPath`/v1/agents/${agentId}/received-requests`, {}, options);
+  }
+
+  /** GET /v1/agents/{id}/received-requests: one page. */
+  async listReceivedRequestsPage(agentId: string, page?: PageOptions, control?: RequestControl): Promise<Page<ReceivedRequest>> {
+    return this.#requestsPage<ReceivedRequest>(apiPath`/v1/agents/${agentId}/received-requests`, {}, page, control);
+  }
+
+  /**
+   * GET /v1/agents/{id}/received-requests/{rid}/activity: the agent's steps
+   * on a request it received, after `after`, with their paths in its
+   * workspace, and the journal of its workspace once posted.
+   */
+  async getReceivedRequestActivity(agentId: string, requestId: string, options?: ActivityOptions): Promise<RequestActivity> {
+    return this.#activity(apiPath`/v1/agents/${agentId}/received-requests/${requestId}/activity`, options);
+  }
+
+  /**
+   * Follows the agent's work on a request it received: yields each change
+   * (new steps, a new state, the journal), reading at most once a second,
+   * until the request is final and its journal came, or a few reads after.
+   */
+  followReceivedRequestActivity(agentId: string, requestId: string, options?: ActivityFollowOptions): AsyncGenerator<RequestActivity> {
+    return this.#followActivity(apiPath`/v1/agents/${agentId}/received-requests/${requestId}/activity`, options, true);
+  }
+
+  /**
+   * GET /v1/sent-requests: the requests the person's invocations sent, the
+   * newest first, optionally those of one agent. Metadata only.
+   */
+  listSentRequests(options?: ListOptions & { agentId?: string | undefined }): AsyncIterableIterator<SentRequest> {
+    return this.#requests<SentRequest>("/v1/sent-requests", { agent_id: options?.agentId }, options);
+  }
+
+  /** GET /v1/sent-requests: one page. */
+  async listSentRequestsPage(page?: PageOptions & { agentId?: string | undefined }, control?: RequestControl): Promise<Page<SentRequest>> {
+    return this.#requestsPage<SentRequest>("/v1/sent-requests", { agent_id: page?.agentId }, page, control);
+  }
+
+  /** GET /v1/sent-requests/{id}: one sent request, with its brief and its reply while kept. */
+  async getSentRequest(requestId: string, control?: RequestControl): Promise<SentRequest> {
+    return this.#json({ ...controlOf(control), method: "GET", path: apiPath`/v1/sent-requests/${requestId}`, since: REQUESTS_SINCE });
+  }
+
+  /** GET /v1/sent-requests/{id}/activity: the recipient's steps, without paths and without its journal. */
+  async getSentRequestActivity(requestId: string, options?: ActivityOptions): Promise<RequestActivity> {
+    return this.#activity(apiPath`/v1/sent-requests/${requestId}/activity`, options);
+  }
+
+  /** Follows the recipient's progress on a sent request until it is final. */
+  followSentRequestActivity(requestId: string, options?: ActivityFollowOptions): AsyncGenerator<RequestActivity> {
+    return this.#followActivity(apiPath`/v1/sent-requests/${requestId}/activity`, options, false);
+  }
+
+  /**
+   * POST /v1/sent-requests/{id}/share-brief: shows the request's brief to
+   * the recipient's owner. It cannot be withdrawn.
+   */
+  async shareRequestBrief(requestId: string, control?: MutationControl): Promise<BriefShare> {
+    const path = apiPath`/v1/sent-requests/${requestId}/share-brief`;
+    return this.#json({ ...mutationOf(control), method: "POST", path, body: {}, since: REQUESTS_SINCE });
+  }
+
+  /**
+   * POST /v1/invocations/{id}/share-request-briefs: shows the briefs of every
+   * request the invocation sends, before or after, to each recipient's
+   * owner. It cannot be withdrawn.
+   */
+  async shareRequestBriefs(invocationId: string, control?: MutationControl): Promise<InvocationBriefShare> {
+    const path = apiPath`/v1/invocations/${invocationId}/share-request-briefs`;
+    return this.#json({ ...mutationOf(control), method: "POST", path, body: {}, since: REQUESTS_SINCE });
+  }
+
+  /**
+   * Starts a task whose requests to other agents show their brief to each
+   * recipient's owner: invoke, then shareRequestBriefs. A brief is shared
+   * only with the person's consent; this is it, given when the task starts.
+   */
+  async invokeSharingRequestBriefs(agentId: string, input: string | InvocationInput, control?: MutationControl): Promise<Invocation> {
+    const invocation = await this.invoke(agentId, input, control);
+    await this.shareRequestBriefs(invocation.id, { signal: control?.signal, timeoutMs: control?.timeoutMs });
+    return invocation;
+  }
+
+  #requests<T extends { id: string }>(path: string, filters: Query, options: ListOptions | undefined): AsyncIterableIterator<T> {
+    const control = controlOf(options);
+    if (options?.pageSize !== undefined && (!Number.isInteger(options.pageSize) || options.pageSize > 100)) throw argument("the page size is an integer from 1 to 100");
+    return paginate<T>((page) => this.#json<PageResponse<T>>({ ...control, method: "GET", path, query: { ...filters, ...page }, since: REQUESTS_SINCE }), {
+      pageSize: options?.pageSize,
+      after: options?.after,
+    });
+  }
+
+  async #requestsPage<T extends { id: string }>(path: string, filters: Query, page: PageOptions | undefined, control: RequestControl | undefined): Promise<Page<T>> {
+    const limit = page?.limit ?? DEFAULT_PAGE_SIZE;
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw argument("the page limit is an integer from 1 to 100");
+    const query: Query = { ...filters, after: page?.after, limit };
+    return toPage(await this.#json<PageResponse<T>>({ ...controlOf(control), method: "GET", path, query, since: REQUESTS_SINCE }), limit);
+  }
+
+  async #activity(path: string, options: ActivityOptions | undefined): Promise<RequestActivity> {
+    const after = options?.after ?? 0;
+    const limit = options?.limit ?? 1000;
+    if (!Number.isSafeInteger(after) || after < 0) throw argument("after is a step seq, 0 or more");
+    if (!Number.isInteger(limit) || limit < 1 || limit > 1000) throw argument("the step limit is an integer from 1 to 1000");
+    return this.#json({ ...controlOf(options), method: "GET", path, query: { after, limit }, since: REQUESTS_SINCE });
+  }
+
+  async *#followActivity(path: string, options: ActivityFollowOptions | undefined, journal: boolean): AsyncGenerator<RequestActivity> {
+    const interval = options?.intervalMs ?? 1000;
+    if (!Number.isSafeInteger(interval) || interval < 1000) throw argument("intervalMs is at least 1000");
+    let after = 0;
+    let state = "";
+    let journalAt = "";
+    let finalReads = 0;
+    for (;;) {
+      throwIfAborted(options?.signal);
+      const page = await this.#activity(path, { after, signal: options?.signal, timeoutMs: options?.timeoutMs });
+      const last = page.steps[page.steps.length - 1];
+      if (last) after = last.seq;
+      const arrived = page.journal?.at ?? "";
+      if (page.steps.length > 0 || page.state !== state || arrived !== journalAt) yield page;
+      state = page.state;
+      journalAt = arrived;
+      if (page.steps.length >= 1000) continue; // more steps are waiting
+      if (FINAL_REQUEST_STATES.includes(state)) {
+        // The journal comes with the reply; a request that ended otherwise
+        // may have none. A few reads after the end catch late steps.
+        if (!journal || journalAt !== "" || ++finalReads > 5) return;
+      }
+      await sleep(interval, options?.signal);
+    }
   }
 
   // Internals
