@@ -68,6 +68,13 @@ func TestProducedFileLinkFollowsTheReadersRule(t *testing.T) {
 	if !il.c.StreamsDownload(token) {
 		t.Fatal("a produced file's link is not served as a stream")
 	}
+	// It opens nothing from its expiry on.
+	if _, _, err = il.c.accounts.open(token, link.ExpiresAt); !errors.Is(err, ErrNotFound) {
+		t.Fatal("a link opened at its expiry", err)
+	}
+	if _, claims, err := il.c.accounts.open(token, link.ExpiresAt.Add(-time.Second)); err != nil || claims.Purpose != "produced_file" || claims.Resource != id {
+		t.Fatal("a link before its expiry", claims.Purpose, err)
+	}
 	// The in-memory path never serves a produced file.
 	if _, err = il.c.OpenDownload(t.Context(), token); !errors.Is(err, ErrNotFound) {
 		t.Fatal("a produced file opened in memory", err)
