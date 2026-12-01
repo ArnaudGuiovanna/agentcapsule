@@ -160,6 +160,8 @@ The client also checks that Alice’s consumed invitation cannot restore members
 python3 examples/monapp/verify.py scenario.json --check-revoked report.json
 ```
 
+The same journey on the TypeScript SDK, with a script that prepares a disposable test organization, is in [examples/monapp-ts](../../examples/monapp-ts/README.md).
+
 ## Recovering a personal volume
 
 Before granting the first access to a pool volume, the API records the immutable volume ID, agent ID and member ID in the restore authority. A replicated installation waits for the standby to acknowledge that record. If the authority is unavailable, the request returns HTTP 503 and can be retried with the same invitation and idempotency key.
