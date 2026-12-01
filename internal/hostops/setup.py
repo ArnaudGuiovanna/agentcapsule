@@ -941,18 +941,112 @@ def verify_volume_copies(profile, agent, archive, directory, conf, verifier=None
     return evidence
 
 
-def backup(profile,mandatory,directory,verifier_release=None):
+# --local-backup, for a single-machine test installation: the backup of an
+# update or a rollback stays on this host. Without a pgBackRest
+# configuration it is a pg_dumpall of the managed cluster (the platform's
+# database and Keycloak's), in root-only state beside the operations.
+LOCAL_BACKUP_WARNING=("this backup stays on this machine and does not protect against losing it; "
+                      "agent volumes are not copied (an update does not change them)")
+LOCAL_DUMPS_KEPT=3
+# The cluster's major version and port, as database() creates it; the
+# postgresql-16 package brings postgresql-client-16 and this program.
+PG_DUMPALL="/usr/lib/postgresql/16/bin/pg_dumpall"
+CLUSTER_DUMP_END=b"--\n-- PostgreSQL database cluster dump complete\n--"
+
+
+def local_backup_refusal(profile):
+    if profile.get("database_url_file"):
+        return ("--local-backup covers the managed PostgreSQL cluster only; this installation uses an external "
+                "database (database_url_file): back it up with its own tools")
+    return None
+
+
+def backup_scope(local):
+    if local:
+        return {"backup_scope":"on_host","backup_warning":LOCAL_BACKUP_WARNING}
+    return {"backup_scope":"off_host"}
+
+
+def private_directory(path):
+    path.mkdir(mode=0o700,exist_ok=True)
+    if path.is_symlink() or not path.is_dir():
+        raise ValueError("expected a directory: "+str(path))
+    path.chmod(0o700)
+    return path
+
+
+def dump_cluster(directory):
+    # The postgres account writes to a pipe only: root opens the file.
+    store=private_directory(STATE/"backups")
+    target=private_directory(store/directory.name)
+    for stale in target.glob(".cluster-*"):
+        stale.unlink()
+    dump=target/"cluster.sql"
+    run("systemctl","start","postgresql@16-agentcapsule.service")
+    with tempfile.NamedTemporaryFile(dir=target,prefix=".cluster-",delete=False) as tmp:
+        try:
+            os.fchmod(tmp.fileno(),0o600)
+            try:
+                run("runuser","-u","postgres","--",PG_DUMPALL,"--no-password","--host=/run/postgresql",
+                    "--port=55432","--username=postgres",stdout=tmp,cwd="/")
+            except subprocess.CalledProcessError as error:
+                raise ValueError(f"pg_dumpall of the managed PostgreSQL cluster exited {error.returncode} "
+                                 "(see the system journal); nothing was changed") from error
+            tmp.flush()
+            os.fsync(tmp.fileno())
+            size=os.fstat(tmp.fileno()).st_size
+            end=os.pread(tmp.fileno(),4096,max(0,size-4096)).rstrip()
+            if not size or not end.endswith(CLUSTER_DUMP_END):
+                raise ValueError("pg_dumpall wrote an empty or incomplete cluster dump; nothing was changed")
+            os.replace(tmp.name,dump)
+            fd=os.open(target,os.O_DIRECTORY)
+            try:
+                os.fsync(fd)
+            finally:
+                os.close(fd)
+        finally:
+            Path(tmp.name).unlink(missing_ok=True)
+    evidence={"path":str(dump),"bytes":size,"sha256":sha(dump),"created_at":now(),"tool":PG_DUMPALL}
+    prune_dumps(store,target)
+    return evidence
+
+
+def prune_dumps(store,current):
+    # Only the newest dumps of host operations; a directory without one is
+    # an interrupted dump. Nothing else in the directory is touched.
+    found=[]
+    for folder in store.iterdir():
+        if folder==current or folder.is_symlink() or not folder.is_dir() or not re.fullmatch(OP_ID,folder.name):
+            continue
+        dump=folder/"cluster.sql"
+        found.append((dump.stat().st_mtime_ns if dump.is_file() and not dump.is_symlink() else -1,folder))
+    found.sort(key=lambda entry:entry[0],reverse=True)
+    complete=[folder for when,folder in found if when>=0]
+    for folder in complete[LOCAL_DUMPS_KEPT-1:]+[folder for when,folder in found if when<0]:
+        shutil.rmtree(folder)
+
+
+def backup(profile,mandatory,directory,verifier_release=None,local=False):
     config=profile["pgbackrest_config"]
+    if local:
+        refusal=local_backup_refusal(profile)
+        if refusal:
+            raise ValueError(refusal)
     if not config:
+        if mandatory and local:
+            return {**backup_scope(True),"off_host_backup_verified":False,"database_backups_verified":False,
+                    "volume_shipping_verified":False,"backup_status":"local_dump_verified",
+                    "local_database_dump":dump_cluster(directory)}
         if mandatory:
-            raise ValueError("configure off-host pgBackRest repositories before updating")
+            raise ValueError("configure off-host pgBackRest repositories before updating, "
+                             "or pass --local-backup on a single-machine test installation")
         return {"off_host_backup_verified":False,"database_backups_verified":False,"volume_shipping_verified":False,
                 "backup_status":"awaiting_off_host_configuration"}
     stores=backup_destinations(config,sorted(Path("/etc/pgbackrest/conf.d").glob("*.conf")))
     destinations=volume_destinations(profile["rclone_config"]) if profile.get("rclone_config") else {}
     remote=off_host_destinations(stores)
     remote_volumes=off_host_destinations(destinations)
-    strict=mandatory and "-dev." not in (current() or "")
+    strict=mandatory and not local and "-dev." not in (current() or "")
     if strict and not (remote and remote_volumes):
         raise ValueError("update requires verified off-host repositories")
     if not profile["database_url_file"]:
@@ -1010,7 +1104,7 @@ def backup(profile,mandatory,directory,verifier_release=None):
         run("systemctl","enable","--now","agentcapsule-archive-ship.timer")
         with restore_verifier(verifier_release) as verifier:
             copies=verify_volume_copies(profile,probe["agent"],archive,directory,conf,verifier)
-    if mandatory and remote and not copies:
+    if mandatory and not local and remote and not copies:
         raise ValueError("configure and verify off-host volume shipping before updating")
     off_host=remote and bool(copies) and remote_volumes
     status="local_repositories_verified"
@@ -1018,7 +1112,8 @@ def backup(profile,mandatory,directory,verifier_release=None):
         status="two_remote_repositories_verified" if off_host else "repository_separation_unverified"
         if remote and not copies:
             status="awaiting_volume_shipping"
-    return {"off_host_backup_verified":off_host,"database_backups_verified":True,"database_backup_sets":labels,
+    return {**(backup_scope(local) if mandatory else {}),
+            "off_host_backup_verified":off_host,"database_backups_verified":True,"database_backup_sets":labels,
             "volume_shipping_verified":bool(copies),"volume_copy_checks":copies,"backup_status":status}
 
 

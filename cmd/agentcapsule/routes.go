@@ -534,7 +534,7 @@ invocation watch ID [--text] | agent invoke AGENT --file FILE --watch [--text]
 status [--watch] | doctor | support export --output-file FILE
 operation show|wait ID [--type operation|deployment|rollout|harness-import|invocation|volume-growth|activation|revocation|corpus-build] [--app APP_ID]
 install [--ssh USER@HOST] [--plan-only] (see install --help)
-update check|plan|apply | self update | host operation show|wait | restore
+update check|plan|apply | rollback plan|apply (see update --help) | self update | host operation show|wait | restore
 app verify APP_ID [--issuer-ca PEM_FILE]
 api METHOD /v1/path
 --json selects versioned JSON (default). --non-interactive runs without prompts.

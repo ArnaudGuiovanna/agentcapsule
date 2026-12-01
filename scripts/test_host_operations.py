@@ -552,6 +552,94 @@ class HostOperationTests(unittest.TestCase):
         self.assertEqual(calls,["backup","migration","migration"])
         self.assertEqual(self.api["read"](op/"status.json")["state"],"succeeded")
 
+    def test_local_backup_is_chosen_at_plan_time(self):
+        from unittest.mock import Mock
+        installed = {"version": "v0.1.0-dev.0"}
+        self.api["save"](self.state/"profile.json", self.api["normalize_profile"]({}))
+        launch = Mock()
+        def plan(*argv):
+            return self.api["main"](list(argv), self.version)
+        def request(receipt):
+            return self.api["read"](self.api["opdir"](receipt["operation_id"])/"request.json")
+        with patch.dict(self.api, preflight=lambda: None, launch=launch, HELPER_SOURCE=b"",
+                        current=lambda: installed["version"], stage=lambda *_, **__: {}):
+            remote = plan("update", "plan", "--to", self.version)
+            local = plan("update", "plan", "--to", self.version, "--local-backup")
+            self.assertNotEqual(remote["operation_id"], local["operation_id"])
+            self.assertNotIn("local_backup", request(remote))
+            self.assertIs(request(local)["local_backup"], True)
+            self.assertEqual(remote["backup_scope"], "off_host")
+            self.assertNotIn("backup_warning", remote)
+            self.assertEqual(local["backup_scope"], "on_host")
+            self.assertIn("does not protect against losing it", local["backup_warning"])
+            # Apply follows its plan: it cannot add the option to a plan without it.
+            with self.assertRaisesRegex(ValueError, "update plan --local-backup"):
+                plan("update", "apply", "--plan", remote["operation_id"], "--local-backup")
+            launch.assert_not_called()
+            self.assertEqual(plan("update", "apply", "--plan", local["operation_id"])["state"], "queued")
+            launch.assert_called_once()
+            # A rollback plan takes the option too.
+            installed["version"] = "v0.1.0-dev.2"
+            back = plan("rollback", "plan", "--to", self.version, "--local-backup")
+            self.assertIs(request(back)["local_backup"], True)
+            self.assertEqual(back["backup_scope"], "on_host")
+            with self.assertRaisesRegex(ValueError, "rollback plan --local-backup"):
+                plan("rollback", "apply", "--plan", plan("rollback", "plan", "--to", self.version)["operation_id"],
+                     "--local-backup")
+            # The dump covers the managed cluster only.
+            installed["version"] = "v0.1.0-dev.0"
+            self.api["save"](self.state/"profile.json", self.api["normalize_profile"]({
+                "database_url_file": "/root/db.url", "api_database_url_file": "/root/api.url",
+                "worker_database_url_file": "/root/worker.url"}))
+            with self.assertRaisesRegex(ValueError, "external database"):
+                plan("update", "plan", "--to", self.version, "--local-backup")
+            self.assertEqual(plan("update", "plan", "--to", self.version)["state"], "planned")
+
+    def test_the_backup_phase_takes_the_planned_scope_once(self):
+        self.api["UNIT_DIR"]=self.root/"units"
+        op=self.state/("host_"+"c"*32)
+        op.mkdir()
+        profile={"database_url_file":None}
+        self.api["save"](op/"request.json",dict(action="update",profile=profile,version=self.version,local_backup=True,
+                                                **{"from":"v0.0.1"}))
+        self.api["state"](op,state="queued")
+        backups=[]
+        failures=[ValueError("test migration failure")]
+        def configure(*_):
+            if failures:
+                raise failures.pop()
+        def no_action(*_,**__):
+            pass
+        fixtures=dict(preflight=no_action,current=lambda:"v0.0.1",stage=no_action,prepare_release=no_action,
+                      backup=lambda *args,**kwargs:backups.append(kwargs),install_dependencies=no_action,
+                      activate=no_action,configure=configure,start_services=no_action,smoke=no_action,
+                      pending_operations=lambda _:0,run=no_action)
+        with patch.dict(self.api,**fixtures):
+            with self.assertRaisesRegex(ValueError,"test migration failure"):
+                self.api["execute"](op)
+            self.api["execute"](op)
+        self.assertEqual([(b["mandatory"],b["local"]) for b in backups],[(True,True)])
+        self.assertEqual(self.api["read"](op/"status.json")["state"],"succeeded")
+
+    def test_portable_update_plan_carries_local_backup_into_the_userspace(self):
+        class Entered(Exception):
+            pass
+        private=self.root/"os"
+        (private/"system").mkdir(parents=True)
+        self.api["save"](private/"system"/"boot.json",{"interop_certs":None})
+        inner=[]
+        def enter(argv,version):
+            inner.append(argv)
+            raise Entered
+        with patch.dict(self.api,PRIVATE_OS=private,ETC=self.root/"etc",boot_private_os=lambda:None,
+                        stage_next_seed=lambda *_:None,enter_userspace=enter), patch("os.geteuid",return_value=0):
+            for argv in (["update","plan","--to",self.version,"--local-backup"],
+                         ["rollback","plan","--to",self.version,"--local-backup"]):
+                with self.assertRaises(Entered):
+                    self.api["main"](argv,self.version,outer=True)
+        self.assertEqual(inner,[["update","plan","--to",self.version,"--local-backup"],
+                                ["rollback","plan","--to",self.version,"--local-backup"]])
+
     def test_reboot_qualification_waits_for_a_new_boot_and_the_expected_services(self):
         import uuid
         from unittest.mock import Mock
