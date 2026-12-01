@@ -110,6 +110,10 @@ var auditedRoutes = map[string]auditedRoute{
 	// The platform operator's approvals of application clients (S-10).
 	"POST /v1/organizations/{id}/application-clients":                        {"application_client.approved", "id", ""},
 	"POST /v1/organizations/{id}/application-clients/{approval_id}/withdraw": {"application_client.withdrawn", "id", "approval_id"},
+
+	// A manager's events on an application's activation (ADR 027).
+	"POST /v1/applications/{id}/activations/{activation_id}/transfer": {"application.member_transferred", "activation_id", "id"},
+	"POST /v1/applications/{id}/activations/{activation_id}/disable":  {"application.member_disabled", "activation_id", "id"},
 }
 
 // refusedStatuses are the answers that refuse an attempt: authorization

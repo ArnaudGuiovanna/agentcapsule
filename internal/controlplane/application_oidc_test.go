@@ -76,10 +76,15 @@ func TestApplicationTokenScopes(t *testing.T) {
 		// scope, when present, is the one read, even empty.
 		"scope wins":       {map[string]any{"scope": "org:read", "scp": []string{"agent:invoke"}}, []string{"org:read"}},
 		"empty scope wins": {map[string]any{"scope": "", "scp": "agent:invoke"}, nil},
-		// The same six-scope ceiling, whatever the claim.
+		// The same ceiling, whatever the claim.
 		"scope ceiling": {map[string]any{"scope": "openid member:manage org:read agent:manage member:invite"}, []string{"org:read", "member:invite"}},
 		"scp ceiling":   {map[string]any{"scope": nil, "scp": []string{"application:sync", "agent:read", "audit:read", "agent:read"}}, []string{"agent:read", "agent:read"}},
 		"no scope":      {map[string]any{"scope": nil}, nil},
+		// The manager scopes (ADR 027) join the ceiling; the organization-wide
+		// scopes of the same nouns stay out of it.
+		"manager scopes": {map[string]any{"scope": "openid managed-team:read team:read managed-member:read member:read managed-member:manage member:manage team:manage"},
+			[]string{"managed-team:read", "managed-member:read", "managed-member:manage"}},
+		"manager scp": {map[string]any{"scope": nil, "scp": []string{"org:read", "managed-member:manage"}}, []string{"org:read", "managed-member:manage"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, b, err := verifyAppToken(oidcTestApplication(), oidcTestToken(t, now, "", c.edit), now)
