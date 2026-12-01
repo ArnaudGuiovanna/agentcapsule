@@ -117,6 +117,11 @@ func (s *Store) submitPayload(ctx context.Context, callerAgentID, key string, in
         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`, receipt.RequestID, callerAgentID, recipient.ID, input.MandateID, receipt.State, recipient.Mode == "auto", input.PayloadRef, input.ExpiresAt, input.PayloadHash[:], recipient.Visible); err != nil {
 		return Receipt{}, err
 	}
+	if payload != nil && payload.brief {
+		if err = recordBrief(ctx, tx, receipt.RequestID); err != nil {
+			return Receipt{}, err
+		}
+	}
 	kind := "request_pending"
 	if receipt.State == Delivering {
 		kind = "request_update"

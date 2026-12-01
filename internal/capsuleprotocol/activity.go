@@ -20,6 +20,9 @@ type (
 	RequestActivity = wire.RequestActivity
 )
 
+// MaxActivitySteps bounds the steps of one activity call.
+const MaxActivitySteps = wire.MaxActivitySteps
+
 // ValidBrief bounds a requesting agent's brief (wire.ValidBrief).
 func ValidBrief(s string) bool { return wire.ValidBrief(s) }
 

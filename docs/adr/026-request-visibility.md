@@ -135,7 +135,8 @@ per run.
 recipient's VM only, for a request delivered to it and not closing. The
 adapter batches them, at most one call a second. The platform stores at most
 1,000 steps per request in `request_activity_steps`, numbers them (`seq`, from
-1, in arrival order), and counts the rest (`steps_dropped`). A step keeps the
+1, in arrival order), and refuses the rest, which the activity then says
+(`steps_truncated`). A step keeps the
 adapter's `run` and the step's number in the run: a retried call stores
 nothing twice, and a run started again after a VM restart is told apart.
 
@@ -165,7 +166,7 @@ request; a later run's journal replaces it.
 |---|---|---|
 | Deciders of B's held requests | `GET /v1/agents/{id}/held-requests` | as before, plus `brief_status`; the brief's text only with `read_content` on B |
 | B's owner (`read_content` on B, `agent:content:read`) | `GET /v1/agents/{id}/received-requests` | every request B received: sender, `requested_by`, state, times, `brief_status`, shared brief, step count, whether a journal exists |
-| B's owner | `GET /v1/agents/{id}/received-requests/{request_id}/activity` | the request's state, its steps with paths (`after`, `limit`), `steps_dropped`, the journal |
+| B's owner | `GET /v1/agents/{id}/received-requests/{request_id}/activity` | the request's state, its steps with paths (`after`, `limit`), `steps_truncated`, the journal |
 | The requester, while they see the sending agent (`agent:read`) | `GET /v1/sent-requests` | the requests their invocations' mandates sent: agents, invocation, state, times, `brief_status`, step count |
 | The requester with `read_content` on the sending agent (`agent:content:read`) | `GET /v1/sent-requests/{id}` | the same, the brief's text and the reply (or `reply_reason`) |
 | The same | `GET /v1/sent-requests/{id}/activity` | the request's state and its steps **without paths**; never the journal |
@@ -231,11 +232,11 @@ reply.
 | Brief | 500 characters, 2,000 bytes |
 | Steps per activity call | 50 |
 | Activity calls | at most one a second per run (adapter) |
-| Steps per request | 1,000 stored, the rest counted |
+| Steps per request | 1,000 stored, the rest refused (`steps_truncated`) |
 | Step frames per invocation run | 512 (adapter) |
 | Reader lines | 1 KiB each, 1,000 per run read |
 | Journal | 200 changes listed; snapshots of 10,000 entries, depth 32 |
-| Lists | `limit` 1 to 100 (default 100) |
+| Lists | `limit` 1 to 100 (default 100); steps 1 to 1,000 (default 1,000) |
 
 ## Consequences
 
