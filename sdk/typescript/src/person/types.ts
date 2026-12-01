@@ -85,3 +85,21 @@ export type Invitation = Omit<Schemas["AppInvitation"], "proof"> & {
   /** SECRET: the single-use proof the recipient accepts with. Never in a URL or a log. */
   proof: InvitationProof;
 };
+
+/** A team the signed-in person manages through the application (ADR 027). */
+export type ManagedTeam = Schemas["ManagedTeam"];
+
+/** A member of a managed team: who they are and their activation's state, never their content. */
+export type ManagedMember = Schemas["ManagedMember"];
+
+/** An agent of a managed team or of its members, with the team's and the members' access. */
+export type ManagedAgent = Schemas["ManagedAgent"];
+
+/** One active assignment of a managed agent, to the team or to one of its members. */
+export type ManagedAccess = Schemas["ManagedAccess"];
+
+/** The body of a manager's transfer: the activation's next version and a managed team. */
+export type ManagedTransferInput = Schemas["ManagedTransferInput"];
+
+/** The body of a manager's departure event: the activation's next version. */
+export type ManagedDepartureInput = Schemas["ManagedDepartureInput"];

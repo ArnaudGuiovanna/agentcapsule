@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, it } from "node:test";
 import {
   AgentCapsule,
   AgentCapsuleError,
+  MANAGER_AREA_SCOPES,
   MANAGER_SCOPE,
   OidcClient,
   OidcError,
@@ -36,7 +37,7 @@ function client(extra: Partial<OidcClientOptions> = {}): OidcClient {
 }
 
 /** Runs the authorization request as the issuer would, and returns the callback URL. */
-async function authorize(oidc: OidcClient, options: { manager?: boolean } = {}) {
+async function authorize(oidc: OidcClient, options: { manager?: boolean; managerArea?: boolean } = {}) {
   const { url, transaction } = await oidc.startSignIn(options);
   const auth = new URL(url);
   const code = issuer.issueCode({ nonce: auth.searchParams.get("nonce")!, challenge: auth.searchParams.get("code_challenge")! });
@@ -126,6 +127,18 @@ describe("sign-in", () => {
     const { auth } = await authorize(client(), { manager: true });
     assert.equal(auth.searchParams.get("scope"), `${PERSON_SCOPES.join(" ")} ${MANAGER_SCOPE}`);
     assert.equal(MANAGER_SCOPE, "member:invite");
+  });
+
+  it("asks for the manager area's scopes only for a manager's area", async () => {
+    const area = (await authorize(client(), { managerArea: true })).auth;
+    assert.equal(area.searchParams.get("scope"), `${PERSON_SCOPES.join(" ")} ${MANAGER_AREA_SCOPES.join(" ")}`);
+    const both = (await authorize(client(), { manager: true, managerArea: true })).auth;
+    assert.equal(both.searchParams.get("scope"), `${PERSON_SCOPES.join(" ")} ${MANAGER_SCOPE} ${MANAGER_AREA_SCOPES.join(" ")}`);
+    // Listed in the configured scopes (an app connection lists them all),
+    // they still wait for a manager's sign-in.
+    const listed = client({ scopes: [...PERSON_SCOPES, MANAGER_SCOPE, ...MANAGER_AREA_SCOPES] });
+    assert.deepEqual(listed.scopes, PERSON_SCOPES);
+    assert.equal((await authorize(listed)).auth.searchParams.get("scope"), PERSON_SCOPES.join(" "));
   });
 
   it("exchanges the code with its verifier and validates the ID token", async () => {

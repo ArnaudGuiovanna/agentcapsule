@@ -15,6 +15,7 @@ export type {
   InvocationWaitOptions,
   LinkOptions,
   ListOptions,
+  ManagedListOptions,
   PageOptions,
   UploadOptions,
 } from "./person/client.js";

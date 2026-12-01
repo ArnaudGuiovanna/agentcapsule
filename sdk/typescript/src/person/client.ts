@@ -1,6 +1,6 @@
 import { BaseClient, type ClientOptions } from "../core/client.js";
 import { webCrypto } from "../core/encoding.js";
-import { AgentCapsuleError } from "../core/errors.js";
+import { AgentCapsuleError, InvalidResponseError } from "../core/errors.js";
 import { DEFAULT_PAGE_SIZE, paginate, toPage, type Page, type PageResponse } from "../core/pagination.js";
 import { sleep, throwIfAborted } from "../core/retry.js";
 import { resolveToken, type TokenProvider } from "../core/token.js";
@@ -25,6 +25,11 @@ import type {
   Invocation,
   InvocationInput,
   InvocationListState,
+  ManagedAgent,
+  ManagedDepartureInput,
+  ManagedMember,
+  ManagedTeam,
+  ManagedTransferInput,
   RequestDecision,
   RequestDiagnostics,
   TenantAgent,
@@ -111,6 +116,16 @@ export interface ActivationWaitOptions extends AppRequestControl {
   onUpdate?: ((activation: Activation) => void) | undefined;
 }
 
+/** A page of a managed team's list: 1 to 100 items (ADR 027). */
+export interface ManagedListOptions extends ListOptions {
+  /** Default: the client's `applicationId`. */
+  applicationId?: string | undefined;
+}
+
+/** The release that first serves the manager area (`x-since` of its operations). */
+const MANAGER_AREA_SINCE = "v0.1.22";
+const MANAGED_PAGE = 100;
+
 const PROOF = /^[!-~]{1,512}$/;
 const DIGEST = /^[0-9a-fA-F]{64}$/;
 const MEDIA_TYPE = /^[a-z0-9][a-z0-9!#$&^_.+-]{0,126}\/[a-z0-9][a-z0-9!#$&^_.+-]{0,126}$/;
@@ -127,6 +142,16 @@ function controlOf(control: RequestControl | undefined): RequestControl {
 
 function mutationOf(control: MutationControl | undefined): MutationControl {
   return { ...controlOf(control), idempotencyKey: control?.idempotencyKey };
+}
+
+function checkVersion(value: unknown): number {
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 1) throw argument("version is the activation's next version, a whole number from 1");
+  return value;
+}
+
+function checkManagedLimit(limit: unknown): number {
+  if (typeof limit !== "number" || !Number.isInteger(limit) || limit < 1 || limit > MANAGED_PAGE) throw argument("a page of a managed team holds 1 to 100 items");
+  return limit;
 }
 
 function checkSeconds(value: number | undefined, name: string): number | undefined {
@@ -490,6 +515,75 @@ export class AgentCapsule extends BaseClient {
     }
   }
 
+  // Manager area (ADR 027): v0.1.22 and later, after a sign-in with managerArea
+
+  /**
+   * GET /v1/applications/{id}/managed-teams: the teams the person manages
+   * through the application, which the API reads at each request: the
+   * active allowed teams of the applied policies that name the person in
+   * `manager_ids`. Needs `managed-team:read`; 403 for a person who manages
+   * none.
+   */
+  async listManagedTeams(options?: AppRequestControl): Promise<ManagedTeam[]> {
+    const path = apiPath`/v1/applications/${this.#app(options)}/managed-teams`;
+    const answer = await this.#json<{ items: ManagedTeam[] }>({ ...controlOf(options), method: "GET", path, since: MANAGER_AREA_SINCE });
+    if (!answer || !Array.isArray(answer.items)) throw new InvalidResponseError("invalid_response", "a list answer has no items", 200);
+    return answer.items;
+  }
+
+  /**
+   * GET .../managed-teams/{team}/members: the application's members in a
+   * managed team, page after page (1 to 100 a page): e-mail, state, and the
+   * activation's `version` to send the next event with. Needs
+   * `managed-member:read`; 404 for a team the person does not manage.
+   */
+  listManagedMembers(teamId: string, options?: ManagedListOptions): AsyncIterableIterator<ManagedMember> {
+    return this.#managedList<ManagedMember>(teamId, "members", options, (m) => m.activation_id);
+  }
+
+  /** GET .../managed-teams/{team}/members: one page; `nextCursor` is the last `activation_id`. */
+  async listManagedMembersPage(teamId: string, page?: PageOptions, control?: AppRequestControl): Promise<Page<ManagedMember>> {
+    return this.#managedPage<ManagedMember>(teamId, "members", page, control, (m) => m.activation_id);
+  }
+
+  /**
+   * GET .../managed-teams/{team}/agents: the agents of a managed team and of
+   * its members, with the access the team and those members have, page
+   * after page (1 to 100 a page). Metadata only. Needs `managed-team:read`.
+   */
+  listManagedAgents(teamId: string, options?: ManagedListOptions): AsyncIterableIterator<ManagedAgent> {
+    return this.#managedList<ManagedAgent>(teamId, "agents", options, (a) => a.id);
+  }
+
+  /** GET .../managed-teams/{team}/agents: one page. */
+  async listManagedAgentsPage(teamId: string, page?: PageOptions, control?: AppRequestControl): Promise<Page<ManagedAgent>> {
+    return this.#managedPage<ManagedAgent>(teamId, "agents", page, control, (a) => a.id);
+  }
+
+  /**
+   * POST /v1/applications/{id}/activations/{aid}/transfer: moves a member of
+   * a managed team to another team the person manages. Send the
+   * activation's next `version`; 409 when another event came first: read
+   * the members again. Never the person themself or another manager (403).
+   * Needs `managed-member:manage`.
+   */
+  async transferMember(activationId: string, input: ManagedTransferInput, options?: AppMutationControl): Promise<Activation> {
+    const version = checkVersion(input?.version);
+    if (typeof input.team_id !== "string" || input.team_id === "" || input.team_id.length > 100) throw argument("team_id is a team ID of 1 to 100 characters");
+    return this.#managedEvent(activationId, "transfer", { version, team_id: input.team_id }, options);
+  }
+
+  /**
+   * POST /v1/applications/{id}/activations/{aid}/disable: records a managed
+   * member's departure. Their organization membership ends, their sessions
+   * get 401, and they cannot be activated again; `admitted_work` counts the
+   * work that still finishes. Send the activation's next `version`. Needs
+   * `managed-member:manage`.
+   */
+  async disableMember(activationId: string, input: ManagedDepartureInput, options?: AppMutationControl): Promise<Activation> {
+    return this.#managedEvent(activationId, "disable", { version: checkVersion(input?.version) }, options);
+  }
+
   // Held requests
 
   /**
@@ -524,6 +618,34 @@ export class AgentCapsule extends BaseClient {
   }
 
   // Internals
+
+  #managedList<T>(teamId: string, what: "members" | "agents", options: ManagedListOptions | undefined, cursor: (item: T) => string): AsyncIterableIterator<T> {
+    const path = this.#managedPath(teamId, what, options);
+    const pageSize = checkManagedLimit(options?.pageSize ?? MANAGED_PAGE);
+    const control = controlOf(options);
+    return paginate<T>((page) => this.#managedRead<T>(path, page, control), { pageSize, after: options?.after, cursor });
+  }
+
+  async #managedPage<T>(teamId: string, what: "members" | "agents", page: PageOptions | undefined, control: AppRequestControl | undefined, cursor: (item: T) => string): Promise<Page<T>> {
+    const path = this.#managedPath(teamId, what, control);
+    const limit = checkManagedLimit(page?.limit ?? MANAGED_PAGE);
+    return toPage(await this.#managedRead<T>(path, { after: page?.after, limit }, controlOf(control)), limit, cursor);
+  }
+
+  #managedPath(teamId: string, what: "members" | "agents", options: { applicationId?: string | undefined } | undefined): string {
+    const app = this.#app(options);
+    return what === "members" ? apiPath`/v1/applications/${app}/managed-teams/${teamId}/members` : apiPath`/v1/applications/${app}/managed-teams/${teamId}/agents`;
+  }
+
+  async #managedRead<T>(path: string, page: { after?: string | undefined; limit: number }, control: RequestControl): Promise<PageResponse<T>> {
+    return this.#json<PageResponse<T>>({ ...control, method: "GET", path, query: { after: page.after, limit: page.limit }, since: MANAGER_AREA_SINCE });
+  }
+
+  async #managedEvent(activationId: string, action: "transfer" | "disable", body: Record<string, unknown>, options: AppMutationControl | undefined): Promise<Activation> {
+    const app = this.#app(options);
+    const path = action === "transfer" ? apiPath`/v1/applications/${app}/activations/${activationId}/transfer` : apiPath`/v1/applications/${app}/activations/${activationId}/disable`;
+    return this.#json({ ...mutationOf(options), method: "POST", path, body, since: MANAGER_AREA_SINCE });
+  }
 
   #app(options: { applicationId?: string | undefined } | undefined): string {
     const id = options?.applicationId ?? this.applicationId;
