@@ -75,6 +75,8 @@ type platformRequest struct {
 	Embed        *LLMEmbed             `json:"embed,omitempty"`
 	Transcribe   *LLMTranscribe        `json:"transcribe,omitempty"`
 	OCR          *LLMOCR               `json:"ocr,omitempty"`
+
+	Activity *RequestActivity `json:"activity,omitempty"`
 }
 type platformResponse struct {
 	Protocol      string             `json:"protocol"`
@@ -191,6 +193,10 @@ func (p *platformHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if in.Query != nil && r.URL.Path != "/v1/directory/find" || in.Forward != nil && r.URL.Path != "/v1/llm/forward" && r.URL.Path != ForwardLLMStreamPath ||
 		in.AgentID != "" && r.URL.Path != "/v1/directory/agent" || in.Embed != nil && r.URL.Path != "/v1/llm/embed" ||
 		in.Transcribe != nil && r.URL.Path != "/v1/llm/transcribe" || in.OCR != nil && r.URL.Path != "/v1/llm/ocr" {
+		write(http.StatusBadRequest, "invalid")
+		return
+	}
+	if _, activity := activityRequestID(r.URL.Path); in.Activity != nil && !activity {
 		write(http.StatusBadRequest, "invalid")
 		return
 	}
@@ -335,6 +341,13 @@ func (p *platformHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		result, err = api.CompleteInvocation(ctx, in.Key, *in.Completion)
 		if err == nil {
 			out.Completion = &result
+		}
+	case strings.HasSuffix(r.URL.Path, "/activity") && strings.HasPrefix(r.URL.Path, "/v1/agent-requests/"):
+		var status int
+		var code string
+		if status, code, err = p.serveActivity(ctx, r.URL.Path, in); code != "" {
+			write(status, code)
+			return
 		}
 	case r.URL.Path == "/v1/agent-requests":
 		if in.OwnerMessage != nil || in.LLM != nil || in.Attachment != nil || in.Completion != nil || in.Submission == nil || in.Reply != nil || in.RequestID != "" || in.Candidates != nil || in.Key == "" || len(in.Key) > 256 {
