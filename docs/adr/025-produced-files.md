@@ -213,7 +213,8 @@ share. External object storage stays P1.
   stops counting at once.
 - **Retention and purge.** The worker's purge pass, after the transit
   purge, marks `purged`: a `ready` file past its expiry or whose invocation's
-  result was purged; an `uploading` or `stored` file whose invocation no
+  result was purged, or of an earlier attempt whose rerun ended without a
+  result; an `uploading` or `stored` file whose invocation no
   longer works on its attempt (completed, failed, expired, canceled,
   queued again); every file of an agent being deleted. It then erases the
   segments of purged files, a bounded number per pass. Deleting an agent
