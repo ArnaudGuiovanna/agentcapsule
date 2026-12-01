@@ -154,3 +154,17 @@ agentcapsule pi status "$PI1"
 ```
 
 Pi compacts older history automatically. The status command waits for the harness and reads the latest observed compaction and available token counts. It needs the member's `invoke` and `read_content` assignments and works when streaming is disabled. Use `--text` for the raw JSON document. A fresh session can report `null`. The gateway also limits a forwarded request to 960 KiB of encoded data. A token window and a byte limit measure different things.
+
+## Keep separate conversations
+
+Each conversation with a Pi agent has its own session and its own compaction. `--conversation` labels the invocation for the platform's conversation list and names the same conversation in the Pi control part. Use it with `--pi-profile`. Without `--conversation`, invocations continue the agent's single session for that provider and alias, as before. A label is 1 to 64 ASCII letters, digits, `_` and `-`. Choose an unguessable one on an agent that several people invoke: anyone who may invoke the agent and gives the same label continues that session.
+
+```sh
+conversation=conv_$(openssl rand -hex 16)
+agentcapsule agent invoke "$PI1" --pi-profile pi-model --conversation "$conversation" --file request.json --watch --text
+agentcapsule conversation list "$PI1"
+agentcapsule invocation list "$PI1" --conversation "$conversation"
+agentcapsule pi status "$PI1" --conversation "$conversation"
+```
+
+`conversation list` shows only your own conversations, even to an administrator. It needs v0.1.22 on the server. [Conversations](api/agents-assignments.md#conversations) · [Pi control part](../examples/pi-agent/README.md#conversations)

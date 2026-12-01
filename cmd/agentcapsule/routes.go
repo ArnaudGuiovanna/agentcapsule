@@ -114,6 +114,7 @@ var commands = map[string]string{
 
 	"invocation cancel": "POST /invocations/{id}/cancel",
 	"invocation list":   "GET /agents/{agent}/invocations",
+	"conversation list": "GET /agents/{agent}/conversations",
 	"invocation replay": "POST /invocations/{id}/replay",
 	"invocation result": "GET /invocations/{id}/result",
 	"invocation watch":  "GET /invocations/{id}/events",
@@ -414,6 +415,11 @@ func buildAction(pos []string, o options, in io.Reader) (action, error) {
 				q.Set("state", v)
 			}
 		}
+		if a.name == "invocation list" {
+			if v := o.take("conversation"); v != "" {
+				q.Set("conversation_id", v)
+			}
+		}
 		if a.name == "corpus-build list" || a.name == "corpus-release list" {
 			if v := o.take("corpus"); v != "" {
 				a.corpusRef = v
@@ -530,7 +536,8 @@ context use NAME | context list | context show NAME
 identity create|show --key-file PATH --display-name NAME
 corpus init DIR [--title TEXT] [--language TAG] | corpus lint DIR (local, no API)
 login --enrollment-file FILE|- | login --key-file PATH | login --token-file FILE|- | session renew | logout
-invocation watch ID [--text] | agent invoke AGENT --file FILE --watch [--text]
+invocation watch ID [--text] | agent invoke AGENT --file FILE --watch [--text] [--conversation ID]
+invocation list AGENT [--state STATE] [--conversation ID] | conversation list AGENT
 status [--watch] | doctor | support export --output-file FILE
 operation show|wait ID [--type operation|deployment|rollout|harness-import|invocation|volume-growth|activation|revocation|corpus-build] [--app APP_ID]
 install [--ssh USER@HOST] [--plan-only] (see install --help)

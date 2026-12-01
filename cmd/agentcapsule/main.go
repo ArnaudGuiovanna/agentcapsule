@@ -193,9 +193,12 @@ func run(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 	if piStatus {
 		pos[0], pos[1] = "agent", "invoke"
 	}
-	var piAlias string
+	var piAlias, conversation string
 	if !piStatus && len(pos) >= 2 && pos[0] == "agent" && pos[1] == "invoke" {
 		piAlias = o.take("pi-profile")
+	}
+	if len(pos) >= 2 && pos[0] == "agent" && pos[1] == "invoke" {
+		conversation = o.take("conversation")
 	}
 	watch := len(pos) >= 2 && (pos[0] == "invocation" && pos[1] == "watch" || pos[0] == "agent" && pos[1] == "invoke" && o.take("watch") != "")
 	textOnly := false
@@ -231,6 +234,11 @@ func run(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 	if piStatus || piAlias != "" {
 		a.body, err = piInvocation(a.body, c, piAlias, piStatus)
 		if err != nil {
+			return usageError{err}
+		}
+	}
+	if conversation != "" {
+		if a.body, err = conversationInvocation(a.body, conversation, piStatus); err != nil {
 			return usageError{err}
 		}
 	}

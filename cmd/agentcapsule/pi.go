@@ -36,6 +36,8 @@ Choose model settings for invocations in this workstation context:
   agentcapsule pi profile show ALIAS
   agentcapsule agent invoke AGENT --pi-profile ALIAS --file REQUEST --watch --text
   agentcapsule pi status AGENT [--text]
+--conversation ID on either labels the invocation and selects that
+conversation's Pi session; conversation list AGENT shows your conversations.
 `
 
 // Pi profiles belong to this workstation's organization context. The control
