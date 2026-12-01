@@ -190,6 +190,7 @@ Lint reads only headers and indexes. A measure it cannot read cheaply counts as 
 | Resize one agent | `agent resize AGENT --vcpus 2 --memory-mib 512` | Follow its authenticated validation boot with `rollout show ID` or `operation wait --type rollout ID` |
 | Deploy a new guest revision | `rollout start DEPLOYMENT --template support@2 --max-unavailable 1` | `rollout members ID` reports requested and last verified revisions. Fix a canary failure and run `rollout resume ID` |
 | Change data volume size | `agent grow AGENT_ID --size-mib 192` | Follow `operation show --type volume-growth ID` for the archive, restore and stage |
+| Change the host's capacity | `host capacity show`, `host capacity set --max-active 3 --storage-mib 40960`, as root on the host | VMs that fit the host's vCPUs and memory, then `host operation show host_ID`. [Host capacity](cli-host.md#change-the-capacity-of-an-installation) |
 | Update the server or recover | `update plan`, `update apply`, `host operation wait`, `restore test`, `restore apply` | Verify the backup repositories and maintenance results in the host operation |
 
 ## Script contract

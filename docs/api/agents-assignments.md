@@ -634,7 +634,7 @@ call per stream. The frames, the reasons a stream closes and the limits are in
   while holding `read_content` on the agent. Chunks are deleted 10 minutes
   after the outcome (`output_streams.retention`), at once with their agent's
   deletion.
-- **Bounded.** 2 MiB and 4,096 frames per attempt, then the attempt is
+- **Bounded.** 8 MiB and 32,768 frames per attempt by default, then the attempt is
   truncated: nothing more is stored, and the outcome is untouched.
 - **Cancellation.** Canceling the invocation, or deleting its agent, sends
   `cancel` then `closed` to the harness's open stream.

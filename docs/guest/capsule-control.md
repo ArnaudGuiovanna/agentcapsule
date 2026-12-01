@@ -293,7 +293,7 @@ gap, a regression, an unknown field or type, a second `open` or a frame over
 | `reset` | a rerun or a replay started a newer attempt, or `open` named an old one | no, for that attempt |
 | `revoked` | the caller is no longer the agent's current boot | no |
 | `invalid` | a malformed frame, a gap in `seq` | — |
-| `truncated` | the attempt stored 2 MiB or 4,096 frames: nothing more is stored for it | no |
+| `truncated` | the attempt stored 8 MiB or 32,768 frames (the worker's `output_streams` defaults): nothing more is stored for it | no |
 | `idle` | no frame from the harness for 60 seconds | yes |
 | `unavailable` | the worker stops, or PostgreSQL failed | yes |
 

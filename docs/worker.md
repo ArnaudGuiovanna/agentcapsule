@@ -706,23 +706,28 @@ Every key is optional; to change one, add to the configuration (every worker
 of a host the same):
 
 ```json
-"output_streams": {"coalesce_window": "150ms", "coalesce_bytes": 4096, "max_bytes": 2097152,
-                   "max_frames": 4096, "retention": "10m", "idle_timeout": "60s"}
+"output_streams": {"coalesce_window": "150ms", "coalesce_bytes": 4096, "max_bytes": 8388608,
+                   "max_frames": 32768, "retention": "10m", "idle_timeout": "60s"}
 ```
 
 | Key | Default | Bounds | Meaning |
 |---|---|---|---|
 | `coalesce_window` | `150ms` | 10 ms to 1 s | A chunk is committed this long after its oldest frame at the latest |
 | `coalesce_bytes` | 4096 | 512 to 65,536 | ... or once its frames reach this size; a larger frame is a chunk alone |
-| `max_bytes` | 2097152 (2 MiB) | 64 KiB to 16 MiB | Frames stored per attempt, in their encoded size; then the attempt is truncated |
-| `max_frames` | 4096 | 64 to 65,536 | Frames stored per attempt; then the attempt is truncated |
+| `max_bytes` | 8388608 (8 MiB) | 64 KiB to 16 MiB | Frames stored per attempt, in their encoded size; then the attempt is truncated |
+| `max_frames` | 32768 | 64 to 65,536 | Frames stored per attempt; then the attempt is truncated |
 | `retention` | `10m` | 1 min to 24 h | How long chunks are kept after the invocation's outcome |
 | `idle_timeout` | `60s` | 10 s to 300 s | A stream with no frame from the harness this long closes `idle` |
 
 A value out of its bounds, or an unknown key, refuses the configuration at
 start (`configuration_invalid`). Each output stream holds one of its VM's 16
 platform channel slots while it is open. PostgreSQL gains about seven commits
-a second per active stream. The metrics are
+a second per active stream. The defaults hold 27 minutes of uninterrupted text at
+capsule-adapter's pace of one frame every 50 ms, for agents that talk during
+tasks of up to an hour (before v0.1.22: 2 MiB and 4,096 frames, 204 s). The
+limits change how long a stream writes, not how fast: an attempt keeps at
+most 8 MiB of sealed chunks, about 11,000 at that pace, until 10 minutes after its
+outcome. The metrics are
 `agentcapsule_worker_streams_open`, `agentcapsule_worker_stream_frames_total`
 and `agentcapsule_worker_stream_first_delta_seconds`
 ([observability.md](observability.md)).
@@ -922,7 +927,10 @@ machine, the result follows what else runs. Counted at what idle VMs used,
 about 165 MiB each, the same host would have held about 30 on 2026-11-17:
 an upper bound for idle agents, not a setting. CPU is not in the rule: each VM may use its whole vCPU, and the benchmark does not
 load them. On another host, measure the available memory the same way
-before setting `max_active`.
+before setting `max_active`. `agentcapsule host capacity set --max-active N` applies this rule,
+with the vCPUs as well, for VMs of 2 vCPUs and 2,048 MiB by default (the
+tooled Pi agent), and changes the value of an existing installation
+([cli-host.md](cli-host.md#change-the-capacity-of-an-installation)).
 
 ## Limits and restart budgets
 

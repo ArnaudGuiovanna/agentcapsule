@@ -14,7 +14,7 @@ agentcapsule host pi enable --corpus-repo ArnaudGuiovanna/compagnon > pi-host.js
 
 The last command asks for sudo in a local terminal and writes the receipt to the redirected file. For unattended runs, execute it as root or use `--ssh USER@HOST` with noninteractive sudo. It reads the catalog in the installed release, authorizes the two exact package digests from GHCR and allows the named GitHub repository as a corpus source. It configures the builder and restarts the worker when its settings change. The official packages can each use up to 2 GiB. Other registry rules retain their own keys and size limits. Rerun the command with another repository to add a source. Existing agents keep their private volumes.
 
-Enroll a platform operator and create an organization with an owner as described in the CLI guide. The commands below use `platform` for the operator context and `learning` for the organization context. Set quotas for two simultaneously active Pi VMs, the temporary builder and their storage. The default Pi template uses one vCPU, 1 GiB RAM and 1 GiB of persistent disk per agent. Build the corpus before starting the two Pi agents on a small host. [Contexts, enrollment and quotas](cli.md#enroll-the-platform-operator-and-hand-acme-to-its-owner)
+Enroll a platform operator and create an organization with an owner as described in the CLI guide. The commands below use `platform` for the operator context and `learning` for the organization context. Set quotas for two simultaneously active Pi VMs, the temporary builder and their storage (next section). From v0.1.22, the default Pi template gives each agent 2 vCPUs, 2 GiB of RAM and a 10 GiB disk; before, 1 vCPU, 1 GiB and 1 GiB. Build the corpus before starting the two Pi agents on a small host. [Contexts, enrollment and quotas](cli.md#enroll-the-platform-operator-and-hand-acme-to-its-owner)
 
 ```sh
 agentcapsule --context platform pi import --file pi-host.json
@@ -23,6 +23,32 @@ agentcapsule context use learning
 ```
 
 The import prints the two import IDs and waits until both signed packages are ready. An interrupted import can be resumed by repeating the command. Use `registry show IMPORT_ID` in the platform context to inspect one download.
+
+## Make room for two tooled Pi agents
+
+A tooled Pi agent counts 2 vCPUs and 2,048 MiB of RAM while it runs, plus 256 MiB for its VMM on the host, and reserves a 10,240 MiB disk. LibreOffice needs about 260 MiB during a conversion, and `/tmp` holds a quarter of the agent's memory (512 MiB). A task runs at most one hour. [Tasks of up to an hour](adapter.md#tasks-of-up-to-an-hour)
+
+**The host.** `max_active` is how many VMs run at once on the host: both Pi agents, the other agents that run at the same time, and the corpus builder while it builds. `storage_mib` is the disk that all the agents' volumes of the host may reserve. A new installation reserves 32,768 MiB; one made before v0.1.22 reserved 8,192 MiB unless its profile said otherwise. Run as root on the host:
+
+```sh
+sudo agentcapsule host capacity show
+sudo agentcapsule host capacity set --max-active 3 --storage-mib 40960
+```
+
+`show` prints both values, the vCPUs and memory the worker gives VMs, and how many VMs of 2 vCPUs and 2,048 MiB fit (`--vm-vcpus` and `--vm-memory-mib` choose another size). `set` refuses a `max_active` whose VMs of that size would not fit the host's vCPUs and its available memory less 10 % of the host's memory, and a `storage_mib` larger than the file system of the volumes or smaller than what the volumes already reserve. It restarts the worker for `max_active`, and records both values in the installed profile. The worker measures the available memory when it starts: change `max_active` while the agents sleep. [Host capacity](cli-host.md#change-the-capacity-of-an-installation)
+
+**The organization.** For two Pi agents running at once, the organization's quotas need at least `max_active_vms` 2, `max_vcpus` 4, `max_memory_mib` 4,096 and `max_storage_mib` 20,480, on top of what its other agents and the corpus builder use (the builder: 1 vCPU, 2,048 MiB and 512 MiB of disk while it builds). A quota left `null` has no limit. The platform operator reads the current quotas and sets new ones; `quota set` replaces them all. To move two Pi agents from the former size (1 vCPU, 1,024 MiB, 1,024 MiB of disk) to the tooled one, add the difference to each limit that is set:
+
+```sh
+agentcapsule --context platform quota show "$ORG" |
+  jq '.data.limits
+      | .max_vcpus |= (if . == null then null else . + 2 end)
+      | .max_memory_mib |= (if . == null then null else . + 2048 end)
+      | .max_storage_mib |= (if . == null then null else . + 18432 end)' |
+  agentcapsule --context platform quota set "$ORG" --file - --idempotency-key pi-tooled-quotas-1
+```
+
+Files the agents return count against the organization's own `max_produced_file_bytes`, 10 GiB by default ([ADR 025](adr/025-produced-files.md)).
 
 ## Connect the model and publish the PDF corpus
 
@@ -49,7 +75,7 @@ Review the conversion results before publishing. A new source repository needs a
 
 ## Create the agents and grant access
 
-Use `--a2a` to allow this template to request peer discovery and delegation, subject to the organization's capability policy. Omit the flag for agents that only need the corpus and model.
+Use `--a2a` to allow this template to request peer discovery and delegation, subject to the organization's capability policy. Omit the flag for agents that only need the corpus and model. `--vcpus` (1 to 8), `--memory-mib` (128 to 8,192) and `--disk-mib` (64 to 32,768) choose another size than 2 vCPUs, 2,048 MiB and 10,240 MiB.
 
 ```sh
 template=$(agentcapsule pi template lesson --release "$release" --alias pi-model \
@@ -107,6 +133,26 @@ Use an organization context authorized to manage and operate the agents. The exa
   done
 )
 ```
+
+From v0.1.22, give the upgraded agents the tooled size: 2 vCPUs, 2,048 MiB of RAM and a 10,240 MiB disk. First make room on the host and in the organization (above). `agent resize` changes the vCPUs and the memory: the worker waits for the agent's work in progress, stops it, and checks the new size with a boot, which also takes the release selected above. `agent grow` then enlarges the disk: the worker archives the volume, restores it at the new size, and expands its file system. Both keep the agent's volume, workspace and Pi sessions, its corpus bindings, grants and assignments. A growth waits for the resize to finish, and a resize for a growth. An agent already at that size answers 409 to the same request. Each command returns an ID to follow.
+
+```sh
+(
+  set -euo pipefail
+  for agent in "$PI1" "$PI2"; do
+    roll=$(agentcapsule agent resize "$agent" --vcpus 2 --memory-mib 2048 \
+      --idempotency-key "pi-resize-$agent" | jq -er .data.id)
+    agentcapsule operation wait --type rollout "$roll"
+    grow=$(agentcapsule agent grow "$agent" --size-mib 10240 \
+      --idempotency-key "pi-grow-$agent" | jq -er .data.id)
+    agentcapsule operation wait --type volume-growth "$grow"
+    agentcapsule agent show "$agent" | jq '.data.resources'
+    agentcapsule pi status "$agent"
+  done
+)
+```
+
+The growth needs an organization administrator and the host's volume archives, which an installation configures. A guest image without offline expansion ends the growth `refused` with `guest_incompatible`, and the agent keeps its disk. [Resize](api/deployments.md#resizing-one-agent) · [Grow a private volume](api/deployments.md#grow-a-private-volume)
 
 To enable delegation on an older agent that was limited to model and streaming calls, first review `agentcapsule agent capabilities "$PI1"`. The following command adds the two peer capabilities to PI1's own policy. Repeat for PI2 if it should initiate requests too. A receiver can review requests under manual consent.
 
