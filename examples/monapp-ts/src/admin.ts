@@ -8,6 +8,9 @@
  * token): they stay in memory and never reach a log or an error.
  */
 import { execFile } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 /** An HTTP refusal the CLI reported: exit code 3 (401, 403) or 4 (other). */
 export class CliRefusal extends Error {
@@ -66,6 +69,21 @@ export function parseCliFailure(stderr: string): { status: number; code: string 
   return undefined;
 }
 
+/**
+ * True for the commands whose answer is a credential, which the CLI writes
+ * only to a new private --output-file (cmd/agentcapsule returnsCredential):
+ * POST /v1/applications, its /rotate and /invitations, and /tokens.
+ */
+export function issuesCredential(args: readonly string[]): boolean {
+  const words = args.filter((a, i) => !a.startsWith("--") && !(i > 0 && args[i - 1]!.startsWith("--") && !["--json", "--non-interactive"].includes(args[i - 1]!)));
+  if (words[0] === "api") {
+    const path = (words[2] ?? "").split("?")[0]!;
+    return words[1]?.toUpperCase() === "POST" && (path === "/v1/applications" || (path.startsWith("/v1/applications/") && (path.endsWith("/rotate") || path.endsWith("/invitations"))) || path.endsWith("/tokens"));
+  }
+  const command = words.slice(0, 2).join(" ");
+  return ["app register", "app rotate", "app invite", "key issue"].includes(command);
+}
+
 /** The administrator's CLI, in one context. */
 export class AdminCli {
   readonly options: CliOptions;
@@ -96,11 +114,19 @@ export class AdminCli {
   async #run(args: string[], input: unknown): Promise<unknown> {
     const shown = args[0] === "--context" ? args.slice(2) : args;
     const what = `agentcapsule ${shown.slice(0, 3).join(" ")}`;
-    const { code, stdout, stderr } = await this.#exec(args, input);
-    if (code === 0) return parseCliSuccess(stdout);
-    const refusal = parseCliFailure(stderr);
-    if ((code === 3 || code === 4) && refusal) throw new CliRefusal(refusal.status, refusal.code, code, what);
-    throw new Error(`${what} failed with exit code ${code}`);
+    // The CLI writes a credential (an invitation proof, a backend token)
+    // only to a new private --output-file: read it there, then remove it.
+    const private_ = issuesCredential(shown) && !shown.includes("--output-file") ? mkdtempSync(join(tmpdir(), "monapp-ts-")) : undefined;
+    try {
+      const output = private_ ? join(private_, "answer.json") : undefined;
+      const { code, stdout, stderr } = await this.#exec(output ? [...args, "--output-file", output] : args, input);
+      if (code === 0) return parseCliSuccess(output ? readFileSync(output, "utf8") : stdout);
+      const refusal = parseCliFailure(stderr);
+      if ((code === 3 || code === 4) && refusal) throw new CliRefusal(refusal.status, refusal.code, code, what);
+      throw new Error(`${what} failed with exit code ${code}`);
+    } finally {
+      if (private_) rmSync(private_, { recursive: true, force: true });
+    }
   }
 
   /** Runs a command expected to be refused with this status and code. */

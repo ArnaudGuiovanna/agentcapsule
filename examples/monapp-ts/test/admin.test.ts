@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { after, test } from "node:test";
 import { AdminCli, CliRefusal, parseCliFailure, parseCliSuccess } from "../src/admin.js";
 
@@ -22,6 +22,22 @@ const args = process.argv.slice(2);
 const input = fs.readFileSync(0, "utf8");
 fs.writeFileSync(${JSON.stringify(join(dir, "call.json"))}, JSON.stringify({ args, config: process.env.AGENTCAPSULE_CONFIG_DIR, input }));
 const path = args.find((a) => a.startsWith("/v1/")) || "";
+// Like the CLI: a command that returns a credential writes it only to a new private --output-file.
+const out = args.indexOf("--output-file");
+if (args.includes("invite") || path.endsWith("/invitations")) {
+  if (out < 0) {
+    process.stderr.write(JSON.stringify({ version: 1, error: "this command issues a credential; choose a private --output-file PATH" }) + "\\n");
+    process.exit(2);
+  }
+  if (path === "/v1/applications/app_foreign/invitations") {
+    process.stderr.write(JSON.stringify({ version: 1, error: { status: 404, code: "not_found" } }) + "\\n");
+    process.exit(4);
+  }
+  const fd = fs.openSync(args[out + 1], "wx", 0o600);
+  fs.writeSync(fd, JSON.stringify({ version: 1, data: { id: "ivt_1", proof: "proof-1", mode: (fs.statSync(require("node:path").dirname(args[out + 1])).mode & 0o777).toString(8) } }) + "\\n");
+  fs.closeSync(fd);
+  process.exit(0);
+}
 if (path === "/v1/missing") {
   process.stderr.write("context=x target=https://paas.acme.test method=GET path=/v1/missing\\n");
   process.stderr.write(JSON.stringify({ version: 1, error: { status: 404, code: "not_found", request_id: "r1" } }) + "\\n");
@@ -67,6 +83,22 @@ test("runs the CLI in its context and private configuration, with the body on st
   assert.deepEqual(lastCall().args, ["context", "show", "sdk-other", "--non-interactive"]);
 });
 
+test("reads a credential the CLI writes only to a private output file, and removes the file", async () => {
+  const invitation = (await admin.run(["app", "invite", "app_1", "--file", "-"], { email: "alice@acme.test" })) as { id: string; proof: string; mode: string };
+  assert.equal(invitation.proof, "proof-1");
+  assert.equal(invitation.mode, "700", "the output file's directory is private");
+  const args = lastCall().args;
+  const output = args[args.indexOf("--output-file") + 1]!;
+  assert.ok(!existsSync(output), "the credential file is removed once read");
+  assert.ok(!existsSync(dirname(output)));
+
+  const raw = (await admin.api("POST", "/v1/applications/app_1/invitations", { email: "bob@acme.test" })) as { proof: string };
+  assert.equal(raw.proof, "proof-1");
+  await admin.apiRefused("POST", "/v1/applications/app_foreign/invitations", 404, "not_found", {});
+  const refusedArgs = lastCall().args;
+  assert.ok(!existsSync(dirname(refusedArgs[refusedArgs.indexOf("--output-file") + 1]!)), "a refused call leaves no file behind");
+});
+
 test("turns an HTTP refusal into CliRefusal, and checks an expected one", async () => {
   const error = await admin.api("GET", "/v1/missing").catch((e: unknown) => e);
   assert.ok(error instanceof CliRefusal);
@@ -84,4 +116,19 @@ test("turns an HTTP refusal into CliRefusal, and checks an expected one", async 
 test("reports a CLI that cannot run", async () => {
   const missing = new AdminCli({ cli: join(dir, "absent"), configDir: dir, context: "x" });
   await assert.rejects(missing.api("GET", "/v1/version"), /did not run/);
+});
+
+test("knows the commands whose answer is a credential", async () => {
+  const { issuesCredential } = await import("../src/admin.js");
+  assert.equal(issuesCredential(["app", "invite", "app_1", "--file", "-"]), true);
+  assert.equal(issuesCredential(["app", "register", "monapp", "--config", "app.yaml"]), true);
+  assert.equal(issuesCredential(["app", "rotate", "app_1"]), true);
+  assert.equal(issuesCredential(["key", "issue", "sa_1"]), true);
+  assert.equal(issuesCredential(["api", "POST", "/v1/applications/app_1/invitations", "--file", "-"]), true);
+  assert.equal(issuesCredential(["api", "post", "/v1/applications"]), true);
+  assert.equal(issuesCredential(["api", "POST", "/v1/service-accounts/sa_1/tokens"]), true);
+  assert.equal(issuesCredential(["api", "GET", "/v1/applications/app_1"]), false);
+  assert.equal(issuesCredential(["api", "POST", "/v1/applications/app_1/revoke", "--file", "-"]), false);
+  assert.equal(issuesCredential(["app", "revoke", "app_1"]), false);
+  assert.equal(issuesCredential(["--file", "-", "app", "connection", "app_1"]), false);
 });

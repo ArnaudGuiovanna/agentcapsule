@@ -31,7 +31,10 @@ npm test   # type-checks everything, then runs the unit tests
 Use a disposable test organization. `prepare.js` builds one, with small
 quotas, and writes `scenario.json`. It needs a platform context and the
 realm's client and members, which take root on the host:
-`owner-root-steps.sh` runs those steps for the installation's owner.
+`owner-root-steps.sh` runs those steps for the installation's owner. The
+templates need an approved system image that carries the starter harness:
+when `agentcapsule system-image list` is empty, the platform operator first
+publishes the release's image ([Select inference and provision a pool](../../docs/cli.md#select-inference-and-provision-a-pool)).
 
 ```sh
 ev=/secure/sdk-acceptance          # private (0700): cli-config/, secrets/, owner/
