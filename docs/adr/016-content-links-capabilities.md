@@ -95,7 +95,8 @@ serves it without a bearer.
   `Content-Disposition: attachment`, with `X-Content-SHA256`,
   `Referrer-Policy: no-referrer` and `Cache-Control: no-store`.
 
-Files as results and external object storage stay P1.
+Files as results are decided in [ADR 025](025-produced-files.md) (December 1,
+2026); external object storage stays P1.
 
 ### 3. Capabilities (CAP-01, EXT-003, product.md §3)
 

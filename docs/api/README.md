@@ -530,11 +530,14 @@ once a year by default, and at once if a key file may have leaked.
    stores content fails in between, and commits nothing: its client retries
    it.
 4. Old content stays readable with its own key. Watch
-   `agentcapsule-admin transit-key-usage`: for each key, the unpurged payloads
-   and attachments it seals, how many have no purge date yet (not delivered,
-   or attached to a running invocation), and the latest purge date of the
-   others. Delivered content is purged 7 days after its delivery.
-5. Once `v1` seals nothing (`payloads` and `attachments` at 0), remove it from
+   `agentcapsule-admin transit-key-usage`: for each key, the unpurged payloads,
+   attachments and files returned by agents it seals, how many have no purge
+   date yet (not delivered, attached to a running invocation, or a returned
+   file not yet named by its outcome), and the latest purge date of the
+   others. Delivered content is purged 7 days after its delivery; a returned
+   file 7 days after its invocation completed.
+5. Once `v1` seals nothing (`payloads`, `attachments` and `produced_files` at
+   0), remove it from
    both configurations and restart them. Delete the file on the hosts. Keep the
    safe's copy for 4 weeks more: a database restored from an older backup still
    holds content sealed with it, and the API refuses to start without it.

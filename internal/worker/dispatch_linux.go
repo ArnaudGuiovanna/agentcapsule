@@ -110,6 +110,14 @@ func (w *Placements) dispatchPass(ctx context.Context, o DispatchOptions, attemp
 		result = errors.Join(result, attachmentErr)
 		cancel()
 	}
+	{
+		// After the transit purge too: a returned file goes with its result,
+		// or at its expiry (ADR 025); its segments, a bounded number a pass.
+		purge, cancel := context.WithTimeout(ctx, attemptTimeout)
+		_, producedErr := w.store.PurgeProducedFiles(purge, nil, min(o.Batch*4, 1000))
+		result = errors.Join(result, producedErr)
+		cancel()
+	}
 	result = errors.Join(result, w.purgeAudit(ctx, attemptTimeout))
 	result = errors.Join(result, w.purgeFinished(ctx, o, attemptTimeout))
 	result = errors.Join(result, w.purgeModelCalls(ctx, o, attemptTimeout))
