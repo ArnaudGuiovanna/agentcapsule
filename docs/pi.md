@@ -176,3 +176,10 @@ agentcapsule pi status "$PI1" --conversation "$conversation"
 ```
 
 `conversation list` shows only your own conversations, even to an administrator. It needs v0.1.22 on the server. [Conversations](api/agents-assignments.md#conversations) · [Pi control part](../examples/pi-agent/README.md#conversations)
+
+To read a conversation on another device, send a `history` control. The platform never returns your prompts and keeps a result 7 days, but Pi's session keeps the whole conversation. The read starts no Pi process and makes no model call. It answers with the prompts and answers as one JSON object, newest page first. Send it without `--conversation` or `--pi-profile`: the control alone names the conversation, so the read does not show up in the conversation's invocation list. The provider and alias select the session: give the conversation's four profile fields, or none for the default `capsule-openai` and `pi-model`, as below. A stopped agent first wakes its VM, and a read waits for an invocation the agent is running. [Paging and answer format](../examples/pi-agent/README.md#history-on-another-device)
+
+```sh
+jq -n --arg c "$conversation" '{content:[{type:"json",json:{agentcapsule_pi:{action:"history",conversation:$c,limit:20}}}]}' |
+  agentcapsule agent invoke "$PI1" --file - --watch --text | jq .
+```
