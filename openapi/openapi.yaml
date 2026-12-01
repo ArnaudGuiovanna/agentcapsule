@@ -3297,6 +3297,7 @@ paths:
         - {$ref: '#/components/parameters/ResourceID'}
         - {name: after, in: query, schema: {type: string, maxLength: 100}, description: "Last invocation identifier received."}
         - {name: state, in: query, schema: {type: string, enum: [scheduled, accepted, working, completed, failed, expired, canceled, lost]}, description: "State filter. `failed` and `expired` are disjoint and make up the dead letters. `lost` lists the invocations whose outcome a restore lost and whose rerun has not ended."}
+        - {name: conversation_id, in: query, schema: {type: string, pattern: '^[A-Za-z0-9_-]{1,64}$'}, description: "Since v0.1.22. Only the caller's own invocations with this conversation label, whatever its role. An older server ignores the parameter and lists every invocation: check the release first (GET /v1/version)."}
         - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 200, default: 100}}
       responses:
         '200':
@@ -3305,6 +3306,37 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/InvocationPage'}
+        '404': {$ref: '#/components/responses/Problem'}
+        default: {$ref: '#/components/responses/Problem'}
+  /v1/agents/{id}/conversations:
+    get:
+      operationId: listAgentConversations
+      x-since: "v0.1.22"
+      description: >-
+        The caller's own conversations with an agent (agent:read), the most
+        recently active first: the conversation labels of its invocations
+        (`conversation_id`), with the first and last invocation of each, their
+        count and the last one's state. Its rights are those of listing one's
+        own invocations: a member while it still sees the agent through an
+        assignment, a role that reads agent metadata; either way only the
+        caller's own invocations count. An agent the caller cannot see returns
+        404. No content and no title: an application derives a title from an
+        invocation it may read. A conversation leaves the list with its last
+        retained invocation.
+      security: [{memberOIDC: []}, {delegatedBearer: []}, {serviceBearer: []}]
+      x-agentcapsule-clients: [person]
+      parameters:
+        - {$ref: '#/components/parameters/ResourceID'}
+        - {name: after, in: query, schema: {type: string, pattern: '^[A-Za-z0-9_-]{1,64}$'}, description: "The previous page's last conversation_id. The page then holds the conversations last active before that one; a label the caller has not used gives an empty page."}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 200, default: 100}}
+      responses:
+        '200':
+          description: Page of conversations
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ConversationPage'}
+        '400': {$ref: '#/components/responses/Problem'}
         '404': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
   /v1/queue:
@@ -5137,6 +5169,7 @@ components:
           items: {type: string, pattern: '^att_[0-9a-f]{32}$'}
           description: "Files uploaded beforehand by the same principal for this agent, in the desired order. All or nothing: a single unusable file rejects the invocation (409 attachment_unavailable)."
         work_timeout_seconds: {type: integer, minimum: 60, maximum: 86400, description: "If the agent acknowledges with 'working', time allowed (3600 by default) to post its result. Beyond that, the invocation fails with `work_timeout`. Does not bound delivery."}
+        conversation_id: {type: string, pattern: '^[A-Za-z0-9_-]{1,64}$', description: "Since v0.1.22. A label that groups the requester's invocations into a conversation (GET /v1/agents/{id}/conversations). Metadata, not content: only the requester sees it, and the agent does not receive it. Part of the request for idempotency: another label with the same key answers 422. An older server refuses the field (400)."}
     QueueLimits:
       type: object
       required: [max_pending_per_agent, max_pending_tenant]
@@ -5262,6 +5295,7 @@ components:
           description: "Attached files, in the given order. The agent reads them after acknowledging 'working', as long as the invocation is not finished. Their bytes are purged as soon as it is."
         result_due_at: {type: string, format: date-time, description: "Present once the agent is 'working'. Deadline for its result."}
         replayed_at: {type: string, format: date-time, description: "When the newest replay put this dead letter back in its agent's queue. It stays once the replay ends, until the audit retention deletes the replay's record."}
+        conversation_id: {type: string, description: "Since v0.1.22. The conversation label its requester gave it, shown to the requester only."}
     Attachment:
       type: object
       required: [id, agent_id, name, media_type, size, sha256, state, created_at, expires_at]
@@ -5950,6 +5984,25 @@ components:
       description: A page; the next one starts after the last item's id (README, pages).
       properties:
         items: {type: array, items: {$ref: '#/components/schemas/Invocation'}}
+    Conversation:
+      type: object
+      required: [conversation_id, agent_id, invocation_count, first_invocation_id, first_invocation_at, last_invocation_id, last_invocation_at, last_state]
+      description: The caller's own invocations of an agent with one conversation label. Metadata only.
+      properties:
+        conversation_id: {type: string, pattern: '^[A-Za-z0-9_-]{1,64}$'}
+        agent_id: {type: string}
+        invocation_count: {type: integer, minimum: 1, description: "The invocations still retained."}
+        first_invocation_id: {type: string}
+        first_invocation_at: {type: string, format: date-time}
+        last_invocation_id: {type: string}
+        last_invocation_at: {type: string, format: date-time}
+        last_state: {$ref: '#/components/schemas/InvocationState'}
+    ConversationPage:
+      type: object
+      required: [items]
+      description: "A page; the next one starts after the last item's conversation_id."
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/Conversation'}}
     HeldRequestPage:
       type: object
       required: [items]

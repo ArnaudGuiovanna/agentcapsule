@@ -205,7 +205,7 @@ func (c *AgentCatalog) CancelInvocation(ctx context.Context, p Principal, id, ke
 			// delivery in flight is never interrupted from here.
 			return 0, nil, ErrTransition
 		}
-		v, err := scanInvocation(tx.QueryRow(ctx, invocationSelect+`WHERE o.id=$1`, id), false)
+		v, err := scanInvocation(tx.QueryRow(ctx, invocationSelect+`WHERE o.id=$1`, id), false, p.ID)
 		return 200, v, err
 	})
 	if err != nil {

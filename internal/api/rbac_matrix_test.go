@@ -236,6 +236,7 @@ var rbacRoutes = append([]rbacRoute{
 	{Method: "POST", Path: "/v1/agents/{agent}/messages", Success: 202, Want: rbacInvoke, body: `{"content":[{"type":"text","text":"matrix"}]}`},
 	{Method: "POST", Path: "/v1/agents/{agent}/invocations", Success: 202, Want: "403 403 403 403 S S 404 404 S 404 401 401 400 S 403", body: `{"content":[{"type":"text","text":"matrix"}]}`},
 	{Method: "GET", Path: "/v1/agents/{agent}/invocations", Success: 200, Want: "S S S S S F 404 404 S 404 401 401 400 S 403", hides: []string{"{inv}"}, Note: "a requester sees only its own"},
+	{Method: "GET", Path: "/v1/agents/{agent}/conversations", Success: 200, Want: "F F F F S F 404 404 F 404 401 401 400 S 403", hides: []string{"{conv}"}, Note: "the caller's own only, whatever its role"},
 	{Method: "GET", Path: "/v1/invocations/{inv}", Success: 200, Want: rbacRequester, Note: "the caller's own, else the user's"},
 	{Method: "GET", Path: "/v1/operations/{inv}", Success: 200, Want: "S S S S S 404 404 404 S 404 401 401 403 S 403", Note: "the caller's own, else the user's"},
 	{Method: "GET", Path: "/v1/invocations/{inv}/events", Success: 200, Want: rbacContent, Note: "the caller's own, else the user's"},
@@ -514,7 +515,7 @@ func (f *rbacFixture) assign(t *testing.T, target string, team bool, perms ...st
 func (f *rbacFixture) invoke(t *testing.T, actor string) string {
 	t.Helper()
 	var inv controlplane.Invocation
-	f.must(t, actor, "POST", "/v1/agents/"+f.ids["agent"]+"/invocations", `{"content":[{"type":"text","text":"private question"}]}`, 202, &inv)
+	f.must(t, actor, "POST", "/v1/agents/"+f.ids["agent"]+"/invocations", `{"conversation_id":"matrix-`+actor+`","content":[{"type":"text","text":"private question"}]}`, 202, &inv)
 	return inv.ID
 }
 
@@ -919,7 +920,7 @@ func newRBACFixture(t *testing.T) *rbacFixture {
 
 	// The former assignee invokes and uploads, then loses the assignment.
 	former := f.assign(t, f.ids["former_principal"], false, all...)
-	f.own["former"] = map[string]string{"inv": f.invoke(t, "former"), "file": f.upload(t, "former")}
+	f.own["former"] = map[string]string{"inv": f.invoke(t, "former"), "file": f.upload(t, "former"), "conv": "matrix-former"}
 	f.complete(t, f.own["former"]["inv"])
 	var lost struct {
 		Revocations []controlplane.AccessRevocation `json:"revocations"`
@@ -931,9 +932,9 @@ func newRBACFixture(t *testing.T) *rbacFixture {
 	f.ids["revocation"] = lost.Revocations[0].ID
 
 	f.assign(t, f.ids["user_principal"], false, all...)
-	f.own["user"] = map[string]string{"inv": f.invoke(t, "user"), "file": f.upload(t, "user")}
+	f.own["user"] = map[string]string{"inv": f.invoke(t, "user"), "file": f.upload(t, "user"), "conv": "matrix-user"}
 	f.complete(t, f.own["user"]["inv"])
-	f.ids["inv"], f.ids["file"] = f.own["user"]["inv"], f.own["user"]["file"]
+	f.ids["inv"], f.ids["file"], f.ids["conv"] = f.own["user"]["inv"], f.own["user"]["file"], f.own["user"]["conv"]
 
 	// The revoked member was assigned too; its organization then revoked it.
 	f.assign(t, f.ids["revoked_principal"], false, all...)
@@ -999,7 +1000,7 @@ func newRBACFixture(t *testing.T) *rbacFixture {
 	app := activationFixture(t, f)
 	f.appIssuer, f.jwt = app["issuer"], nil
 	f.static["app-backend"] = app["backend"]
-	f.own["app-member"] = map[string]string{"inv": f.invoke(t, "app-member"), "file": f.upload(t, "app-member")}
+	f.own["app-member"] = map[string]string{"inv": f.invoke(t, "app-member"), "file": f.upload(t, "app-member"), "conv": "matrix-app-member"}
 	f.complete(t, f.own["app-member"]["inv"])
 	return f
 }

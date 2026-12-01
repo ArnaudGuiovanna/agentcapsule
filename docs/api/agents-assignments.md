@@ -191,6 +191,7 @@ an `Invocation` resource that is then tracked:
 |---|---|---|
 | `POST /v1/agents/{id}/invocations` | `agent:invoke` | `invoke` assignment |
 | `GET /v1/agents/{id}/invocations` | `agent:read` | the requester (their own) while it still sees the agent; a role reading metadata (all) |
+| `GET /v1/agents/{id}/conversations` | `agent:read` | the same callers; each lists only their own conversations |
 | `GET /v1/invocations/{id}` | `agent:read` | same |
 | `GET /v1/invocations/{id}/result` | `agent:content:read` | requester AND current `read_content` |
 
@@ -213,6 +214,54 @@ Idempotency of `/invocations` is distinct from that of `/messages`: the same key
 on the two routes never replays the response of the other form. Same key and
 same content replays the initial response; same key and different content
 answers 422 `idempotency_key_reused`.
+
+### Conversations
+
+Since v0.1.22, a requester can group its invocations of an agent into
+conversations, for example the chats of an application, on every device.
+
+- **The label.** `conversation_id` on `POST /v1/agents/{id}/invocations` is
+  1 to 64 ASCII letters, digits, `_` and `-`. The requester chooses it; an
+  application can generate a random one per new conversation
+  (`newConversationId()` in the TypeScript SDK). It is part of the request:
+  the same key with another label, or without one, answers 422
+  `idempotency_key_reused`. An empty or malformed label answers 400.
+- **Metadata, the requester's only.** The label is stored in clear beside
+  the invocation's metadata, never in its content. The invocation views show
+  it to the requester alone: a role that reads every invocation's metadata
+  does not see it and cannot group another person's invocations (D-02). Do
+  not put content in a label.
+- **The agent does not receive it.** An agent that keeps a history per
+  conversation needs the value in the content too: the Pi agent reads it from
+  its control part ([Pi conversations](../../examples/pi-agent/README.md#conversations)).
+- **Filter.** `GET /v1/agents/{id}/invocations?conversation_id=...` lists
+  the caller's own invocations with that label, newest first, whatever its
+  role. It combines with `state`, `after` and `limit`. A server older than
+  v0.1.22 ignores the parameter and lists every invocation: check
+  `GET /v1/version` first, as the SDK does.
+- **The list.** `GET /v1/agents/{id}/conversations` lists the caller's own
+  conversations with the agent, the most recently active first. Its callers
+  are those of the invocation list, and a role that reads every invocation
+  still lists only its own conversations. An agent the caller does not see
+  answers 404. Each item is metadata:
+
+  ```json
+  {"items":[{"conversation_id":"conv_7d1f3c0a9b2e4d6f8a1c3e5b7d9f1a2c","agent_id":"agt_...",
+    "invocation_count":3,
+    "first_invocation_id":"op_...","first_invocation_at":"2026-12-01T09:12:03Z",
+    "last_invocation_id":"op_...","last_invocation_at":"2026-12-01T09:20:41Z",
+    "last_state":"completed"}]}
+  ```
+
+  Pass the last item's `conversation_id` as `after` for the next page: it
+  holds the conversations last active before that one. A label the caller has
+  not used gives an empty page. `limit` is 1 to 200 (100 by default).
+- **No title.** A title is content, so the platform stores none. An
+  application derives one from an invocation it may read, such as the first
+  one's result, and keeps it.
+- **Retention.** A conversation counts the invocations still kept. A
+  finished invocation leaves 90 days after its end (finished records), and a
+  conversation leaves the list with its last invocation.
 
 ### Text and JSON content (EXT-001)
 

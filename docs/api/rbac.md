@@ -221,6 +221,7 @@ only its own.
 | `POST /v1/agents/{id}/messages` | 403 | 403 | 403 | 403 | yes | yes | 404 | 404 | yes | 404 | 401 | 401 | 403 | yes | 403 |
 | `POST /v1/agents/{id}/invocations` | 403 | 403 | 403 | 403 | yes | yes | 404 | 404 | yes | 404 | 401 | 401 | 400 | yes | 403 |
 | `GET /v1/agents/{id}/invocations` (a requester sees only its own) | yes | yes | yes | yes | yes | filtered | 404 | 404 | yes | 404 | 401 | 401 | 400 | yes | 403 |
+| `GET /v1/agents/{id}/conversations` (the caller's own only, whatever its role) | filtered | filtered | filtered | filtered | yes | filtered | 404 | 404 | filtered | 404 | 401 | 401 | 400 | yes | 403 |
 | `GET /v1/invocations/{id}` (the caller's own, else the user's) | yes | yes | yes | yes | yes | 404 | 404 | 404 | yes | 404 | 401 | 401 | 404 | yes | 403 |
 | `GET /v1/operations/{id}` (the caller's own, else the user's) | yes | yes | yes | yes | yes | 404 | 404 | 404 | yes | 404 | 401 | 401 | 403 | yes | 403 |
 | `GET /v1/invocations/{id}/events` (the caller's own, else the user's) | 404 | 404 | 404 | 404 | yes | 404 | 404 | 404 | 404 | 404 | 401 | 401 | 403 | yes | 403 |

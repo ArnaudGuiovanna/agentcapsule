@@ -44,6 +44,10 @@ type Invocation struct {
 	// mandate, on the single-invocation read by an organization agent manager.
 	// A nil slice omits the field. An empty slice records a checked, empty list.
 	PeerRequests []InvocationPeerRequest `json:"peer_requests,omitzero"`
+	// ConversationID is the label its requester gave it. Only the requester
+	// sees it: to another reader it is empty, so a role that reads every
+	// invocation's metadata cannot group them into conversations.
+	ConversationID string `json:"conversation_id,omitempty"`
 }
 
 type InvocationPeerRequest struct {
@@ -67,6 +71,24 @@ type InvocationInput struct {
 	// WorkTimeoutSeconds bounds how long the agent may work after acknowledging
 	// "working" (60 to 86400, 3600 by default). It does not bound delivery.
 	WorkTimeoutSeconds int `json:"work_timeout_seconds,omitempty"`
+	// ConversationID labels the invocation for its requester's conversation
+	// list (validConversationID). It is part of the idempotent request. The
+	// agent does not receive it.
+	ConversationID string `json:"conversation_id,omitempty"`
+}
+
+// validConversationID is the form of a conversation label: 1 to 64 ASCII
+// letters, digits, _ and -. The database checks the same form.
+func validConversationID(s string) bool {
+	if len(s) < 1 || len(s) > 64 {
+		return false
+	}
+	for _, r := range s {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '_' || r == '-') {
+			return false
+		}
+	}
+	return true
 }
 
 // MaxScheduleHorizon bounds how far ahead an invocation may be scheduled.
@@ -113,14 +135,15 @@ func (c *AgentCatalog) CreateInvocation(ctx context.Context, p Principal, id, ke
 	}
 	work := time.Duration(in.WorkTimeoutSeconds) * time.Second
 	if in.Validate() != nil || p.Kind != "tenant" || !validAttachmentList(in.Attachments) ||
-		in.WorkTimeoutSeconds != 0 && (in.WorkTimeoutSeconds < 0 || work < MinWorkTimeout || work > MaxWorkTimeout) {
+		in.WorkTimeoutSeconds != 0 && (in.WorkTimeoutSeconds < 0 || work < MinWorkTimeout || work > MaxWorkTimeout) ||
+		in.ConversationID != "" && !validConversationID(in.ConversationID) {
 		return APIReceipt{}, ErrInput
 	}
 	if c.transit == nil {
 		return APIReceipt{}, ErrTransitKey
 	}
 	return c.admitTenantInvocation(ctx, p, id, key, in.OwnerInstruction, invocationAdmission{
-		ttl: ttl, runAt: in.RunAt, attachments: in.Attachments, work: work, request: in, resource: true})
+		ttl: ttl, runAt: in.RunAt, attachments: in.Attachments, work: work, request: in, resource: true, conversation: in.ConversationID})
 }
 
 // invocationSelect reads an invocation. While it is lost, its error_code is
@@ -134,23 +157,29 @@ const invocationSelect = `SELECT o.id,o.agent_id,o.status,
         (i.run_at IS NOT NULL AND i.released_at IS NULL),
         array(SELECT f.id FROM attachments f WHERE f.operation_id=o.id ORDER BY f.position),i.result_due_at,
         ` + lostCondition + `,loss.lost_at,
-        (SELECT max(rp.replayed_at) FROM instruction_replays rp WHERE rp.operation_id=o.id)
+        (SELECT max(rp.replayed_at) FROM instruction_replays rp WHERE rp.operation_id=o.id),
+        coalesce(o.conversation_id,'')
     FROM platform_operations o JOIN owner_instructions i ON i.operation_id=o.id JOIN agents a ON a.id=o.agent_id
     LEFT JOIN agent_mailboxes m ON m.instruction_id=o.id ` + rerunJoins
 
-func scanInvocation(row pgx.Row, administrative bool) (Invocation, error) {
+// scanInvocation shows the requester to an administrative reader, and the
+// conversation label to the requester (caller) only.
+func scanInvocation(row pgx.Row, administrative bool, caller string) (Invocation, error) {
 	var v Invocation
 	var status string
 	var expires *time.Time
 	var waiting, lost bool
 	if err := row.Scan(&v.ID, &v.AgentID, &status, &v.ErrorCode, &v.RequestedBy, &v.CreatedAt, &v.CompletedAt, &v.ResultAvailable, &expires,
-		&v.CloseReason, &v.RunAt, &waiting, &v.Attachments, &v.ResultDueAt, &lost, &v.LostAt, &v.ReplayedAt); err != nil {
+		&v.CloseReason, &v.RunAt, &waiting, &v.Attachments, &v.ResultDueAt, &lost, &v.LostAt, &v.ReplayedAt, &v.ConversationID); err != nil {
 		return Invocation{}, err
 	}
 	if expires != nil {
 		v.ExpiresAt = *expires
 	}
 	v.State = invocationState(status, v.CloseReason, waiting, lost)
+	if v.RequestedBy == "" || v.RequestedBy != caller {
+		v.ConversationID = ""
+	}
 	if !administrative {
 		v.RequestedBy = ""
 	}
@@ -175,7 +204,7 @@ func (c *AgentCatalog) GetInvocation(ctx context.Context, p Principal, id string
 	}
 	administrative := authorization.CanAdminister(tenantAccess(p), authorization.Role(current.Role), authorization.ReadAgentMetadata)
 	v, err := scanInvocation(tx.QueryRow(ctx, invocationSelect+`WHERE a.tenant_id=$1 AND o.id=$2 AND o.kind='instruction'
-        AND ($3 OR o.requested_by_principal_id=$4)`, p.TenantID, id, administrative, p.ID), administrative)
+        AND ($3 OR o.requested_by_principal_id=$4)`, p.TenantID, id, administrative, p.ID), administrative, p.ID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Invocation{}, ErrNotFound
 	}
@@ -209,12 +238,34 @@ func (c *AgentCatalog) GetInvocation(ctx context.Context, p Principal, id string
 // and only while it still sees the agent; an administrative reader sees every
 // invocation of the agent. An agent the caller cannot see is not found.
 func (c *AgentCatalog) ListInvocations(ctx context.Context, p Principal, agentID, after, state string, limit int) ([]Invocation, error) {
-	if p.Kind != "tenant" || !validOrganizationText(agentID, 100) || len(after) > 100 || limit < 1 || limit > 200 {
+	return c.ListInvocationsMatching(ctx, p, agentID, InvocationQuery{After: after, State: state, Limit: limit})
+}
+
+// InvocationQuery selects a page of an agent's invocations.
+type InvocationQuery struct {
+	After string // the last invocation of the previous page
+	State string // a key of invocationFilters
+	// ConversationID keeps the caller's own invocations with this label,
+	// whatever role the caller holds.
+	ConversationID string
+	Limit          int
+}
+
+// ListInvocationsMatching is ListInvocations with a conversation filter.
+func (c *AgentCatalog) ListInvocationsMatching(ctx context.Context, p Principal, agentID string, q InvocationQuery) ([]Invocation, error) {
+	after, limit := q.After, q.Limit
+	if p.Kind != "tenant" || !validOrganizationText(agentID, 100) || len(after) > 100 || limit < 1 || limit > 200 ||
+		q.ConversationID != "" && !validConversationID(q.ConversationID) {
 		return nil, ErrInput
 	}
-	filter, ok := invocationFilters[state]
+	filter, ok := invocationFilters[q.State]
 	if !ok {
 		return nil, ErrInput
+	}
+	if q.ConversationID != "" {
+		// A fixed fragment: the index on (agent, requester, label, seq)
+		// serves the newest-first page.
+		filter += " AND o.requested_by_principal_id=$4 AND o.conversation_id=$7"
 	}
 	tx, err := c.accounts.store.begin(ctx)
 	if err != nil {
@@ -238,17 +289,21 @@ func (c *AgentCatalog) ListInvocations(ctx context.Context, p Principal, agentID
 			return nil, err
 		}
 	}
+	args := []any{p.TenantID, agentID, administrative, p.ID, after, limit}
+	if q.ConversationID != "" {
+		args = append(args, q.ConversationID)
+	}
 	rows, err := tx.Query(ctx, invocationSelect+`WHERE a.tenant_id=$1 AND o.agent_id=$2 AND o.kind='instruction'
         AND ($3 OR o.requested_by_principal_id=$4)
         AND ($5='' OR o.seq<(SELECT seq FROM platform_operations WHERE id=$5 AND agent_id=$2))`+filter+`
-        ORDER BY o.seq DESC LIMIT $6`, p.TenantID, agentID, administrative, p.ID, after, limit)
+        ORDER BY o.seq DESC LIMIT $6`, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	items := []Invocation{}
 	for rows.Next() {
-		v, err := scanInvocation(rows, administrative)
+		v, err := scanInvocation(rows, administrative, p.ID)
 		if err != nil {
 			return nil, err
 		}
