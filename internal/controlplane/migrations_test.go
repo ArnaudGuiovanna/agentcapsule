@@ -396,6 +396,8 @@ func TestReadyChecksInstalledMigrationLedger(t *testing.T) {
 func revertTenantAgents(t *testing.T, s *Store) {
 	t.Helper()
 	if _, err := s.pool.Exec(t.Context(), `
+        DROP TABLE IF EXISTS produced_file_segments, produced_files;
+        ALTER TABLE IF EXISTS queue_limits DROP COLUMN IF EXISTS max_produced_file_bytes;
         ALTER TABLE IF EXISTS schema_migrations DROP COLUMN IF EXISTS compatible_with_previous;
         ALTER TABLE revocation_catalogue DROP COLUMN IF EXISTS stores;
         DROP INDEX IF EXISTS llm_usage_finished, llm_audit_usage;
@@ -415,7 +417,7 @@ func revertTenantAgents(t *testing.T, s *Store) {
           work_notify_deletion(), work_notify_placement() CASCADE;
         DROP FUNCTION IF EXISTS work_notify_agent(text), work_notify_host(text);
         DROP FUNCTION IF EXISTS agentcapsule_service_grants(), agentcapsule_service_privileges(),
-            agentcapsule_service_privileges_before_idle_watch(),
+            agentcapsule_service_privileges_before_idle_watch(), agentcapsule_service_privileges_before_produced_files(),
             agentcapsule_service_privileges_before_api_guest_split(), agentcapsule_service_privileges_before_model_split();
         ALTER TABLE agents DROP COLUMN IF EXISTS enricher_id CASCADE;
         DROP FUNCTION IF EXISTS corpus_remember_conversion(), corpus_notify_build(), corpus_notify_file_progress() CASCADE;
