@@ -48,7 +48,9 @@ func rbacSentRequests(t *testing.T, f *rbacFixture) {
 	}
 	// Another request and another invocation of the user, for the
 	// idempotency conventions.
-	f.own["user"]["sent2"] = rbacSent(t, f, f.own["user"]["inv"])
-	f.own["user"]["inv2"] = f.invoke(t, "user")
-	f.ids["sent"], f.ids["sent2"], f.ids["inv2"] = f.own["user"]["sent"], f.own["user"]["sent2"], f.own["user"]["inv2"]
+	f.own["user"]["other_sent"] = rbacSent(t, f, f.own["user"]["inv"])
+	f.own["user"]["other_inv"] = f.invoke(t, "user")
+	// Completed, so that it never stands at the head of the agent's queue.
+	f.complete(t, f.own["user"]["other_inv"])
+	f.ids["sent"], f.ids["other_sent"], f.ids["other_inv"] = f.own["user"]["sent"], f.own["user"]["other_sent"], f.own["user"]["other_inv"]
 }

@@ -87,8 +87,8 @@ var idempotencyOtherPath = map[string]string{
 	"POST /v1/agents/{agent}/wake":  "/v1/agents/{sender}/wake",
 	"POST /v1/agents/{agent}/sleep": "/v1/agents/{sender}/sleep",
 	// ADR 026: another request, another invocation of the same requester.
-	"POST /v1/sent-requests/{sent}/share-brief":       "/v1/sent-requests/{sent2}/share-brief",
-	"POST /v1/invocations/{inv}/share-request-briefs": "/v1/invocations/{inv2}/share-request-briefs",
+	"POST /v1/sent-requests/{sent}/share-brief":       "/v1/sent-requests/{other_sent}/share-brief",
+	"POST /v1/invocations/{inv}/share-request-briefs": "/v1/invocations/{other_inv}/share-request-briefs",
 }
 
 // conventionActor is the first caller the route serves.
