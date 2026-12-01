@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"strings"
@@ -83,8 +84,21 @@ func (s *Server) serveProducedFile(w http.ResponseWriter, r *http.Request, token
 		return
 	}
 	defer release()
+	// A download ends with the process: its next segment is not read, and a
+	// write that waits for the client returns at once.
+	ctx, cancel := context.WithCancel(r.Context())
+	defer cancel()
+	rc := http.NewResponseController(w)
+	go func() {
+		select {
+		case <-s.guards.downloads.ended():
+			cancel()
+			_ = rc.SetWriteDeadline(time.Now())
+		case <-ctx.Done():
+		}
+	}()
 	end := time.Now().Add(producedDownloadLifetime)
-	file, err := s.catalog.OpenProducedDownload(r.Context(), token, end)
+	file, err := s.catalog.OpenProducedDownload(ctx, token, end)
 	if err != nil {
 		failure(w, err)
 		return
@@ -104,7 +118,7 @@ func (s *Server) serveProducedFile(w http.ResponseWriter, r *http.Request, token
 	if ranges := r.Header.Values("Range"); len(ranges) > 1 || len(ranges) == 1 && strings.Contains(ranges[0], ",") {
 		r.Header.Del("Range")
 	}
-	sw := &steadyWriter{ResponseWriter: w, rc: http.NewResponseController(w), end: end}
+	sw := &steadyWriter{ResponseWriter: w, rc: rc, end: end, ctx: ctx}
 	sw.move(time.Now())
 	http.ServeContent(sw, r, "", time.Time{}, file)
 }
@@ -116,11 +130,15 @@ func (s *Server) serveProducedFile(w http.ResponseWriter, r *http.Request, token
 type steadyWriter struct {
 	http.ResponseWriter
 	rc    *http.ResponseController
+	ctx   context.Context
 	end   time.Time
 	moved time.Time
 }
 
 func (w *steadyWriter) move(now time.Time) {
+	if w.ctx.Err() != nil {
+		return // ended: the deadline stays where the end set it
+	}
 	w.moved = now
 	deadline := now.Add(producedDownloadStall)
 	if deadline.After(w.end) {
@@ -168,6 +186,25 @@ type downloadSlots struct {
 	total, perPrincipal int // 0: the defaults
 	active              int
 	principals          map[string]int
+	ending              chan struct{} // closed by EndDownloads
+	endOnce             sync.Once
+}
+
+// EndDownloads ends the downloads of produced files in progress, for the
+// server's shutdown (http.Server.RegisterOnShutdown): a download may last
+// hours, and its client resumes with a range on a new link.
+func (s *Server) EndDownloads() {
+	ending := s.guards.downloads.ended()
+	s.guards.downloads.endOnce.Do(func() { close(ending) })
+}
+
+func (d *downloadSlots) ended() chan struct{} {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.ending == nil {
+		d.ending = make(chan struct{})
+	}
+	return d.ending
 }
 
 // LimitDownloads sets how many produced files the process, and one

@@ -344,7 +344,8 @@ What §7 left to lot 2b, and the choices it made (December 1, 2026):
   without progress, and at 5 hours in all (1 GiB at about 70 KB/s). The
   process serves 64 such downloads at once, 4 per principal
   (`-max-downloads`, `-max-principal-downloads`): about 1 MiB of memory
-  and, per segment, one short transaction each. The other links keep their
+  and, per segment, one short transaction each. The API's shutdown ends
+  them at once rather than wait for them. The other links keep their
   in-memory path and their 10-second bound.
 - **Clients.** The TypeScript SDK's person client has `listInvocationFiles`
   and `createFileLink`; an application opens the link as a navigation. The

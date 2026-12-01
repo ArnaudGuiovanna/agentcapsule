@@ -308,6 +308,9 @@ func run(args []string) int {
 	}
 	go accounts.RetryWaitingActivations(ctx)
 	server := &http.Server{Addr: *listen, Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16 * 1024, ErrorLog: log.New(fixedLog{}, "", 0)}
+	// A download of a returned file may last hours: it ends at shutdown, and
+	// its client resumes with a range.
+	server.RegisterOnShutdown(handler.EndDownloads)
 	listener, err := net.Listen("tcp", *listen)
 	if err != nil {
 		return fail("listener_unavailable")

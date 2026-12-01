@@ -575,8 +575,9 @@ GET  /v1/downloads/dl_...      (no Authorization header; Range allowed)
   few minutes, a large file longer. A service token's expiry, kept in the
   database, does end it.
 - **Bounds.** A download lasts at most 5 hours (1 GiB at about 70 KB/s),
-  and one whose client reads nothing for 2 minutes is let go: resume with
-  `Range` on a new link. The API serves 64 downloads at once
+  one whose client reads nothing for 2 minutes is let go, and a restart of
+  the API ends the downloads in progress: resume with `Range` on a new
+  link. The API serves 64 downloads at once
   (`-max-downloads`, `503 download_capacity`) and 4 per principal
   (`-max-principal-downloads`, `429 too_many_downloads`), with
   `Retry-After`. A download counts against the request limits of the

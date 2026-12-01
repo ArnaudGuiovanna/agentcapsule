@@ -569,3 +569,55 @@ func TestHTTPProducedFileLimitIsAQueueLimit(t *testing.T) {
 		t.Fatal("queue", r.Code, r.Body.String())
 	}
 }
+
+// A download in progress ends with the process, at once: a shutdown does not
+// wait for it.
+func TestHTTPProducedFileDownloadEndsAtShutdown(t *testing.T) {
+	l, transit, agent, _, bob := tenantInvocationLab(t)
+	vm := producedVM(t, l.store, agent)
+	op := invokeAs(t, l.server, agent, bob, "files")
+	data := randomData(t, 8*wire.ProducedSegmentBytes)
+	id := returnFiles(t, l.store, transit, vm, op, producedFile{"a.bin", data})[0]
+	server, client := narrowServer(t, l.server)
+	res, err := client.Get(server.URL + mintFileLink(t, l.server, bob, op, id, "").URL)
+	if err != nil || res.StatusCode != 200 {
+		t.Fatal(res, err)
+	}
+	defer res.Body.Close()
+	if _, err = io.ReadFull(res.Body, make([]byte, 1024)); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(200 * time.Millisecond) // the handler waits on a full socket
+	start := time.Now()
+	l.server.EndDownloads()
+	l.server.EndDownloads()
+	rest, err := io.ReadAll(res.Body)
+	if err == nil || 1024+len(rest) >= len(data) || time.Since(start) > 10*time.Second {
+		t.Fatal("a download outlived the shutdown", 1024+len(rest), err, time.Since(start))
+	}
+}
+
+// A person signed in through an application (its OIDC token's six scopes)
+// lists, links and downloads the files of their own invocation; the
+// application's backend token (application:sync) reaches none of it.
+func TestHTTPApplicationMemberDownloadsItsReturnedFile(t *testing.T) {
+	f := newRBACFixture(t)
+	op, id := f.own["app-member"]["made"], f.own["app-member"]["produced"]
+	member, backend := f.token(t, "app-member"), f.token(t, "app-backend")
+	r := call(t, f.server, "GET", "/v1/invocations/"+op+"/files", member, "", "")
+	if r.Code != 200 || !strings.Contains(r.Body.String(), id) || !strings.Contains(r.Body.String(), "matrix.txt") {
+		t.Fatal("list", r.Code, r.Body.String())
+	}
+	link := mintFileLink(t, f.server, member, op, id, "")
+	if got := fetch(t, f.server, "GET", link.URL); got.Code != 200 || got.Body.String() != "private file" || got.Header().Get("Content-Type") != "text/plain" {
+		t.Fatal("download", got.Code, got.Body.String())
+	}
+	for _, try := range []*httptest.ResponseRecorder{
+		call(t, f.server, "GET", "/v1/invocations/"+op+"/files", backend, "", ""),
+		call(t, f.server, "POST", "/v1/invocations/"+op+"/files/"+id+"/link", backend, "", ""),
+	} {
+		if try.Code != 404 || strings.Contains(try.Body.String(), "matrix.txt") {
+			t.Fatal("the application's backend", try.Code, try.Body.String())
+		}
+	}
+}
