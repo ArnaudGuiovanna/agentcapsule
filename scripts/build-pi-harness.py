@@ -54,7 +54,7 @@ def main() -> int:
     context = out / "context"
     context.mkdir()
     shutil.copy2(EXAMPLE / "Dockerfile.local", context / "Dockerfile")
-    for name in ("start", "stream.mjs", "models.json", "profile.mjs", "peers.mjs"):
+    for name in ("start", "stream.mjs", "models.json", "profile.mjs", "peers.mjs", "instructions.md"):
         shutil.copy2(EXAMPLE / name, context / name)
     shutil.copytree(release / "node_modules", context / "pi" / "node_modules", symlinks=True)
     shutil.copy2(node, context / "node")

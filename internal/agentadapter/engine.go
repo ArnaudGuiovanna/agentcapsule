@@ -553,44 +553,18 @@ func (h *Engine) run1(ctx context.Context, job Job, in input) (Output, error) {
 			job.Content = append(job.Content[:len(job.Content):len(job.Content)], capsuleprotocol.ContentPart{Type: "text", Text: files})
 		}
 	}
-	opener, ok := h.platform.(interface {
-		OpenOutputStream(context.Context, string) (*capsuleprotocol.OutputStreamWriter, error)
-	})
+	streams, ok := h.platform.(outputStreams)
 	if !ok || kind != "invocation" {
 		return h.run(ctx, job), nil
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	var stream *capsuleprotocol.OutputStreamWriter
-	var once sync.Once
-	job.Delta = func(text string) {
-		if text == "" {
-			return
-		}
-		once.Do(func() {
-			stream, _ = opener.OpenOutputStream(ctx, target)
-			if stream != nil {
-				go func(w *capsuleprotocol.OutputStreamWriter) {
-					select {
-					case <-w.Canceled():
-						cancel()
-					case <-ctx.Done():
-					}
-				}(stream)
-			}
-		})
-		if stream != nil && stream.Delta(text) != nil {
-			stream.Abort()
-			stream = nil
-		}
-	}
+	live := startLiveOutput(ctx, streams, target, cancel)
+	job.Delta = live.write
 	result := h.run(ctx, job)
-	if stream != nil {
-		closeCtx, stop := context.WithTimeout(ctx, 15*time.Second)
-		_, _ = stream.Close(closeCtx)
-		stop()
-		stream.Abort()
-	}
+	closeCtx, stop := context.WithTimeout(ctx, 15*time.Second)
+	live.close(closeCtx)
+	stop()
 	return result, nil
 }
 
