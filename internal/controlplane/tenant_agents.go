@@ -638,6 +638,8 @@ type invocationAdmission struct {
 	work        time.Duration // 0 keeps the column default
 	request     any
 	resource    bool
+	// conversation is the invocation's label; empty for none.
+	conversation string
 }
 
 // admitTenantInvocation is shared by the historical messages route and the
@@ -692,7 +694,7 @@ func (c *AgentCatalog) admitTenantInvocation(ctx context.Context, p Principal, i
 				return 0, nil, ErrInput
 			}
 		}
-		status, body, err := c.enqueueInstruction(ctx, tx, a, id, host, p.ID, in, opt.ttl, runAt)
+		status, body, err := c.enqueueInstruction(ctx, tx, a, id, host, p.ID, in, opt.ttl, runAt, opt.conversation)
 		if err != nil {
 			return status, body, err
 		}
@@ -708,7 +710,7 @@ func (c *AgentCatalog) admitTenantInvocation(ctx context.Context, p Principal, i
 			}
 		}
 		if opt.resource {
-			inv := Invocation{ID: created.OperationID, AgentID: id, State: "accepted", Attachments: opt.attachments}
+			inv := Invocation{ID: created.OperationID, AgentID: id, State: "accepted", Attachments: opt.attachments, ConversationID: opt.conversation}
 			if runAt != nil {
 				inv.State, inv.RunAt = "scheduled", runAt
 			}

@@ -195,6 +195,7 @@ Lint reads only headers and indexes. A measure it cannot read cheaply counts as 
 | Container images after an install or update | `host diagnose images` | Check `verified` and each service's container state, immutable image ID and expected OCI configuration digest. The schema initializer must have exited with code zero. |
 | Filtered service events | `host diagnose journal --service api --request-id ID` | Timestamp and event names for the request |
 | Find a failed invocation | `invocation list AGENT --state failed`, then `invocation show ID` | Recorded error code and, for organization agent managers, peer requests submitted during that invocation |
+| Follow your conversations with an agent | `conversation list AGENT`, then `invocation list AGENT --conversation ID` | Your own conversations, the most recently active first, and the invocations of one. `agent invoke AGENT --conversation ID` adds a message to it ([conversations](api/agents-assignments.md#conversations)) |
 | Held or delayed exchange | `communication explain RECIPIENT_AGENT REQUEST_ID` | Directory state, visibility at submission, current mandate, consent, outward delivery, attempts and return delivery |
 | Backup status | `host diagnose backups` | Repository status and latest successful backup time |
 | Export for support | `support export --output-file report.tar.gz` | Versioned aggregate `diagnostics.json` with an observation timestamp |

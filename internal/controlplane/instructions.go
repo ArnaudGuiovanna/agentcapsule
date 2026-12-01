@@ -57,7 +57,7 @@ func (c *AgentCatalog) Instruct(ctx context.Context, p Principal, id, key string
 		return APIReceipt{}, err
 	}
 	result, err := c.accounts.withReceipt(ctx, tx, scope, in, func() (int, any, error) {
-		return c.enqueueInstruction(ctx, tx, a, id, host, a.Owner, in, DefaultInstructionTTL, nil)
+		return c.enqueueInstruction(ctx, tx, a, id, host, a.Owner, in, DefaultInstructionTTL, nil, "")
 	})
 	if err != nil {
 		return APIReceipt{}, err
@@ -126,7 +126,7 @@ func (c *AgentCatalog) InstructionResult(ctx context.Context, p Principal, opera
 // the operation, the encrypted content bound to the requester, and the FIFO
 // mailbox and outbox entries. The caller holds the agent lock and has already
 // authorized the requester and recorded the HTTP receipt.
-func (c *AgentCatalog) enqueueInstruction(ctx context.Context, tx pgx.Tx, a agent, id, host, requester string, in OwnerInstruction, ttl time.Duration, runAt *time.Time) (int, any, error) {
+func (c *AgentCatalog) enqueueInstruction(ctx context.Context, tx pgx.Tx, a agent, id, host, requester string, in OwnerInstruction, ttl time.Duration, runAt *time.Time, conversation string) (int, any, error) {
 	if a.Phase != "LIVE" {
 		return 0, nil, ErrUnavailable
 	}
@@ -151,8 +151,8 @@ func (c *AgentCatalog) enqueueInstruction(ctx context.Context, tx pgx.Tx, a agen
 	if a.Tenant != "" {
 		owner, principal = nil, &requester
 	}
-	if _, err = tx.Exec(ctx, `INSERT INTO platform_operations(id,owner_user_id,requested_by_principal_id,agent_id,host_id,seq,kind)
-            VALUES($1,$2,$3,$4,$5,$6,'instruction')`, op, owner, principal, id, host, seq); err != nil {
+	if _, err = tx.Exec(ctx, `INSERT INTO platform_operations(id,owner_user_id,requested_by_principal_id,agent_id,host_id,seq,kind,conversation_id)
+            VALUES($1,$2,$3,$4,$5,$6,'instruction',NULLIF($7,''))`, op, owner, principal, id, host, seq, conversation); err != nil {
 		return 0, nil, err
 	}
 	payload, err := c.transit.putOwned(ctx, tx, "instruction", op, []string{id}, map[string]string{id: requester}, body)

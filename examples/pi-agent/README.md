@@ -81,9 +81,33 @@ window less a reserve of one quarter of that window, capped at 16,384 tokens.
 It keeps recent messages up to one third of the window, capped at 20,000.
 To read the most recent direct-invocation compaction, send
 `{"content":[{"type":"json","json":{"agentcapsule_pi":{"action":"status"}}}]}`.
+Add `"conversation":"..."` to the control to read that conversation's
+compaction instead.
 The command executes locally in the guest. It returns `last_compaction: null`
 until a compaction has occurred. A recorded result contains the reason,
 outcome and available token counts. Summary text remains in the Pi session.
+
+## Conversations
+
+A control part can name a conversation: 1 to 64 characters among letters,
+digits, `_` and `-`. Each conversation has its own Pi session and its own
+compaction, separately for each provider and alias. Without a conversation,
+the sessions above continue unchanged. The four profile fields are given
+together or not at all; without them, the default profile applies.
+
+```json
+{"conversation_id":"conv_5f0c2a9e41b7d8c3a6e2f1b0c9d8e7a6","content":[{"type":"json","json":{"agentcapsule_pi":{"action":"invoke","conversation":"conv_5f0c2a9e41b7d8c3a6e2f1b0c9d8e7a6"}}},{"type":"text","text":"Summarize the first document."}]}
+```
+
+The platform does not pass the invocation's `conversation_id` label to the
+harness. Give the same value in both places: the label lists the
+conversation for its requester on every device
+([conversations](../../docs/api/agents-assignments.md#conversations)), and
+the control selects Pi's session. The session lives in the agent's volume,
+under a directory named by a SHA-256 digest of the provider, alias and
+conversation. Anyone who may invoke the agent and gives the same value
+continues that session. Use an unguessable value, such as the SDK's
+`newConversationId()`, on an agent that several people invoke.
 
 ## Build and verify
 

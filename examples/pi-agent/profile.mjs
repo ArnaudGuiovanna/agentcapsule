@@ -28,6 +28,11 @@ function checkedProfile(value) {
   return { provider, alias, context_window, max_output_tokens };
 }
 
+// A conversation label selects its own session. It reaches file names only
+// through a digest.
+const conversationLabel = /^[A-Za-z0-9_-]{1,64}$/;
+const profileKeys = ["provider", "alias", "context_window", "max_output_tokens"];
+
 export function parseJob(job) {
   const parts = job.content ?? [];
   const first = parts[0];
@@ -39,14 +44,23 @@ export function parseJob(job) {
   if (!control || typeof control !== "object" || Object.keys(first.json).length !== 1) {
     throw new Error("invalid Pi control");
   }
-  if (control.action === "status" && Object.keys(control).length === 1 && parts.length === 1) {
-    return { status: true };
+  const label = {};
+  if (Object.hasOwn(control, "conversation")) {
+    if (typeof control.conversation !== "string" || !conversationLabel.test(control.conversation)) {
+      throw new Error("invalid Pi conversation");
+    }
+    label.conversation = control.conversation;
   }
-  if (control.action !== "invoke" || parts.length < 2 || Object.keys(control).length !== 5) {
+  const fields = Object.keys(control).filter(key => key !== "action" && key !== "conversation");
+  if (control.action === "status" && fields.length === 0 && parts.length === 1) {
+    return { status: true, ...label };
+  }
+  if (control.action !== "invoke" || parts.length < 2
+      || (fields.length !== 0 && (fields.length !== 4 || !profileKeys.every(key => Object.hasOwn(control, key))))) {
     throw new Error("Pi invocation needs a model profile and a prompt");
   }
   const text = parts.slice(1).map(p => p.type === "text" ? p.text : JSON.stringify(p.json)).join("\n\n");
-  return { profile: checkedProfile(control), text };
+  return { profile: fields.length ? checkedProfile(control) : defaults, ...label, text };
 }
 
 const reasonValues = ["manual", "threshold", "overflow"];
@@ -73,7 +87,10 @@ async function lastCompaction(path) {
 export async function runJob(job, { home = process.env.HOME, pi = join(image, "release/node_modules/.bin/pi") } = {}) {
   const input = parseJob(job);
   const state = join(home, ".pi-agent");
-  const last = join(state, "last-compaction.json");
+  const conversationKey = input.conversation === undefined ? undefined
+    : createHash("sha256").update(input.conversation).digest("hex");
+  const last = conversationKey === undefined ? join(state, "last-compaction.json")
+    : join(state, "conversations", conversationKey + ".json");
   if (input.status) {
     process.stdout.write(JSON.stringify({ version: 1, last_compaction: await lastCompaction(last) }) + "\n");
     return 0;
@@ -93,7 +110,7 @@ export async function runJob(job, { home = process.env.HOME, pi = join(image, "r
   const workspace = join(home, "workspace");
   const dir = await mkdtemp(join(tmpdir(), "capsule-pi-"));
   try {
-    await mkdir(state, { recursive: true, mode: 0o700 });
+    await mkdir(dirname(last), { recursive: true, mode: 0o700 });
     await mkdir(workspace, { recursive: true, mode: 0o700 });
     await writeFile(join(dir, "models.json"), JSON.stringify({ providers: { [p.provider]: provider } }));
     const reserveTokens = Math.min(16384, Math.floor(p.context_window / 4));
@@ -110,7 +127,12 @@ export async function runJob(job, { home = process.env.HOME, pi = join(image, "r
       // pairs have separate histories, including when a caller switches back.
       let sessions = join(home, "pi-sessions");
       let fork;
-      if (p.provider !== defaults.provider || p.alias !== defaults.alias) {
+      if (input.conversation !== undefined) {
+        // One session per provider, alias and conversation, apart from the
+        // sessions without a conversation.
+        const key = createHash("sha256").update(JSON.stringify([p.provider, p.alias, input.conversation])).digest("hex");
+        sessions = join(home, "pi-conversations", key);
+      } else if (p.provider !== defaults.provider || p.alias !== defaults.alias) {
         const key = createHash("sha256").update(JSON.stringify([p.provider, p.alias])).digest("hex");
         sessions = join(home, "pi-model-sessions", key);
       } else if (await access(sessions).then(() => true, () => false)) {

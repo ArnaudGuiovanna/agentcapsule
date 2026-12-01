@@ -29,10 +29,14 @@ export type ContentPart = Schemas["ContentPart"];
 /**
  * The body of POST /v1/agents/{id}/invocations: 1 to 32 content parts, and
  * optionally attachments (IDs of files uploaded before, at most 8),
- * `ttl_seconds`, `run_at` (a Date, or an RFC 3339 time in UTC) and
- * `work_timeout_seconds`.
+ * `ttl_seconds`, `run_at` (a Date, or an RFC 3339 time in UTC),
+ * `work_timeout_seconds` and `conversation_id` (v0.1.22 and later; see
+ * newConversationId).
  */
 export type InvocationInput = Omit<Schemas["InvocationInput"], "run_at"> & { run_at?: string | Date | undefined };
+
+/** The person's own invocations of an agent with one conversation label: metadata only. */
+export type Conversation = Schemas["Conversation"];
 
 /** The state filter of an agent's invocation list. */
 export type InvocationListState = NonNullable<NonNullable<paths["/v1/agents/{id}/invocations"]["get"]["parameters"]["query"]>["state"]>;
