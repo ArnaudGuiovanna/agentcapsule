@@ -142,7 +142,10 @@ corpora under `/corpus`. Its `agent_discover`, `agent_ask` and
 checks the organization's and agent's permissions and the recipient's consent.
 Model settings apply to one invocation. Direct conversations persist by
 provider and alias. Incoming peer requests use a fresh session. Compaction
-diagnostics contain the outcome and token counts. [Pi profile](../examples/pi-agent/README.md)
+diagnostics contain the outcome and token counts.
+From v0.1.22, its image also carries Python document libraries, LibreOffice,
+pandoc, FFmpeg, ImageMagick, Poppler and fonts, because the guest has no
+network. [Pi profile](../examples/pi-agent/README.md)
 
 Publishers build the release with `dagger call pi-agent`. The developer script
 `scripts/build-pi-harness.py` can exercise a local Pi installation. The earlier KVM
