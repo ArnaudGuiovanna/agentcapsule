@@ -382,8 +382,9 @@ test("history returns the person's text and the agent's answers without running 
   assert.deepEqual(JSON.parse(output), {
     version: 1, conversation: "conv_fixture", before: null, compacted: true, messages: [
       { role: "user", text: "Write notes.txt, then tell me.", at: at("00000004"), truncated: false },
-      // One answer per prompt, its texts joined as the invocation returned them.
-      { role: "assistant", text: "Writing the file. Done: notes.txt holds “hello”.", at: at("00000007"), truncated: false },
+      // One answer per prompt, its messages' texts joined as the invocation's
+      // live output wrote them: a blank line between two messages.
+      { role: "assistant", text: "Writing the file. \n\nDone: notes.txt holds “hello”.", at: at("00000007"), truncated: false },
       { role: "user", text: "Look at this.", at: at("0000000b"), truncated: false },
       { role: "assistant", text: "A picture of a cat.", at: at("0000000c"), truncated: false },
       { role: "user", text: "Are you there?", at: at("0000000e"), truncated: false },
@@ -544,7 +545,9 @@ test("real Pi history makes no model call, hides tools and reasoning, and keeps 
   const plain = messages => messages.map(({ role, text, truncated }) => ({ role, text, truncated }));
 
   assert.equal(await say("talk", "first question"), "first answer");
-  assert.equal(await say("talk", "please use a tool"), "Writing it. The file is written.");
+  // Two assistant messages around the tool call: a blank line between them,
+  // live and in history alike.
+  assert.equal(await say("talk", "please use a tool"), "Writing it. \n\nThe file is written.");
   // Pi recorded reasoning, a tool call and its result: history leaves them out.
   const [file] = await readdir(conversationDir(home, "talk"));
   const recorded = await readFile(join(conversationDir(home, "talk"), file), "utf8");
@@ -554,7 +557,7 @@ test("real Pi history makes no model call, hides tools and reasoning, and keeps 
     { role: "user", text: "first question", truncated: false },
     { role: "assistant", text: "first answer", truncated: false },
     { role: "user", text: "please use a tool", truncated: false },
-    { role: "assistant", text: "Writing it. The file is written.", truncated: false },
+    { role: "assistant", text: "Writing it. \n\nThe file is written.", truncated: false },
   ]);
   assert.equal(talk.before, null);
   assert.equal(talk.compacted, false);

@@ -158,7 +158,8 @@ The invocation's answer is one JSON object on one line:
 - `messages` holds prompts and answers, oldest first. A prompt is the text
   Pi received, without surrounding white space. An answer is the text its
   invocation returned before the adapter's 30 KiB cut: the text of every
-  assistant message after the prompt. Reasoning, tool calls and results,
+  assistant message after the prompt, with a blank line between two
+  messages, as `stream.mjs` writes them live. Reasoning, tool calls and results,
   compaction summaries and system prompts are left out. `at` is when Pi
   recorded the message.
 - A page holds the newest messages that fit in 28 KiB, under the adapter's

@@ -84,15 +84,26 @@ export async function runPi(program, args, { cwd, env, prompt, onCompaction, onS
   }
   let hasDelta = false;
   let completed = false;
+  // An assistant message that follows one which already wrote text starts
+  // after a blank line: "Here is the content:\n\nI created the file."
+  let wrote = false;
+  let separate = false;
   const step = onStep && stepReporter(cwd ?? process.cwd(), onStep);
   async function text(fragment) {
+    if (!fragment) return;
+    if (separate) fragment = "\n\n" + fragment;
+    separate = false;
+    wrote = true;
     if (!process.stdout.write(fragment)) await once(process.stdout, "drain");
   }
   try {
     for await (const event of jsonEvents(child.stdout)) {
       if (event.type === "compaction_end") await onCompaction?.(event);
       step?.(event);
-      if (event.type === "message_start") hasDelta = false;
+      if (event.type === "message_start") {
+        hasDelta = false;
+        if (event.message?.role === "assistant") separate = wrote;
+      }
       const delta = event.assistantMessageEvent;
       if (event.type === "message_update" && delta?.type === "text_delta") {
         await text(delta.delta);

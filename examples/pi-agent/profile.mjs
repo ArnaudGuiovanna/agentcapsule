@@ -177,7 +177,8 @@ function transcript(path) {
       if (!answer) messages.push(answer = { id: entry.id, role: "assistant", text: "", at: null });
       const text = textOf(message.content);
       if (text) {
-        answer.text += text;
+        // As stream.mjs writes them live: a blank line between two messages.
+        answer.text += (answer.text ? "\n\n" : "") + text;
         answer.at = entryTime(entry);
       }
     }
