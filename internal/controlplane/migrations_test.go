@@ -388,7 +388,7 @@ func TestReadyChecksInstalledMigrationLedger(t *testing.T) {
 // fixtures simulating an older installation can replay it. Test-only: a ledger
 // row is never removed to repair a production database. The objects a later
 // migration creates and could not create again come first, newest first
-// (0081, 0079 and 0078, 0077 to 0075, 0072 to 0069, then 0065; 0073 and 0080 only
+// (0090 and its index, 0089 and its index, 0088, 0081, 0079 and 0078, 0077 to 0075, 0072 to 0069, then 0065; 0073 and 0080 only
 // replace a function);
 // those of 0066 to 0068 and 0074 go with the table, column and tables they
 // change, dropped below (access_revocations, platform_operations.cause, the
@@ -398,6 +398,7 @@ func revertTenantAgents(t *testing.T, s *Store) {
 	if _, err := s.pool.Exec(t.Context(), `
         DROP TABLE IF EXISTS request_activity_steps, request_activity, request_briefs, invocation_brief_shares;
         DROP INDEX IF EXISTS agent_requests_received;
+        ALTER TABLE platform_operations DROP COLUMN IF EXISTS conversation_id;
         DROP TABLE IF EXISTS produced_file_segments, produced_files;
         ALTER TABLE IF EXISTS queue_limits DROP COLUMN IF EXISTS max_produced_file_bytes;
         ALTER TABLE IF EXISTS schema_migrations DROP COLUMN IF EXISTS compatible_with_previous;

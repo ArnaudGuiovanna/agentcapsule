@@ -92,9 +92,91 @@ window less a reserve of one quarter of that window, capped at 16,384 tokens.
 It keeps recent messages up to one third of the window, capped at 20,000.
 To read the most recent direct-invocation compaction, send
 `{"content":[{"type":"json","json":{"agentcapsule_pi":{"action":"status"}}}]}`.
+Add `"conversation":"..."` to the control to read that conversation's
+compaction instead.
 The command executes locally in the guest. It returns `last_compaction: null`
 until a compaction has occurred. A recorded result contains the reason,
 outcome and available token counts. Summary text remains in the Pi session.
+
+## Conversations
+
+A control part can name a conversation: 1 to 64 characters among letters,
+digits, `_` and `-`. Each conversation has its own Pi session and its own
+compaction, separately for each provider and alias. Without a conversation,
+the sessions above continue unchanged. The four profile fields are given
+together or not at all; without them, the default profile applies.
+
+```json
+{"conversation_id":"conv_5f0c2a9e41b7d8c3a6e2f1b0c9d8e7a6","content":[{"type":"json","json":{"agentcapsule_pi":{"action":"invoke","conversation":"conv_5f0c2a9e41b7d8c3a6e2f1b0c9d8e7a6"}}},{"type":"text","text":"Summarize the first document."}]}
+```
+
+The platform does not pass the invocation's `conversation_id` label to the
+harness. Give the same value in both places: the label lists the
+conversation for its requester on every device
+([conversations](../../docs/api/agents-assignments.md#conversations)), and
+the control selects Pi's session. The session lives in the agent's volume,
+under a directory named by a SHA-256 digest of the provider, alias and
+conversation. Anyone who may invoke the agent and gives the same value
+continues that session. Use an unguessable value, such as the SDK's
+`newConversationId()`, on an agent that several people invoke.
+
+### History on another device
+
+The platform never returns a person's prompt and keeps a result 7 days, so
+another device cannot rebuild a conversation from it. Pi's session file keeps
+every message. The `history` control reads that file and returns the
+conversation's text. It starts no Pi process and makes no model call.
+
+```json
+{"content":[{"type":"json","json":{"agentcapsule_pi":{"action":"history","conversation":"conv_5f0c2a9e41b7d8c3a6e2f1b0c9d8e7a6","limit":50}}}]}
+```
+
+- Send it as an invocation without the `conversation_id` label. Only the
+  control names the conversation, so the read does not show up in that
+  conversation's invocation list.
+- Give the four profile fields of the conversation's invocations, or none for
+  the default profile. The provider and alias select the session; the two
+  token fields are checked as for `invoke`.
+- `limit` is 1 to 200 messages, 100 by default. `before` is a cursor from an
+  earlier page.
+- Like `status`, it serves direct invocations only and needs `invoke` and
+  `read_content`. Anyone who may invoke the agent and gives the same
+  conversation value reads its history.
+- The adapter runs one job at a time, so a read waits for a running
+  invocation of the agent to end. A stopped agent first wakes its VM: 2 to
+  5 s for a small guest in the
+  [capacity runs](../../docs/worker.md#measured-on-2026-11-17-and-2026-11-18);
+  the Pi package was not measured. The harness answered in 0.06 s from a
+  53 KB session on a development machine.
+
+The invocation's answer is one JSON object on one line:
+
+```json
+{"version":1,"conversation":"conv_5f0c2a9e41b7d8c3a6e2f1b0c9d8e7a6","messages":[{"role":"user","text":"In one short sentence: which depot does parcel 111 go to?","at":"2026-12-01T22:57:10.407Z","truncated":false},{"role":"assistant","text":"Parcel **111** goes to **Depot 7**.","at":"2026-12-01T22:57:20.369Z","truncated":false}],"before":"cc7d8ebb","compacted":true}
+```
+
+- `messages` holds prompts and answers, oldest first. A prompt is the text
+  Pi received, without surrounding white space. An answer is the text its
+  invocation returned before the adapter's 30 KiB cut: the text of every
+  assistant message after the prompt. Reasoning, tool calls and results,
+  compaction summaries and system prompts are left out. `at` is when Pi
+  recorded the message.
+- A page holds the newest messages that fit in 28 KiB, under the adapter's
+  cut. A message longer than a page comes alone, cut, with
+  `"truncated":true`.
+- `before` is `null` on the page that reaches the first message. Otherwise,
+  pass it unchanged in the next control to read older messages. A cursor
+  that names no message gives an empty page.
+- `compacted` is true once Pi has compacted the session. The model then
+  reads a summary of the older messages, but the session file keeps them, so
+  history still returns them.
+- An unknown conversation, or one used only with another provider or alias,
+  gives `"messages":[]`.
+
+An application opens a conversation with a read without `before` and shows
+the page. To scroll back, it sends the page's `before` and puts the older
+messages above, until `before` is `null`. To refresh after an answer on
+another device, it reads the newest page again.
 
 ## Build and verify
 

@@ -4,7 +4,7 @@
  * browser bundle never includes it.
  */
 export * from "./core/index.js";
-export { AgentCapsule, type AgentCapsuleOptions } from "./person/client.js";
+export { AgentCapsule, newConversationId, type AgentCapsuleOptions } from "./person/client.js";
 // The person client's other exports (src/person/*) follow.
 export type {
   ActivationWaitOptions,
@@ -12,6 +12,7 @@ export type {
   AppMutationControl,
   AppRequestControl,
   AttachmentFile,
+  InvocationFilter,
   InvocationWaitOptions,
   LinkOptions,
   ListOptions,

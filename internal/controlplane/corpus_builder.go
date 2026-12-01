@@ -132,7 +132,7 @@ func (c *AgentCatalog) corpusGuestInvocation(ctx context.Context, tx pgx.Tx, age
 		if err != nil {
 			return nil, false, err
 		}
-		_, response, err := c.enqueueInstruction(ctx, tx, agents[agentID], agentID, host, requester, message, time.Duration(micros)*time.Microsecond, nil)
+		_, response, err := c.enqueueInstruction(ctx, tx, agents[agentID], agentID, host, requester, message, time.Duration(micros)*time.Microsecond, nil, "")
 		if err != nil {
 			return nil, false, err
 		}

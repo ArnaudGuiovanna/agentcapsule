@@ -24,6 +24,7 @@ import type {
   Activation,
   AgentCapabilities,
   Attachment,
+  Conversation,
   CurrentOrganization,
   DirectoryEntry,
   DownloadLink,
@@ -129,12 +130,32 @@ export interface ActivationWaitOptions extends AppRequestControl {
 const PROOF = /^[!-~]{1,512}$/;
 /** The release that first serves the requests between agents' views (ADR 026). */
 const REQUESTS_SINCE = "v0.1.22";
+/** A conversation label (`conversation_id`): 1 to 64 ASCII letters, digits, _ and -. */
+const CONVERSATION = /^[A-Za-z0-9_-]{1,64}$/;
+/** The release that first serves conversation labels and lists (`x-since` of listAgentConversations). */
+const CONVERSATIONS_SINCE = "v0.1.22";
 const DIGEST = /^[0-9a-fA-F]{64}$/;
 const MEDIA_TYPE = /^[a-z0-9][a-z0-9!#$&^_.+-]{0,126}\/[a-z0-9][a-z0-9!#$&^_.+-]{0,126}$/;
 const DOWNLOAD = /^\/v1\/downloads\/[A-Za-z0-9_-]{1,8192}$/;
 
 function argument(message: string): AgentCapsuleError {
   return new AgentCapsuleError("invalid_argument", message);
+}
+
+/**
+ * A new conversation label: `conv_` and 128 random bits in hex. Give it as
+ * `conversation_id` to each invocation of the conversation. It cannot be
+ * guessed, so a person who shares the agent cannot continue a conversation
+ * of another one that keeps its history in the agent (the Pi agent does).
+ */
+export function newConversationId(): string {
+  const bytes = webCrypto().getRandomValues(new Uint8Array(16));
+  return "conv_" + [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function checkConversation(value: unknown, name: string): string {
+  if (typeof value !== "string" || !CONVERSATION.test(value)) throw argument(`${name} is 1 to 64 ASCII letters, digits, _ and -`);
+  return value;
 }
 
 /** Only what a caller may set on a request: never its method or path. */
@@ -193,6 +214,7 @@ function invocationBody(input: string | InvocationInput): Record<string, unknown
   }
   const body: Record<string, unknown> = { ...input };
   if (input.run_at !== undefined) body.run_at = utc(input.run_at, "run_at");
+  if (input.conversation_id !== undefined) checkConversation(input.conversation_id, "conversation_id");
   return body;
 }
 
@@ -296,7 +318,10 @@ export class AgentCapsule extends BaseClient {
    */
   async invoke(agentId: string, input: string | InvocationInput, control?: MutationControl): Promise<Invocation> {
     const path = apiPath`/v1/agents/${agentId}/invocations`;
-    return this.#json({ ...mutationOf(control), method: "POST", path, body: invocationBody(input) });
+    const body = invocationBody(input);
+    // An older release refuses the label (400): FeatureUnavailableError instead.
+    const since = body.conversation_id === undefined ? undefined : CONVERSATIONS_SINCE;
+    return this.#json({ ...mutationOf(control), method: "POST", path, body, since });
   }
 
   /** GET /v1/invocations/{id}: the state, never the content. */
@@ -304,14 +329,37 @@ export class AgentCapsule extends BaseClient {
     return this.#json({ ...controlOf(control), method: "GET", path: apiPath`/v1/invocations/${invocationId}` });
   }
 
-  /** GET /v1/agents/{id}/invocations: the person's own invocations of an agent, newest first. */
-  listInvocations(agentId: string, options?: ListOptions & { state?: InvocationListState | undefined }): AsyncIterableIterator<Invocation> {
-    return this.#list<Invocation>(apiPath`/v1/agents/${agentId}/invocations`, { state: options?.state }, options);
+  /**
+   * GET /v1/agents/{id}/invocations: the person's own invocations of an
+   * agent, newest first; with `conversationId`, those of that conversation
+   * (v0.1.22 and later: an older release gets FeatureUnavailableError, as it
+   * would ignore the filter).
+   */
+  listInvocations(agentId: string, options?: ListOptions & InvocationFilter): AsyncIterableIterator<Invocation> {
+    const filter = invocationFilter(options);
+    return this.#list<Invocation>(apiPath`/v1/agents/${agentId}/invocations`, filter.query, options, undefined, filter.since);
   }
 
   /** GET /v1/agents/{id}/invocations: one page. */
-  async listInvocationsPage(agentId: string, page?: PageOptions & { state?: InvocationListState | undefined }, control?: RequestControl): Promise<Page<Invocation>> {
-    return this.#page<Invocation>(apiPath`/v1/agents/${agentId}/invocations`, { state: page?.state }, page, control);
+  async listInvocationsPage(agentId: string, page?: PageOptions & InvocationFilter, control?: RequestControl): Promise<Page<Invocation>> {
+    const filter = invocationFilter(page);
+    return this.#page<Invocation>(apiPath`/v1/agents/${agentId}/invocations`, filter.query, page, control, undefined, filter.since);
+  }
+
+  /**
+   * GET /v1/agents/{id}/conversations: the person's own conversations with
+   * an agent, the most recently active first (v0.1.22 and later). Metadata
+   * only: derive a title from an invocation the person may read.
+   */
+  listConversations(agentId: string, options?: ListOptions): AsyncIterableIterator<Conversation> {
+    if (options?.after !== undefined) checkConversation(options.after, "after");
+    return this.#list<Conversation>(apiPath`/v1/agents/${agentId}/conversations`, {}, options, conversationCursor, CONVERSATIONS_SINCE);
+  }
+
+  /** GET /v1/agents/{id}/conversations: one page; `nextCursor` is the last item's `conversation_id`. */
+  async listConversationsPage(agentId: string, page?: PageOptions, control?: RequestControl): Promise<Page<Conversation>> {
+    if (page?.after !== undefined) checkConversation(page.after, "after");
+    return this.#page<Conversation>(apiPath`/v1/agents/${agentId}/conversations`, {}, page, control, conversationCursor, CONVERSATIONS_SINCE);
   }
 
   /**
@@ -744,20 +792,43 @@ export class AgentCapsule extends BaseClient {
     return { ...link, href: this.downloadUrl(link) };
   }
 
-  #list<T>(path: string, filters: Query, options: ListOptions | undefined): AsyncIterableIterator<T> {
+  #list<T>(path: string, filters: Query, options: ListOptions | undefined, cursor?: (item: T) => string, since?: string): AsyncIterableIterator<T> {
     const control = controlOf(options);
-    return paginate<T>((page) => this.#json<PageResponse<T>>({ ...control, method: "GET", path, query: { ...filters, ...page } }), {
+    return paginate<T>((page) => this.#json<PageResponse<T>>({ ...control, method: "GET", path, query: { ...filters, ...page }, since }), {
       pageSize: options?.pageSize,
       after: options?.after,
+      cursor,
     });
   }
 
-  async #page<T>(path: string, filters: Query, page: PageOptions | undefined, control: RequestControl | undefined): Promise<Page<T>> {
+  async #page<T>(path: string, filters: Query, page: PageOptions | undefined, control: RequestControl | undefined, cursor?: (item: T) => string, since?: string): Promise<Page<T>> {
     const limit = page?.limit ?? DEFAULT_PAGE_SIZE;
     if (!Number.isInteger(limit) || limit < 1 || limit > 200) throw argument("the page limit is an integer from 1 to 200");
     const query: Query = { ...filters, after: page?.after, limit };
-    return toPage(await this.#json<PageResponse<T>>({ ...controlOf(control), method: "GET", path, query }), limit);
+    return toPage(await this.#json<PageResponse<T>>({ ...controlOf(control), method: "GET", path, query, since }), limit, cursor);
   }
+}
+
+/** The filters of an agent's invocation list. */
+export interface InvocationFilter {
+  state?: InvocationListState | undefined;
+  /** Only the person's own invocations with this conversation label (v0.1.22 and later). */
+  conversationId?: string | undefined;
+}
+
+function invocationFilter(options: InvocationFilter | undefined): { query: Query; since: string | undefined } {
+  if (options?.conversationId === undefined) return { query: { state: options?.state }, since: undefined };
+  const conversation = checkConversation(options.conversationId, "conversationId");
+  return { query: { state: options.state, conversation_id: conversation }, since: CONVERSATIONS_SINCE };
+}
+
+/** The keyset cursor of the conversation list: the last item's label. */
+function conversationCursor(item: Conversation): string {
+  const id = (item as { conversation_id?: unknown } | null)?.conversation_id;
+  if (typeof id !== "string" || !CONVERSATION.test(id)) {
+    throw new InvalidResponseError("invalid_response", "a conversation has no conversation_id to continue after", 200);
+  }
+  return id;
 }
 
 export type { FollowOptions };

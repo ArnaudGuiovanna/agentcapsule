@@ -95,6 +95,7 @@ func NewForHost(store *controlplane.Store, accounts *controlplane.Accounts, host
 	s.handle("/v1/agents/{id}/messages", s.instruct)
 	s.handle("/v1/operations/{id}/result", s.instructionResult)
 	s.handle("/v1/agents/{id}/invocations", s.invocations)
+	s.handle("/v1/agents/{id}/conversations", s.conversations)
 	s.handle("/v1/invocations/{id}", s.invocation)
 	s.handle("/v1/queue", s.queue)
 	s.handle("/v1/queue/limits", s.queueLimits)

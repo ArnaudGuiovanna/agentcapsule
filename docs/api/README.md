@@ -736,7 +736,8 @@ past 16 KiB, has no code: a client handles it by its status.
 `GET /v1/agents/{id}/held-requests`, `GET /v1/agents/{id}/received-requests`,
 `GET /v1/sent-requests` and
 `GET /v1/applications/{id}/activations` answer `{"items": [...]}` without a
-cursor. The next page starts after the last item: pass its `id` as `after`.
+cursor. The next page starts after the last item: pass its `id` as `after`
+(its `conversation_id` on `GET /v1/agents/{id}/conversations`).
 The last page is the first with fewer items than `limit` (100 by default).
 On the invocations and the held requests, an `after` that names nothing the
 caller sees gives an empty page: an invocation deleted 90 days after its end

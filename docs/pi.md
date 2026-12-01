@@ -164,3 +164,24 @@ agentcapsule pi status "$PI1"
 ```
 
 Pi compacts older history automatically. The status command waits for the harness and reads the latest observed compaction and available token counts. It needs the member's `invoke` and `read_content` assignments and works when streaming is disabled. Use `--text` for the raw JSON document. A fresh session can report `null`. The gateway also limits a forwarded request to 960 KiB of encoded data. A token window and a byte limit measure different things.
+
+## Keep separate conversations
+
+Each conversation with a Pi agent has its own session and its own compaction. `--conversation` labels the invocation for the platform's conversation list and names the same conversation in the Pi control part. Use it with `--pi-profile`. Without `--conversation`, invocations continue the agent's single session for that provider and alias, as before. A label is 1 to 64 ASCII letters, digits, `_` and `-`. Choose an unguessable one on an agent that several people invoke: anyone who may invoke the agent and gives the same label continues that session.
+
+```sh
+conversation=conv_$(openssl rand -hex 16)
+agentcapsule agent invoke "$PI1" --pi-profile pi-model --conversation "$conversation" --file request.json --watch --text
+agentcapsule conversation list "$PI1"
+agentcapsule invocation list "$PI1" --conversation "$conversation"
+agentcapsule pi status "$PI1" --conversation "$conversation"
+```
+
+`conversation list` shows only your own conversations, even to an administrator. It needs v0.1.22 on the server. [Conversations](api/agents-assignments.md#conversations) · [Pi control part](../examples/pi-agent/README.md#conversations)
+
+To read a conversation on another device, send a `history` control. The platform never returns your prompts and keeps a result 7 days, but Pi's session keeps the whole conversation. The read starts no Pi process and makes no model call. It answers with the prompts and answers as one JSON object, newest page first. Send it without `--conversation` or `--pi-profile`: the control alone names the conversation, so the read does not show up in the conversation's invocation list. The provider and alias select the session: give the conversation's four profile fields, or none for the default `capsule-openai` and `pi-model`, as below. A stopped agent first wakes its VM, and a read waits for an invocation the agent is running. [Paging and answer format](../examples/pi-agent/README.md#history-on-another-device)
+
+```sh
+jq -n --arg c "$conversation" '{content:[{type:"json",json:{agentcapsule_pi:{action:"history",conversation:$c,limit:20}}}]}' |
+  agentcapsule agent invoke "$PI1" --file - --watch --text | jq .
+```

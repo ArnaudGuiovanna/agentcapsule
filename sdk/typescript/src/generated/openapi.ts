@@ -2238,6 +2238,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/agents/{id}/conversations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The caller's own conversations with an agent (agent:read), the most recently active first: the conversation labels of its invocations (`conversation_id`), with the first and last invocation of each, their count and the last one's state. Its rights are those of listing one's own invocations: a member while it still sees the agent through an assignment, a role that reads agent metadata; either way only the caller's own invocations count. An agent the caller cannot see returns 404. No content and no title: an application derives a title from an invocation it may read. A conversation leaves the list with its last retained invocation. */
+        get: operations["listAgentConversations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/queue": {
         parameters: {
             query?: never;
@@ -3597,6 +3614,8 @@ export interface components {
             attachments?: string[];
             /** @description If the agent acknowledges with 'working', time allowed (3600 by default) to post its result. Beyond that, the invocation fails with `work_timeout`. Does not bound delivery. */
             work_timeout_seconds?: number;
+            /** @description Since v0.1.22. A label that groups the requester's invocations into a conversation (GET /v1/agents/{id}/conversations). Metadata, not content: only the requester sees it, and the agent does not receive it. Part of the request for idempotency: another label with the same key answers 422. An older server refuses the field (400). */
+            conversation_id?: string;
         };
         QueueLimits: {
             max_pending_per_agent: number;
@@ -3715,6 +3734,8 @@ export interface components {
              * @description When the newest replay put this dead letter back in its agent's queue. It stays once the replay ends, until the audit retention deletes the replay's record.
              */
             replayed_at?: string;
+            /** @description Since v0.1.22. The conversation label its requester gave it, shown to the requester only. */
+            conversation_id?: string;
         };
         Attachment: {
             id: string;
@@ -4404,6 +4425,24 @@ export interface components {
             invocation_id: string;
             /** @enum {boolean} */
             share_request_briefs: true;
+        };
+        /** @description The caller's own invocations of an agent with one conversation label. Metadata only. */
+        Conversation: {
+            conversation_id: string;
+            agent_id: string;
+            /** @description The invocations still retained. */
+            invocation_count: number;
+            first_invocation_id: string;
+            /** Format: date-time */
+            first_invocation_at: string;
+            last_invocation_id: string;
+            /** Format: date-time */
+            last_invocation_at: string;
+            last_state: components["schemas"]["InvocationState"];
+        };
+        /** @description A page; the next one starts after the last item's conversation_id. */
+        ConversationPage: {
+            items: components["schemas"]["Conversation"][];
         };
         /** @description A page; the next one starts after the last item's id (README, pages). */
         HeldRequestPage: {
@@ -8555,6 +8594,8 @@ export interface operations {
                 after?: string;
                 /** @description State filter. `failed` and `expired` are disjoint and make up the dead letters. `lost` lists the invocations whose outcome a restore lost and whose rerun has not ended. */
                 state?: "scheduled" | "accepted" | "working" | "completed" | "failed" | "expired" | "canceled" | "lost";
+                /** @description Since v0.1.22. Only the caller's own invocations with this conversation label, whatever its role. An older server ignores the parameter and lists every invocation: check the release first (GET /v1/version). */
+                conversation_id?: string;
                 limit?: number;
             };
             header?: never;
@@ -8614,6 +8655,36 @@ export interface operations {
             409: components["responses"]["Problem"];
             422: components["responses"]["Problem"];
             429: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listAgentConversations: {
+        parameters: {
+            query?: {
+                /** @description The previous page's last conversation_id. The page then holds the conversations last active before that one; a label the caller has not used gives an empty page. */
+                after?: string;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Page of conversations */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationPage"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };

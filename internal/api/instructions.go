@@ -67,7 +67,14 @@ func (s *Server) invocations(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		items, err := s.catalog.ListInvocations(r.Context(), p, r.PathValue("id"), r.URL.Query().Get("after"), r.URL.Query().Get("state"), limit)
+		query := r.URL.Query()
+		conversation := query.Get("conversation_id")
+		if query.Has("conversation_id") && conversation == "" {
+			failure(w, controlplane.ErrInput)
+			return
+		}
+		items, err := s.catalog.ListInvocationsMatching(r.Context(), p, r.PathValue("id"), controlplane.InvocationQuery{
+			After: query.Get("after"), State: query.Get("state"), ConversationID: conversation, Limit: limit})
 		if err != nil {
 			failure(w, err)
 			return
@@ -79,12 +86,24 @@ func (s *Server) invocations(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	var in controlplane.InvocationInput
+	// An empty label is refused, not read as none: the outer field takes
+	// conversation_id from the embedded input.
+	var in struct {
+		controlplane.InvocationInput
+		Conversation *string `json:"conversation_id"`
+	}
 	if !decode(w, r, &in) {
 		return
 	}
+	if in.Conversation != nil {
+		if *in.Conversation == "" {
+			failure(w, controlplane.ErrInput)
+			return
+		}
+		in.ConversationID = *in.Conversation
+	}
 	ctx, span := s.tracing.admission(r.Context(), r.PathValue("id"))
-	out, err := s.catalog.CreateInvocation(ctx, p, r.PathValue("id"), key, in)
+	out, err := s.catalog.CreateInvocation(ctx, p, r.PathValue("id"), key, in.InvocationInput)
 	if err == nil {
 		w.Header().Set("Retry-After", "1")
 	}
