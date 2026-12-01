@@ -7,30 +7,14 @@ type Schemas = components["schemas"];
 
 /**
  * A member's activation through the application, as GET
- * /v1/applications/{id}/activations/{activation_id} answers it.
- *
- * LOCAL TYPE until openapi/openapi.yaml gains `invitation_id` (SDK-08) and
- * src/generated/openapi.ts is regenerated: then use Schemas["AppActivation"].
+ * /v1/applications/{id}/activations/{activation_id} answers it. Its
+ * `invitation_id` (since v0.1.19) is absent from older installations and
+ * from an answer replayed from an earlier receipt.
  */
-export type Activation = Schemas["AppActivation"] & {
-  /**
-   * The invitation whose acceptance created the activation. Since v0.1.19;
-   * absent from older installations and from an answer replayed from an
-   * earlier receipt.
-   */
-  invitation_id?: string | undefined;
-};
+export type Activation = Schemas["AppActivation"];
 
-/**
- * GET /v1/applications/{id}/activations (since v0.1.19).
- *
- * LOCAL TYPE until the contract describes the route (operationId
- * listActivations) and src/generated/openapi.ts is regenerated: then use
- * Schemas["AppActivationList"].
- */
-export interface ActivationList {
-  items: Activation[];
-}
+/** GET /v1/applications/{id}/activations (operationId listActivations, since v0.1.19). */
+export type ActivationList = Schemas["AppActivationPage"];
 
 /** A revocation record: its ID and state, never what it revoked. */
 export type AccessRevocation = Schemas["AccessRevocation"];

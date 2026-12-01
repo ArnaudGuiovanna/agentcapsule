@@ -114,7 +114,10 @@ with `org:read`. The returned role comes from the current database. Tenant
 tokens cannot call the global platform routes or the legacy owner/service
 routes. Conversely, those legacy token types cannot call `current`. An
 unauthenticated token or an inactive current authority produces 401; a wrong
-identity type or scope: 403. No conversation body, token, key or identity of
+identity type or scope: 403. An application member's OIDC access token
+([applications.md](applications.md)) whose subject never accepted an
+invitation of that application produces 403 `activation_required`; a
+departed member's produces 401. No conversation body, token, key or identity of
 another member is returned.
 
 ## Explicit rotation and revocation

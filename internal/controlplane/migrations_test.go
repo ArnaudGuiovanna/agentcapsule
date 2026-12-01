@@ -369,11 +369,11 @@ func TestReadyChecksInstalledMigrationLedger(t *testing.T) {
 			if err := s.Ready(t.Context()); !errors.Is(err, ErrMigrationHistory) {
 				t.Fatal("readiness accepted a ledger that does not match this binary:", err)
 			}
-			if name == "behind" && len(controlPlaneMigrations) == 86 {
+			if name == "behind" && len(controlPlaneMigrations) == 87 {
 				if err := s.ReadyForRestoreTest(t.Context()); err != nil {
-					t.Fatal("v0.1.5 pre-upgrade verifier:", err)
+					t.Fatal("v0.1.18 pre-upgrade verifier:", err)
 				}
-				if _, err := s.pool.Exec(t.Context(), "DELETE FROM schema_migrations WHERE version=85"); err != nil {
+				if _, err := s.pool.Exec(t.Context(), "DELETE FROM schema_migrations WHERE version=86"); err != nil {
 					t.Fatal(err)
 				}
 			}

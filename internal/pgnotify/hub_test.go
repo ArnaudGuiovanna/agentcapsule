@@ -165,3 +165,50 @@ func TestNotificationsWakeTheirSubscribers(t *testing.T) {
 		t.Fatal("no notification after the reconnection")
 	}
 }
+
+// A channel's subscriber is woken at each notification of the channel,
+// whatever its payload, and polled like the others without a connection.
+func TestChannelSubscribersHearEveryPayload(t *testing.T) {
+	dsn := databaseURL(t)
+	l, err := New(func(ctx context.Context) (*pgx.Conn, error) { return pgx.Connect(ctx, dsn) }, "agentcapsule_pgnotify_all", "agentcapsule_pgnotify_else")
+	if err != nil {
+		t.Fatal(err)
+	}
+	all, stop := l.SubscribeAll("agentcapsule_pgnotify_all")
+	defer stop()
+	gone, stopGone := l.SubscribeAll("agentcapsule_pgnotify_all")
+	stopGone()
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- l.Run(ctx) }()
+	defer func() { cancel(); <-done }()
+	deadline := time.Now().Add(10 * time.Second)
+	for !l.Connected() && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if !l.Connected() {
+		t.Fatal("the hub did not connect")
+	}
+	time.Sleep(100 * time.Millisecond)
+	for woken(all, 0) {
+	}
+	sender, err := pgx.Connect(t.Context(), dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sender.Close(context.Background())
+	for _, payload := range []string{"org_a", "org_b"} {
+		if _, err = sender.Exec(t.Context(), "SELECT pg_notify('agentcapsule_pgnotify_all', $1)", payload); err != nil {
+			t.Fatal(err)
+		}
+		if !woken(all, 5*time.Second) {
+			t.Fatal("the notification of", payload, "did not wake the channel's subscriber")
+		}
+	}
+	if _, err = sender.Exec(t.Context(), "SELECT pg_notify('agentcapsule_pgnotify_else', 'org_a')"); err != nil {
+		t.Fatal(err)
+	}
+	if woken(all, 300*time.Millisecond) || woken(gone, 0) {
+		t.Fatal("woken by another channel, or after the end of its subscription")
+	}
+}

@@ -610,7 +610,7 @@ event: end
 data: {"state":"completed","attempt":1,"result":{"content":[…]}}
 
 event: revoked
-data: {}
+data: {"reason":"access_changed"}
 
 : heartbeat
 ```
@@ -623,7 +623,7 @@ data: {}
 | `reset` | `attempt` | `<attempt>:0` | the subscriber's attempt is no longer current: the deltas it saw are void, those of the new attempt follow |
 | `truncated` | `attempt` | — | after the attempt's last stored frame, once it is truncated |
 | `end` | `state` (`completed`, `failed`, `expired`, `canceled`, or `lost` with an `error_code`), `attempt`, `error_code` if any, and `result` or `result_available` | — | last; the server then closes |
-| `revoked` | `{}` | — | the rights failed during the subscription; the server then closes |
+| `revoked` | `reason`: `credential_expired` or `access_changed` ([below](#changes-for-the-sdk-app)) | — | the rights failed during the subscription; the server then closes |
 
 - A comment line `: heartbeat` goes out every 15 s without another event.
 - **`end` and the result.** A `completed` end carries `result` (what
@@ -1191,3 +1191,20 @@ one request of its principal's and its organization's request buckets
 As every other count of §6.7, the ceilings are per process: behind a load
 balancer, each API process keeps its own. Test:
 `TestEventStreamCeilingsPerPrincipalAndOrganization` (unit).
+
+## Changes for the SDK APP
+
+The `revoked` event said nothing of its cause, so a client could not tell
+a revocation from the end of its access token: with tokens of five
+minutes, every stream longer than that ended like a revocation
+(TypeScript SDK audit, SDK-07). Since v0.1.19 its data is
+`{"reason":"credential_expired"}` when the caller's credential reached its
+`exp`, by PostgreSQL's clock (an application or delegated token's `exp`, a
+technical account token's `expires_at`), and
+`{"reason":"access_changed"}` for any other loss of rights. A client signs
+in again on the first and resumes with `Last-Event-ID`; it stops on the
+second. The rights check itself is unchanged. Tests:
+`TestRevokedEventSaysWhetherTheCredentialExpired` (unit),
+`TestRevokedStreamSaysWhetherTheCredentialExpired` and
+`TestStreamOfAnExpiredApplicationTokenEndsWithCredentialExpired`
+(PostgreSQL).

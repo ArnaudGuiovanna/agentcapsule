@@ -275,6 +275,11 @@ func run(args []string) int {
 	if handler.StartEventStreams(ctx, *maxStreams) != nil {
 		return fail("api_initialization_failed")
 	}
+	// Browser access: the origins of the active applications' redirect
+	// URIs, kept current from the policy notifications (SDK-01).
+	if handler.AllowApplicationOrigins(ctx) != nil {
+		return fail("api_initialization_failed")
+	}
 	if *traceFile != "" {
 		// Spans (OPR-3), every identifier pseudonymized with the
 		// installation's key, which the worker reads too.

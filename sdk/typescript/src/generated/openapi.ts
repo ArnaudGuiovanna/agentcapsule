@@ -99,36 +99,7 @@ export interface paths {
          * Resize the CPU and memory of one enrolled tenant agent at a controlled stop
          * @description Requires agent:manage. Returns a one-member rollout. The worker preserves the encrypted volume, installed images and deployment membership and validates an authenticated boot. An open conflicting rollout or volume growth is refused.
          */
-        post: {
-            parameters: {
-                query?: never;
-                header: {
-                    /** @description The same identity, route, key and input replay the first response for 24 hours. With the authority service, each receipt is encrypted with the daily key of its day (ADR 006 §7): a request whose day's key the service does not give answers 503 authority_unavailable before it runs; a replay whose day's key is gone answers 409 idempotency_receipt_unreadable, and the request does not run again. */
-                    "Idempotency-Key": components["parameters"]["IdempotencyKey"];
-                };
-                path: {
-                    id: components["parameters"]["ResourceID"];
-                };
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["ComputeResources"];
-                };
-            };
-            responses: {
-                /** @description Pending CPU and memory profile for this agent */
-                202: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["Rollout"];
-                    };
-                };
-                default: components["responses"]["Problem"];
-            };
-        };
+        post: operations["resizeAgent"];
         delete?: never;
         options?: never;
         head?: never;
@@ -148,36 +119,7 @@ export interface paths {
          * Begin a canary rollout of an immutable template revision
          * @description Requires agent:manage. The host preloads pinned artifacts and updates one canary before larger waves. A conflicting open rollout or requested disk size change is refused.
          */
-        post: {
-            parameters: {
-                query?: never;
-                header: {
-                    /** @description The same identity, route, key and input replay the first response for 24 hours. With the authority service, each receipt is encrypted with the daily key of its day (ADR 006 §7): a request whose day's key the service does not give answers 503 authority_unavailable before it runs; a replay whose day's key is gone answers 409 idempotency_receipt_unreadable, and the request does not run again. */
-                    "Idempotency-Key": components["parameters"]["IdempotencyKey"];
-                };
-                path: {
-                    id: components["parameters"]["ResourceID"];
-                };
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["RolloutInput"];
-                };
-            };
-            responses: {
-                /** @description Begin a canary rollout of an immutable template revision */
-                202: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["Rollout"];
-                    };
-                };
-                default: components["responses"]["Problem"];
-            };
-        };
+        post: operations["startRollout"];
         delete?: never;
         options?: never;
         head?: never;
@@ -192,29 +134,7 @@ export interface paths {
             cookie?: never;
         };
         /** Observe desired template and authenticated boots */
-        get: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    id: components["parameters"]["ResourceID"];
-                };
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description Observe desired template and authenticated boots */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["Rollout"];
-                    };
-                };
-                default: components["responses"]["Problem"];
-            };
-        };
+        get: operations["getRollout"];
         put?: never;
         post?: never;
         delete?: never;
@@ -233,32 +153,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** Resume a paused rollout from its durable step */
-        post: {
-            parameters: {
-                query?: never;
-                header: {
-                    /** @description The same identity, route, key and input replay the first response for 24 hours. With the authority service, each receipt is encrypted with the daily key of its day (ADR 006 §7): a request whose day's key the service does not give answers 503 authority_unavailable before it runs; a replay whose day's key is gone answers 409 idempotency_receipt_unreadable, and the request does not run again. */
-                    "Idempotency-Key": components["parameters"]["IdempotencyKey"];
-                };
-                path: {
-                    id: components["parameters"]["ResourceID"];
-                };
-                cookie?: never;
-            };
-            requestBody: components["requestBodies"]["EmptyCommand"];
-            responses: {
-                /** @description Resume a paused rollout from its durable step */
-                202: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["Rollout"];
-                    };
-                };
-                default: components["responses"]["Problem"];
-            };
-        };
+        post: operations["resumeRollout"];
         delete?: never;
         options?: never;
         head?: never;
@@ -273,32 +168,7 @@ export interface paths {
             cookie?: never;
         };
         /** Report requested and last verified template per member */
-        get: {
-            parameters: {
-                query?: {
-                    after?: string;
-                    limit?: number;
-                };
-                header?: never;
-                path: {
-                    id: components["parameters"]["ResourceID"];
-                };
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description Report requested and last verified template per member */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["RolloutMembers"];
-                    };
-                };
-                default: components["responses"]["Problem"];
-            };
-        };
+        get: operations["listRolloutMembers"];
         put?: never;
         post?: never;
         delete?: never;
@@ -315,60 +185,10 @@ export interface paths {
             cookie?: never;
         };
         /** List approved system images installed on the host */
-        get: {
-            parameters: {
-                query?: {
-                    after?: string;
-                    limit?: number;
-                };
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description List approved system images installed on the host */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["AvailableSystemImages"];
-                    };
-                };
-                default: components["responses"]["Problem"];
-            };
-        };
+        get: operations["listSystemImages"];
         put?: never;
         /** Approve an immutable name and version for a kernel and initrd */
-        post: {
-            parameters: {
-                query?: never;
-                header: {
-                    /** @description The same identity, route, key and input replay the first response for 24 hours. With the authority service, each receipt is encrypted with the daily key of its day (ADR 006 §7): a request whose day's key the service does not give answers 503 authority_unavailable before it runs; a replay whose day's key is gone answers 409 idempotency_receipt_unreadable, and the request does not run again. */
-                    "Idempotency-Key": components["parameters"]["IdempotencyKey"];
-                };
-                path?: never;
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["SystemImage"];
-                };
-            };
-            responses: {
-                /** @description Approve an immutable name and version for a kernel and initrd */
-                201: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["SystemImage"];
-                    };
-                };
-                default: components["responses"]["Problem"];
-            };
-        };
+        post: operations["registerSystemImage"];
         delete?: never;
         options?: never;
         head?: never;
@@ -388,34 +208,7 @@ export interface paths {
          * Publish an immutable organization template
          * @description Requires agent:create. Publishing an LLM profile also requires provider:manage.
          */
-        post: {
-            parameters: {
-                query?: never;
-                header: {
-                    /** @description The same identity, route, key and input replay the first response for 24 hours. With the authority service, each receipt is encrypted with the daily key of its day (ADR 006 §7): a request whose day's key the service does not give answers 503 authority_unavailable before it runs; a replay whose day's key is gone answers 409 idempotency_receipt_unreadable, and the request does not run again. */
-                    "Idempotency-Key": components["parameters"]["IdempotencyKey"];
-                };
-                path?: never;
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["TemplateSpec"];
-                };
-            };
-            responses: {
-                /** @description Publish an immutable organization template */
-                201: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["TemplateRevision"];
-                    };
-                };
-                default: components["responses"]["Problem"];
-            };
-        };
+        post: operations["publishTemplate"];
         delete?: never;
         options?: never;
         head?: never;
@@ -435,34 +228,7 @@ export interface paths {
          * Plan a deployment against current host capacity and organization quotas
          * @description A plan with admitted=false lists each required and available quantity and reserves nothing. Requires agent:create.
          */
-        post: {
-            parameters: {
-                query?: never;
-                header: {
-                    /** @description The same identity, route, key and input replay the first response for 24 hours. With the authority service, each receipt is encrypted with the daily key of its day (ADR 006 §7): a request whose day's key the service does not give answers 503 authority_unavailable before it runs; a replay whose day's key is gone answers 409 idempotency_receipt_unreadable, and the request does not run again. */
-                    "Idempotency-Key": components["parameters"]["IdempotencyKey"];
-                };
-                path?: never;
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["DeploymentRequest"];
-                };
-            };
-            responses: {
-                /** @description Plan a deployment against current host capacity and organization quotas */
-                201: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["DeploymentPlan"];
-                    };
-                };
-                default: components["responses"]["Problem"];
-            };
-        };
+        post: operations["planDeployment"];
         delete?: never;
         options?: never;
         head?: never;
@@ -482,32 +248,7 @@ export interface paths {
          * Apply the pinned plan atomically and enqueue provisioning
          * @description Requires agent:create. Capacity is rechecked under lock. A shortfall returns 409 deployment_capacity_exceeded with resource, required and available. Retries keep every logical agent and volume identity. Follow the returned id with GET /v1/deployments/{id}.
          */
-        post: {
-            parameters: {
-                query?: never;
-                header: {
-                    /** @description The same identity, route, key and input replay the first response for 24 hours. With the authority service, each receipt is encrypted with the daily key of its day (ADR 006 §7): a request whose day's key the service does not give answers 503 authority_unavailable before it runs; a replay whose day's key is gone answers 409 idempotency_receipt_unreadable, and the request does not run again. */
-                    "Idempotency-Key": components["parameters"]["IdempotencyKey"];
-                };
-                path: {
-                    id: components["parameters"]["ResourceID"];
-                };
-                cookie?: never;
-            };
-            requestBody: components["requestBodies"]["EmptyCommand"];
-            responses: {
-                /** @description Apply the pinned plan atomically and enqueue provisioning */
-                202: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["DeploymentStatus"];
-                    };
-                };
-                default: components["responses"]["Problem"];
-            };
-        };
+        post: operations["applyDeploymentPlan"];
         delete?: never;
         options?: never;
         head?: never;
@@ -525,29 +266,7 @@ export interface paths {
          * Show provisioning and active VM counts
          * @description Requires agent:create in the organization of this campaign.
          */
-        get: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    id: components["parameters"]["ResourceID"];
-                };
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description Show provisioning and active VM counts */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["DeploymentStatus"];
-                    };
-                };
-                default: components["responses"]["Problem"];
-            };
-        };
+        get: operations["getDeployment"];
         put?: never;
         post?: never;
         delete?: never;
@@ -569,34 +288,7 @@ export interface paths {
          * Create an assignable pool from an applied deployment
          * @description Requires agent:create. A deployment can belong to one pool.
          */
-        post: {
-            parameters: {
-                query?: never;
-                header: {
-                    /** @description The same identity, route, key and input replay the first response for 24 hours. With the authority service, each receipt is encrypted with the daily key of its day (ADR 006 §7): a request whose day's key the service does not give answers 503 authority_unavailable before it runs; a replay whose day's key is gone answers 409 idempotency_receipt_unreadable, and the request does not run again. */
-                    "Idempotency-Key": components["parameters"]["IdempotencyKey"];
-                };
-                path?: never;
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["AgentPoolInput"];
-                };
-            };
-            responses: {
-                /** @description Create an assignable pool from an applied deployment */
-                201: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["AgentPool"];
-                    };
-                };
-                default: components["responses"]["Problem"];
-            };
-        };
+        post: operations["createAgentPool"];
         delete?: never;
         options?: never;
         head?: never;
@@ -631,29 +323,7 @@ export interface paths {
             cookie?: never;
         };
         /** Read the inventory of an organization pool */
-        get: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    id: components["parameters"]["ResourceID"];
-                };
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description Read the inventory of an organization pool */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["AgentPool"];
-                    };
-                };
-                default: components["responses"]["Problem"];
-            };
-        };
+        get: operations["getAgentPool"];
         put?: never;
         post?: never;
         delete?: never;
@@ -675,36 +345,7 @@ export interface paths {
          * Reserve additional capacity for a private encrypted volume
          * @description Requires agent:configure. The worker stops the agent, captures the ciphertext archive, restores it at a new incarnation, and verifies the expanded filesystem during restricted boot. Poll the returned growth id.
          */
-        post: {
-            parameters: {
-                query?: never;
-                header: {
-                    /** @description The same identity, route, key and input replay the first response for 24 hours. With the authority service, each receipt is encrypted with the daily key of its day (ADR 006 §7): a request whose day's key the service does not give answers 503 authority_unavailable before it runs; a replay whose day's key is gone answers 409 idempotency_receipt_unreadable, and the request does not run again. */
-                    "Idempotency-Key": components["parameters"]["IdempotencyKey"];
-                };
-                path: {
-                    id: components["parameters"]["ResourceID"];
-                };
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["VolumeGrowthRequest"];
-                };
-            };
-            responses: {
-                /** @description Reserve additional capacity for a private encrypted volume */
-                202: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["VolumeGrowth"];
-                    };
-                };
-                default: components["responses"]["Problem"];
-            };
-        };
+        post: operations["requestVolumeGrowth"];
         delete?: never;
         options?: never;
         head?: never;
@@ -719,29 +360,7 @@ export interface paths {
             cookie?: never;
         };
         /** Read the stage and archive of a volume growth request */
-        get: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    id: components["parameters"]["ResourceID"];
-                };
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description Read the stage and archive of a volume growth request */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["VolumeGrowth"];
-                    };
-                };
-                default: components["responses"]["Problem"];
-            };
-        };
+        get: operations["getVolumeGrowth"];
         put?: never;
         post?: never;
         delete?: never;
@@ -757,24 +376,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description Process available */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-            };
-        };
+        get: operations["getLiveness"];
         put?: never;
         post?: never;
         delete?: never;
@@ -791,35 +393,7 @@ export interface paths {
             cookie?: never;
         };
         /** @description Internal endpoint. Checks the database, the expected schema and the receipt key and, when the API runs with the authority service (always in production, ADR 006), that the service answers with the pinned identities: 503 authority_unavailable otherwise. After a failover, 503 authority_not_reconciled until agentcapsule-admin reconcile has run for the service's epoch. Reports the service's mode; degraded mode and the wait for the standby do not make the API unready. */
-        get: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description Database, schema and authority service available */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            /** @enum {string} */
-                            status: "ready";
-                            /**
-                             * @description The authority service's mode; absent in development mode without the service.
-                             * @enum {string}
-                             */
-                            authority?: "standalone" | "synchronous" | "degraded" | "waiting";
-                        };
-                    };
-                };
-                503: components["responses"]["Problem"];
-            };
-        };
+        get: operations["getReadiness"];
         put?: never;
         post?: never;
         delete?: never;
@@ -880,59 +454,9 @@ export interface paths {
             cookie?: never;
         };
         /** @description What the caller's organization allows its agents to ask the platform for (ADR 016): owners, administrators and auditors (org:read). Without a policy, every capability. */
-        get: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description Organization capability policy */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["CapabilityPolicy"];
-                    };
-                };
-                403: components["responses"]["Problem"];
-                default: components["responses"]["Problem"];
-            };
-        };
+        get: operations["getOrganizationCapabilities"];
         /** @description Replaces what the organization allows (quota:manage; owners and administrators). Applies to the next platform channel call of every agent. Bumps the organization's policy version; audited (organization.capabilities_changed). */
-        put: {
-            parameters: {
-                query?: never;
-                header: {
-                    /** @description The same identity, route, key and input replay the first response for 24 hours. With the authority service, each receipt is encrypted with the daily key of its day (ADR 006 §7): a request whose day's key the service does not give answers 503 authority_unavailable before it runs; a replay whose day's key is gone answers 409 idempotency_receipt_unreadable, and the request does not run again. */
-                    "Idempotency-Key": components["parameters"]["IdempotencyKey"];
-                };
-                path?: never;
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["CapabilityPolicy"];
-                };
-            };
-            responses: {
-                /** @description Policy set, or initial response replayed */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["CapabilityPolicy"];
-                    };
-                };
-                400: components["responses"]["Problem"];
-                403: components["responses"]["Problem"];
-                default: components["responses"]["Problem"];
-            };
-        };
+        put: operations["setOrganizationCapabilities"];
         post?: never;
         delete?: never;
         options?: never;
@@ -1056,28 +580,7 @@ export interface paths {
             cookie?: never;
         };
         /** @description The caller's organization's quotas, set by the platform operator, and its usage (usage:read; owners, administrators and auditors). A null limit is no limit (ADR 021). */
-        get: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description Quotas and usage */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["OrganizationQuotaStatus"];
-                    };
-                };
-                403: components["responses"]["Problem"];
-                default: components["responses"]["Problem"];
-            };
-        };
+        get: operations["getCurrentOrganizationQuotas"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1188,7 +691,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Read public connection configuration and active policy IDs. Requires identity:manage. */
+        /** @description Read public connection configuration and the applied policies, with their allowed teams and managers. Requires identity:manage. */
         get: operations["showApplication"];
         put?: never;
         post?: never;
@@ -1311,6 +814,23 @@ export interface paths {
         get: operations["showActivation"];
         /** @description Apply a versioned team or departure event. Requires member:manage or this application’s backend token with application:sync. A departed member cannot be reactivated. */
         put: operations["syncActivation"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/applications/{id}/activations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description List this application's activations in ID order, each with the invitation whose acceptance created it. Requires this application's backend token with application:sync, or member:manage. Another application's backend gets 404. A page ends the list when it has fewer than limit items; the next page starts after its last ID. */
+        get: operations["listActivations"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -2455,71 +1975,17 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Service token with user:manage. Account metadata only. */
-        get: {
-            parameters: {
-                query?: {
-                    after?: string;
-                    limit?: number;
-                };
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description Page of accounts, sorted by identifier */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            items: components["schemas"]["User"][];
-                        };
-                    };
-                };
-                401: components["responses"]["Problem"];
-                403: components["responses"]["Problem"];
-            };
-        };
+        /**
+         * @deprecated
+         * @description Service token with user:manage. Account metadata only.
+         */
+        get: operations["legacyListUsers"];
         put?: never;
-        /** @description Service token with user:manage. Atomic creation of the account and its receipt. */
-        post: {
-            parameters: {
-                query?: never;
-                header: {
-                    /** @description The same identity, route, key and input replay the first response for 24 hours. With the authority service, each receipt is encrypted with the daily key of its day (ADR 006 §7): a request whose day's key the service does not give answers 503 authority_unavailable before it runs; a replay whose day's key is gone answers 409 idempotency_receipt_unreadable, and the request does not run again. */
-                    "Idempotency-Key": components["parameters"]["IdempotencyKey"];
-                };
-                path?: never;
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": {
-                        display_name: string;
-                    };
-                };
-            };
-            responses: {
-                /** @description Account created, or initial response replayed */
-                201: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["User"];
-                    };
-                };
-                400: components["responses"]["Problem"];
-                401: components["responses"]["Problem"];
-                403: components["responses"]["Problem"];
-                409: components["responses"]["Problem"];
-                422: components["responses"]["Problem"];
-                503: components["responses"]["Problem"];
-            };
-        };
+        /**
+         * @deprecated
+         * @description Service token with user:manage. Atomic creation of the account and its receipt.
+         */
+        post: operations["legacyCreateUser"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2535,54 +2001,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Service token with user:manage. The issued token represents only its user. */
-        post: {
-            parameters: {
-                query?: never;
-                header: {
-                    /** @description The same identity, route, key and input replay the first response for 24 hours. With the authority service, each receipt is encrypted with the daily key of its day (ADR 006 §7): a request whose day's key the service does not give answers 503 authority_unavailable before it runs; a replay whose day's key is gone answers 409 idempotency_receipt_unreadable, and the request does not run again. */
-                    "Idempotency-Key": components["parameters"]["IdempotencyKey"];
-                };
-                path: {
-                    id: string;
-                };
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": {
-                        /**
-                         * Format: date-time
-                         * @description Future expiry, at most 365 days.
-                         */
-                        expires_at: string;
-                    };
-                };
-            };
-            responses: {
-                /** @description Personal token. Private response, not cacheable */
-                201: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            id: string;
-                            token: string;
-                            /** Format: date-time */
-                            expires_at: string;
-                        };
-                    };
-                };
-                400: components["responses"]["Problem"];
-                401: components["responses"]["Problem"];
-                403: components["responses"]["Problem"];
-                404: components["responses"]["Problem"];
-                409: components["responses"]["Problem"];
-                422: components["responses"]["Problem"];
-                503: components["responses"]["Problem"];
-            };
-        };
+        /**
+         * @deprecated
+         * @description Service token with user:manage. The issued token represents only its user.
+         */
+        post: operations["legacyIssueUserToken"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2596,32 +2019,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Personal token only. A service token has no owner profile. */
-        get: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description Current profile */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["User"] & {
-                            agent_id?: string;
-                        };
-                    };
-                };
-                401: components["responses"]["Problem"];
-                403: components["responses"]["Problem"];
-                503: components["responses"]["Problem"];
-            };
-        };
+        /**
+         * @deprecated
+         * @description Personal token only. A service token has no owner profile.
+         */
+        get: operations["legacyGetMe"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2637,68 +2039,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Legacy domain (acp_ token): the owner sees their agent. An authorized service sees only the technical metadata of legacy agents. Tenant domain (delegated or OIDC access token, scope agent:read): a role org_owner, org_admin, agent_operator or auditor sees the metadata of all agents of its organization. Any other member sees only the agents on which they have an active assignment, direct or through a team. An agent of another tenant, or one that is not assigned, is absent, never denied. No content. */
-        get: {
-            parameters: {
-                query?: {
-                    after?: string;
-                    limit?: number;
-                };
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description Page sorted by identifier */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            items?: (components["schemas"]["Agent"] | components["schemas"]["TenantAgent"])[];
-                        };
-                    };
-                };
-                default: components["responses"]["Problem"];
-            };
-        };
+        /** @description Scope agent:read: a role org_owner, org_admin, agent_operator or auditor sees the metadata of all agents of its organization. Any other member sees only the agents on which they have an active assignment, direct or through a team. An agent of another tenant, or one that is not assigned, is absent, never denied. No content. */
+        get: operations["listAgents"];
         put?: never;
-        /** @description Reserves an agent and its provisioning. No host path, UID or secret is accepted. Tenant domain (delegated JWT): requires agent:create and current role org_owner, org_admin or agent_operator. `owner_user_id` must be absent. The agent belongs to the authenticated organization, and a tenant can have several agents. Provisioning of the tenant agent reuses the existing worker. */
-        post: {
-            parameters: {
-                query?: never;
-                header: {
-                    /** @description The same identity, route, key and input replay the first response for 24 hours. With the authority service, each receipt is encrypted with the daily key of its day (ADR 006 §7): a request whose day's key the service does not give answers 503 authority_unavailable before it runs; a replay whose day's key is gone answers 409 idempotency_receipt_unreadable, and the request does not run again. */
-                    "Idempotency-Key": components["parameters"]["IdempotencyKey"];
-                };
-                path?: never;
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": {
-                        /** @description Required for a service. An owner can only designate themselves. */
-                        owner_user_id?: string;
-                        name: string;
-                        harness: {
-                            name: string;
-                            version: string;
-                        };
-                        resources: components["schemas"]["Resources"];
-                        /** @default false */
-                        auto_start?: boolean;
-                    };
-                };
-            };
-            responses: {
-                202: components["responses"]["AcceptedOperation"];
-                409: components["responses"]["Problem"];
-                503: components["responses"]["Problem"];
-                default: components["responses"]["Problem"];
-            };
-        };
+        /** @description Reserves an agent and its provisioning. No host path, UID or secret is accepted. Requires agent:create and current role org_owner, org_admin or agent_operator. The agent belongs to the authenticated organization, and a tenant can have several agents. Provisioning of the tenant agent reuses the existing worker. */
+        post: operations["createAgent"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2712,55 +2057,12 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Tenant domain: same visibility rule as the list. An agent the caller has no right on returns 404, identical to a nonexistent agent. */
-        get: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    id: components["parameters"]["ResourceID"];
-                };
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description Technical state. No private memory */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["Agent"] | components["schemas"]["TenantAgent"];
-                    };
-                };
-                default: components["responses"]["Problem"];
-            };
-        };
+        /** @description Same visibility rule as the list. An agent the caller has no right on returns 404, identical to a nonexistent agent. */
+        get: operations["getAgent"];
         put?: never;
         post?: never;
-        /** @description Owner or administrative service. Tenant domain: requires agent:delete and current role org_owner or org_admin. Records a durable deletion and blocks new admissions. Requests with distinct keys share the same operation. The agent must already have been activated. PROVISIONING remains unsupported. The PENDING receipt stays identical on replay. Check the operation for its progress. The worker finishes after the fences, removal from execution, key revocation and removal of the local volume file. External copies and backups are not covered by this receipt. */
-        delete: {
-            parameters: {
-                query?: never;
-                header: {
-                    /** @description The same identity, route, key and input replay the first response for 24 hours. With the authority service, each receipt is encrypted with the daily key of its day (ADR 006 §7): a request whose day's key the service does not give answers 503 authority_unavailable before it runs; a replay whose day's key is gone answers 409 idempotency_receipt_unreadable, and the request does not run again. */
-                    "Idempotency-Key": components["parameters"]["IdempotencyKey"];
-                };
-                path: {
-                    id: components["parameters"]["ResourceID"];
-                };
-                cookie?: never;
-            };
-            requestBody?: {
-                content: {
-                    "application/json": Record<string, never>;
-                };
-            };
-            responses: {
-                202: components["responses"]["AcceptedOperation"];
-                default: components["responses"]["Problem"];
-            };
-        };
+        /** @description Requires agent:delete and current role org_owner or org_admin. Records a durable deletion and blocks new admissions. Requests with distinct keys share the same operation. The agent must already have been activated. PROVISIONING remains unsupported. The PENDING receipt stays identical on replay. Check the operation for its progress. The worker finishes after the fences, removal from execution, key revocation and removal of the local volume file. External copies and backups are not covered by this receipt. */
+        delete: operations["deleteAgent"];
         options?: never;
         head?: never;
         patch?: never;
@@ -2860,24 +2162,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** @description Durable command executed in the order of this agent's wake/sleep commands. Success follows the host publishing the boot. Tenant domain (delegated JWT): requires agent:operate and current role org_owner, org_admin or agent_operator. An agent that is not yet active returns 503. A FAILED agent gets a new restart budget: the request clears it, then the wake boots it; if its guest fails again until the budget is spent, the operation ends FAILED with restart_budget_exhausted. Past the organization's quotas on active VMs, vCPUs or RAM, the wake is accepted and waits, the agent QUEUED with queue_reason organization_quota, until the organization has room (ADR 021). */
-        post: {
-            parameters: {
-                query?: never;
-                header: {
-                    /** @description The same identity, route, key and input replay the first response for 24 hours. With the authority service, each receipt is encrypted with the daily key of its day (ADR 006 §7): a request whose day's key the service does not give answers 503 authority_unavailable before it runs; a replay whose day's key is gone answers 409 idempotency_receipt_unreadable, and the request does not run again. */
-                    "Idempotency-Key": components["parameters"]["IdempotencyKey"];
-                };
-                path: {
-                    id: components["parameters"]["ResourceID"];
-                };
-                cookie?: never;
-            };
-            requestBody: components["requestBodies"]["EmptyCommand"];
-            responses: {
-                202: components["responses"]["AcceptedOperation"];
-                default: components["responses"]["Problem"];
-            };
-        };
+        post: operations["wakeAgent"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2894,24 +2179,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** @description Durable command, volume kept. Success waits for the physical removal. A forced stop is reported by unclean_stop. Tenant domain: same rights as wake. */
-        post: {
-            parameters: {
-                query?: never;
-                header: {
-                    /** @description The same identity, route, key and input replay the first response for 24 hours. With the authority service, each receipt is encrypted with the daily key of its day (ADR 006 §7): a request whose day's key the service does not give answers 503 authority_unavailable before it runs; a replay whose day's key is gone answers 409 idempotency_receipt_unreadable, and the request does not run again. */
-                    "Idempotency-Key": components["parameters"]["IdempotencyKey"];
-                };
-                path: {
-                    id: components["parameters"]["ResourceID"];
-                };
-                cookie?: never;
-            };
-            requestBody: components["requestBodies"]["EmptyCommand"];
-            responses: {
-                202: components["responses"]["AcceptedOperation"];
-                default: components["responses"]["Problem"];
-            };
-        };
+        post: operations["sleepAgent"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2925,30 +2193,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Technical status visible to the owner or to an authorized service. A foreign resource returns 404. Tenant domain (agent:read): visible to the requester of the operation while it still sees the agent through an assignment, or to a role that can read agent metadata. An instruction that a restore lost runs again: its operation is PENDING or RUNNING again until the rerun ends. */
-        get: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    id: components["parameters"]["ResourceID"];
-                };
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description Current status, distinct from the command's initial receipt */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["Operation"];
-                    };
-                };
-                default: components["responses"]["Problem"];
-            };
-        };
+        /** @description Technical status. A foreign resource returns 404. Visible (agent:read) to the requester of the operation while it still sees the agent through an assignment, or to a role that can read agent metadata. An instruction that a restore lost runs again: its operation is PENDING or RUNNING again until the rerun ends. */
+        get: operations["getOperation"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2966,33 +2212,8 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Legacy domain: owner only. Tenant domain (delegated JWT or acps_ token): requires agent:invoke and an active assignment with the `invoke` permission, direct or through a team. No administrative role can invoke. An agent the caller cannot see returns 404. A visible agent without the invoke right returns 403. The right is read in the admission transaction, before any replay: a revoked member or assignment is rejected even with a key already used. Persists the encrypted content, the operation, the FIFO event and the HTTP receipt in one commit. The content is bound to the requesting principal. This endpoint grants no mandate. */
-        post: {
-            parameters: {
-                query?: never;
-                header: {
-                    /** @description The same identity, route, key and input replay the first response for 24 hours. With the authority service, each receipt is encrypted with the daily key of its day (ADR 006 §7): a request whose day's key the service does not give answers 503 authority_unavailable before it runs; a replay whose day's key is gone answers 409 idempotency_receipt_unreadable, and the request does not run again. */
-                    "Idempotency-Key": components["parameters"]["IdempotencyKey"];
-                };
-                path: {
-                    id: components["parameters"]["ResourceID"];
-                };
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["OwnerInstruction"];
-                };
-            };
-            responses: {
-                202: components["responses"]["AcceptedOperation"];
-                403: components["responses"]["Problem"];
-                404: components["responses"]["Problem"];
-                409: components["responses"]["Problem"];
-                422: components["responses"]["Problem"];
-                default: components["responses"]["Problem"];
-            };
-        };
+        /** @description Requires agent:invoke and an active assignment with the `invoke` permission, direct or through a team. No administrative role can invoke. An agent the caller cannot see returns 404. A visible agent without the invoke right returns 403. The right is read in the admission transaction, before any replay: a revoked member or assignment is rejected even with a key already used. Persists the encrypted content, the operation, the FIFO event and the HTTP receipt in one commit. The content is bound to the requesting principal. This endpoint grants no mandate. */
+        post: operations["sendAgentMessage"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3007,77 +2228,10 @@ export interface paths {
             cookie?: never;
         };
         /** @description Metadata of an agent's invocations, most recent first (agent:read). The requester sees only their own, and only while it still sees the agent through an assignment. A role that can read agent metadata sees all invocations and the requester. An agent the caller cannot see returns 404. Never the instruction or the result. */
-        get: {
-            parameters: {
-                query?: {
-                    /** @description Last invocation identifier received. */
-                    after?: string;
-                    /** @description State filter. `failed` and `expired` are disjoint and make up the dead letters. `lost` lists the invocations whose outcome a restore lost and whose rerun has not ended. */
-                    state?: "scheduled" | "accepted" | "working" | "completed" | "failed" | "expired" | "canceled" | "lost";
-                    limit?: number;
-                };
-                header?: never;
-                path: {
-                    id: components["parameters"]["ResourceID"];
-                };
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description Page of invocations */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            items: components["schemas"]["Invocation"][];
-                        };
-                    };
-                };
-                404: components["responses"]["Problem"];
-                default: components["responses"]["Problem"];
-            };
-        };
+        get: operations["listAgentInvocations"];
         put?: never;
         /** @description Tenant domain only. Creates an invocation: same admission as `/messages` (agent:invoke and `invoke` assignment, no administrative role), but the response is a trackable `Invocation` resource. Idempotency is a separate operation from `/messages`: the same key never replays the other endpoint's response. 202 means "durably accepted", never "processed". */
-        post: {
-            parameters: {
-                query?: never;
-                header: {
-                    /** @description The same identity, route, key and input replay the first response for 24 hours. With the authority service, each receipt is encrypted with the daily key of its day (ADR 006 §7): a request whose day's key the service does not give answers 503 authority_unavailable before it runs; a replay whose day's key is gone answers 409 idempotency_receipt_unreadable, and the request does not run again. */
-                    "Idempotency-Key": components["parameters"]["IdempotencyKey"];
-                };
-                path: {
-                    id: components["parameters"]["ResourceID"];
-                };
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["InvocationInput"];
-                };
-            };
-            responses: {
-                /** @description Invocation accepted, or initial response replayed */
-                202: {
-                    headers: {
-                        "Idempotency-Replayed"?: boolean;
-                        "Retry-After"?: number;
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["Invocation"];
-                    };
-                };
-                403: components["responses"]["Problem"];
-                404: components["responses"]["Problem"];
-                409: components["responses"]["Problem"];
-                422: components["responses"]["Problem"];
-                429: components["responses"]["Problem"];
-                default: components["responses"]["Problem"];
-            };
-        };
+        post: operations["createInvocation"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3092,28 +2246,7 @@ export interface paths {
             cookie?: never;
         };
         /** @description Limits and depth of the organization's instruction queues (usage:read, administrative role allowed to read usage). Counters only, never content. */
-        get: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description Queue status */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["QueueStatus"];
-                    };
-                };
-                403: components["responses"]["Problem"];
-                default: components["responses"]["Problem"];
-            };
-        };
+        get: operations["getQueueStatus"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3132,37 +2265,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** @description Replaces the depth limits and the wake budget (quota:manage, role allowed to manage quotas). Lowering a limit abandons no work that was already accepted. It only rejects new admissions until the queue drains. Order within an agent remains FIFO. There is no priority, as the verified delivery model has none. The wake budget bounds how many sleeping agents the organization's agents may wake through requests in a rolling hour; a request past it waits, then expires at its deadline. */
-        post: {
-            parameters: {
-                query?: never;
-                header: {
-                    /** @description The same identity, route, key and input replay the first response for 24 hours. With the authority service, each receipt is encrypted with the daily key of its day (ADR 006 §7): a request whose day's key the service does not give answers 503 authority_unavailable before it runs; a replay whose day's key is gone answers 409 idempotency_receipt_unreadable, and the request does not run again. */
-                    "Idempotency-Key": components["parameters"]["IdempotencyKey"];
-                };
-                path?: never;
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["QueueLimits"];
-                };
-            };
-            responses: {
-                /** @description Limits saved, or initial response replayed */
-                200: {
-                    headers: {
-                        "Idempotency-Replayed"?: boolean;
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["QueueLimits"];
-                    };
-                };
-                400: components["responses"]["Problem"];
-                403: components["responses"]["Problem"];
-                default: components["responses"]["Problem"];
-            };
-        };
+        post: operations["setQueueLimits"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3177,30 +2280,7 @@ export interface paths {
             cookie?: never;
         };
         /** @description State of an invocation (agent:read): for the requester while it still sees the agent through an assignment, or for a role that can read agent metadata. Any other case returns 404. No content. */
-        get: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    id: components["parameters"]["ResourceID"];
-                };
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description Invocation */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["Invocation"];
-                    };
-                };
-                404: components["responses"]["Problem"];
-                default: components["responses"]["Problem"];
-            };
-        };
+        get: operations["getInvocation"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3219,35 +2299,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** @description Cancels a scheduled invocation that has not been released yet, a "working" invocation whose agent has not yet posted its result, or a `lost` invocation whose rerun has not reached the agent yet: the rerun then never runs (agent:invoke). Reserved to the requester who still holds the `invoke` permission. An administrator or another member gets 404. Any other invocation that is queued or being delivered is never interrupted from here: 409. The result the agent posts afterwards is rejected. Idempotent. */
-        post: {
-            parameters: {
-                query?: never;
-                header: {
-                    /** @description The same identity, route, key and input replay the first response for 24 hours. With the authority service, each receipt is encrypted with the daily key of its day (ADR 006 §7): a request whose day's key the service does not give answers 503 authority_unavailable before it runs; a replay whose day's key is gone answers 409 idempotency_receipt_unreadable, and the request does not run again. */
-                    "Idempotency-Key": components["parameters"]["IdempotencyKey"];
-                };
-                path: {
-                    id: components["parameters"]["ResourceID"];
-                };
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description Invocation canceled, or initial response replayed */
-                200: {
-                    headers: {
-                        "Idempotency-Replayed"?: boolean;
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["Invocation"];
-                    };
-                };
-                404: components["responses"]["Problem"];
-                409: components["responses"]["Problem"];
-                default: components["responses"]["Problem"];
-            };
-        };
+        post: operations["cancelInvocation"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3264,44 +2316,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** @description Puts a dead letter (an invocation `failed` or `expired` without reaching its agent) back in its agent's queue (quota:manage; owners and administrators of the organization). It keeps its identifier and its event ID, so the agent can deduplicate it, gets a new attempt budget and goes to the end of the agent's queue. It keeps its deadline, which must not have passed, unless `ttl_seconds` gives a new delivery window from now. It counts in the queue limits (429 `queue_full`). The administrator never reads its content or result: they stay the requester's, who must still hold `invoke`. 409: `invalid_transition` (not a dead letter), `outcome_unknown` (an attempt may have reached the agent), `requester_revoked`, `input_purged`, `attachments_purged`, `expired` (deadline passed and no new window), `agent_unavailable`. Audited. Idempotent. */
-        post: {
-            parameters: {
-                query?: never;
-                header: {
-                    /** @description The same identity, route, key and input replay the first response for 24 hours. With the authority service, each receipt is encrypted with the daily key of its day (ADR 006 §7): a request whose day's key the service does not give answers 503 authority_unavailable before it runs; a replay whose day's key is gone answers 409 idempotency_receipt_unreadable, and the request does not run again. */
-                    "Idempotency-Key": components["parameters"]["IdempotencyKey"];
-                };
-                path: {
-                    id: components["parameters"]["ResourceID"];
-                };
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": {
-                        /** @description New delivery window from now. Without it the deadline is kept. */
-                        ttl_seconds?: number;
-                    };
-                };
-            };
-            responses: {
-                /** @description The invocation is queued again, or the initial response replayed */
-                202: {
-                    headers: {
-                        "Idempotency-Replayed"?: boolean;
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["Invocation"];
-                    };
-                };
-                403: components["responses"]["Problem"];
-                404: components["responses"]["Problem"];
-                409: components["responses"]["Problem"];
-                429: components["responses"]["Problem"];
-                default: components["responses"]["Problem"];
-            };
-        };
+        post: operations["replayInvocation"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3318,45 +2333,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** @description Enables (60 to 604800 s) or disables (0) idle shutdown of an agent. Same right as sleep (agent:operate). The scheduler only requests an ordinary sleep, with quiescence acknowledged by the guest. It never stops an agent that has work: a pending delivery, an open lifecycle command, an unclosed exchange, a model call in progress, or a scheduled instruction due before the end of the window. The principal who sets the policy is accountable for the sleeps it causes (audited). */
-        post: {
-            parameters: {
-                query?: never;
-                header: {
-                    /** @description The same identity, route, key and input replay the first response for 24 hours. With the authority service, each receipt is encrypted with the daily key of its day (ADR 006 §7): a request whose day's key the service does not give answers 503 authority_unavailable before it runs; a replay whose day's key is gone answers 409 idempotency_receipt_unreadable, and the request does not run again. */
-                    "Idempotency-Key": components["parameters"]["IdempotencyKey"];
-                };
-                path: {
-                    id: components["parameters"]["ResourceID"];
-                };
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": {
-                        /** @description 0 disables. Otherwise at least 60. */
-                        idle_timeout_seconds: number;
-                    };
-                };
-            };
-            responses: {
-                /** @description Policy saved, or initial response replayed */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            agent_id?: string;
-                            idle_timeout_seconds?: number;
-                        };
-                    };
-                };
-                400: components["responses"]["Problem"];
-                403: components["responses"]["Problem"];
-                404: components["responses"]["Problem"];
-                default: components["responses"]["Problem"];
-            };
-        };
+        post: operations["setAgentIdlePolicy"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3373,48 +2350,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** @description Pins a live agent to another approved, non-deprecated harness release: an upgrade, or a rollback to the release it had. Owners, administrators and agent operators may (agent:manage). The agent keeps its encrypted data volume; migrating data between harness versions is the harness's job. The change applies at the agent's next boot: a running VM keeps its harness until it stops (sleep, then wake, to apply it now). If the host cannot verify the release's cached package, the boot fails and the agent stays stopped until the release is changed back or imported on that host. Audited with the new release. */
-        post: {
-            parameters: {
-                query?: never;
-                header: {
-                    /** @description The same identity, route, key and input replay the first response for 24 hours. With the authority service, each receipt is encrypted with the daily key of its day (ADR 006 §7): a request whose day's key the service does not give answers 503 authority_unavailable before it runs; a replay whose day's key is gone answers 409 idempotency_receipt_unreadable, and the request does not run again. */
-                    "Idempotency-Key": components["parameters"]["IdempotencyKey"];
-                };
-                path: {
-                    id: components["parameters"]["ResourceID"];
-                };
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": {
-                        harness: components["schemas"]["HarnessReference"];
-                    };
-                };
-            };
-            responses: {
-                /** @description Release pinned (or already pinned), or initial response replayed */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            agent_id: string;
-                            harness: components["schemas"]["HarnessReference"];
-                            previous: components["schemas"]["HarnessReference"];
-                            /** @enum {string} */
-                            applies: "next_boot";
-                        };
-                    };
-                };
-                403: components["responses"]["Problem"];
-                404: components["responses"]["Problem"];
-                409: components["responses"]["Problem"];
-                422: components["responses"]["Problem"];
-                default: components["responses"]["Problem"];
-            };
-        };
+        post: operations["pinAgentRelease"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3429,65 +2365,9 @@ export interface paths {
             cookie?: never;
         };
         /** @description How a live organization agent is described in the platform's private AGNTCY Directory, and where its record stands (publication): pending while the Directory is behind, published, unpublished (hidden, not live, or never described) or invalid (the OASF schema refused the record; error says why). Readable by whoever may read the agent's metadata. */
-        get: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    id: components["parameters"]["ResourceID"];
-                };
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description Description and publication state */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["DirectoryEntry"];
-                    };
-                };
-                404: components["responses"]["Problem"];
-                default: components["responses"]["Problem"];
-            };
-        };
+        get: operations["getAgentDirectoryEntry"];
         /** @description Describes a live organization agent for the private Directory and sets whether other agents of the organization can find it (agent:manage; owners, administrators and agent operators). Skills and domains are OASF 1.1.0 class IDs; the schema server decides whether they exist and a refusal shows as publication invalid. Only the description, skills, domains and an opaque record name are published. A record grants no right: search results are filtered again by organization and visibility, and a request to the agent still needs consent. Hiding the agent keeps its description and removes its record. Audited. */
-        put: {
-            parameters: {
-                query?: never;
-                header: {
-                    /** @description The same identity, route, key and input replay the first response for 24 hours. With the authority service, each receipt is encrypted with the daily key of its day (ADR 006 §7): a request whose day's key the service does not give answers 503 authority_unavailable before it runs; a replay whose day's key is gone answers 409 idempotency_receipt_unreadable, and the request does not run again. */
-                    "Idempotency-Key": components["parameters"]["IdempotencyKey"];
-                };
-                path: {
-                    id: components["parameters"]["ResourceID"];
-                };
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["DirectoryProfile"];
-                };
-            };
-            responses: {
-                /** @description Description recorded (or unchanged), or initial response replayed */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["DirectoryEntry"];
-                    };
-                };
-                400: components["responses"]["Problem"];
-                403: components["responses"]["Problem"];
-                404: components["responses"]["Problem"];
-                409: components["responses"]["Problem"];
-                default: components["responses"]["Problem"];
-            };
-        };
+        put: operations["setAgentDirectoryEntry"];
         post?: never;
         delete?: never;
         options?: never;
@@ -3503,65 +2383,9 @@ export interface paths {
             cookie?: never;
         };
         /** @description Catalog of the agent's capabilities (EXT-003, ADR 016): what the harness release it is pinned to requests in harness.yaml, what its organization and the agent allow, and the effective intersection, which the platform channel enforces at each call. Readable by whoever may read the agent's metadata. */
-        get: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    id: components["parameters"]["ResourceID"];
-                };
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description Capability catalog */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["AgentCapabilities"];
-                    };
-                };
-                404: components["responses"]["Problem"];
-                default: components["responses"]["Problem"];
-            };
-        };
+        get: operations["getAgentCapabilities"];
         /** @description Replaces what this live agent allows (agent:manage; owners, administrators, agent operators). Allowing a capability the harness does not request or the organization denies grants nothing. Applies to the agent's next call; bumps the organization's policy version; audited (agent.capabilities_changed). */
-        put: {
-            parameters: {
-                query?: never;
-                header: {
-                    /** @description The same identity, route, key and input replay the first response for 24 hours. With the authority service, each receipt is encrypted with the daily key of its day (ADR 006 §7): a request whose day's key the service does not give answers 503 authority_unavailable before it runs; a replay whose day's key is gone answers 409 idempotency_receipt_unreadable, and the request does not run again. */
-                    "Idempotency-Key": components["parameters"]["IdempotencyKey"];
-                };
-                path: {
-                    id: components["parameters"]["ResourceID"];
-                };
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["CapabilityPolicy"];
-                };
-            };
-            responses: {
-                /** @description Policy set (the catalog after it), or initial response replayed */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["AgentCapabilities"];
-                    };
-                };
-                400: components["responses"]["Problem"];
-                403: components["responses"]["Problem"];
-                404: components["responses"]["Problem"];
-                409: components["responses"]["Problem"];
-                default: components["responses"]["Problem"];
-            };
-        };
+        put: operations["setAgentCapabilities"];
         post?: never;
         delete?: never;
         options?: never;
@@ -3577,68 +2401,9 @@ export interface paths {
             cookie?: never;
         };
         /** @description How a live organization agent accepts requests from the other agents of its organization: auto (accepted by policy, delivered at once) or manual (held for approval, the default). Readable by whoever may read the agent's metadata. */
-        get: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    id: components["parameters"]["ResourceID"];
-                };
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description Inbound policy */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["InboundPolicy"];
-                    };
-                };
-                404: components["responses"]["Problem"];
-                default: components["responses"]["Problem"];
-            };
-        };
+        get: operations["getAgentInboundPolicy"];
         /** @description Sets how a live organization agent accepts requests from the other agents of its organization (agent:manage; owners, administrators and agent operators). auto delivers each request at once, still under the sender's mandate and the recipient's visibility; manual holds it for approval by a person of the organization (see /v1/agents/{id}/held-requests), until its deadline or until its sender cancels it. A change applies to requests submitted afterwards, bumps the organization's policy version and is audited (agent.inbound_changed). */
-        put: {
-            parameters: {
-                query?: never;
-                header: {
-                    /** @description The same identity, route, key and input replay the first response for 24 hours. With the authority service, each receipt is encrypted with the daily key of its day (ADR 006 §7): a request whose day's key the service does not give answers 503 authority_unavailable before it runs; a replay whose day's key is gone answers 409 idempotency_receipt_unreadable, and the request does not run again. */
-                    "Idempotency-Key": components["parameters"]["IdempotencyKey"];
-                };
-                path: {
-                    id: components["parameters"]["ResourceID"];
-                };
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": {
-                        /** @enum {string} */
-                        mode: "auto" | "manual";
-                    };
-                };
-            };
-            responses: {
-                /** @description Policy recorded (or unchanged), or initial response replayed */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["InboundPolicy"];
-                    };
-                };
-                400: components["responses"]["Problem"];
-                403: components["responses"]["Problem"];
-                404: components["responses"]["Problem"];
-                409: components["responses"]["Problem"];
-                default: components["responses"]["Problem"];
-            };
-        };
+        put: operations["setAgentInboundPolicy"];
         post?: never;
         delete?: never;
         options?: never;
@@ -3674,38 +2439,7 @@ export interface paths {
             cookie?: never;
         };
         /** @description Requests from the other agents of the organization that this agent holds for approval (manual inbound policy), the nearest deadline first. A request past its deadline or closing is not listed. For whoever may configure the agent (agent:manage; owners, administrators and agent operators) or is assigned to it with invoke (agent:invoke). Metadata only: the content belongs to the person on whose behalf the sender acts, named in requested_by. */
-        get: {
-            parameters: {
-                query?: {
-                    /** @description Last request id received. */
-                    after?: string;
-                    limit?: number;
-                };
-                header?: never;
-                path: {
-                    id: components["parameters"]["ResourceID"];
-                };
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description Page sorted by deadline, then id */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            items: components["schemas"]["HeldRequest"][];
-                        };
-                    };
-                };
-                400: components["responses"]["Problem"];
-                403: components["responses"]["Problem"];
-                404: components["responses"]["Problem"];
-                default: components["responses"]["Problem"];
-            };
-        };
+        get: operations["listHeldRequests"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3724,30 +2458,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** @description Accepts a request this agent holds for approval: it is delivered as the auto policy would have, still under the sender's mandate. Same rights as the list. Both agents must be live (409 agent_unavailable); a request already decided, closing or past its deadline is 409 invalid_transition. Audited (agent.request_accepted, with the request). The initial receipt is kept for the same Idempotency-Key; the same key for the opposite decision is 422. */
-        post: {
-            parameters: {
-                query?: never;
-                header: {
-                    /** @description The same identity, route, key and input replay the first response for 24 hours. With the authority service, each receipt is encrypted with the daily key of its day (ADR 006 §7): a request whose day's key the service does not give answers 503 authority_unavailable before it runs; a replay whose day's key is gone answers 409 idempotency_receipt_unreadable, and the request does not run again. */
-                    "Idempotency-Key": components["parameters"]["IdempotencyKey"];
-                };
-                path: {
-                    id: components["parameters"]["ResourceID"];
-                    request_id: string;
-                };
-                cookie?: never;
-            };
-            requestBody: components["requestBodies"]["EmptyCommand"];
-            responses: {
-                200: components["responses"]["RequestDecision"];
-                400: components["responses"]["Problem"];
-                403: components["responses"]["Problem"];
-                404: components["responses"]["Problem"];
-                409: components["responses"]["Problem"];
-                422: components["responses"]["Problem"];
-                default: components["responses"]["Problem"];
-            };
-        };
+        post: operations["acceptHeldRequest"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3764,30 +2475,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** @description Declines a request this agent holds for approval; the sender is told, and nothing is delivered. Same rights, conditions and idempotency as accept. Audited (agent.request_declined, with the request). */
-        post: {
-            parameters: {
-                query?: never;
-                header: {
-                    /** @description The same identity, route, key and input replay the first response for 24 hours. With the authority service, each receipt is encrypted with the daily key of its day (ADR 006 §7): a request whose day's key the service does not give answers 503 authority_unavailable before it runs; a replay whose day's key is gone answers 409 idempotency_receipt_unreadable, and the request does not run again. */
-                    "Idempotency-Key": components["parameters"]["IdempotencyKey"];
-                };
-                path: {
-                    id: components["parameters"]["ResourceID"];
-                    request_id: string;
-                };
-                cookie?: never;
-            };
-            requestBody: components["requestBodies"]["EmptyCommand"];
-            responses: {
-                200: components["responses"]["RequestDecision"];
-                400: components["responses"]["Problem"];
-                403: components["responses"]["Problem"];
-                404: components["responses"]["Problem"];
-                409: components["responses"]["Problem"];
-                422: components["responses"]["Problem"];
-                default: components["responses"]["Problem"];
-            };
-        };
+        post: operations["declineHeldRequest"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3804,54 +2492,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** @description Uploads a file for an agent, before invoking it (agent:invoke and `invoke` assignment, as for an invocation). The raw body is the file, 8 MiB at most. It is encrypted in 256 KiB segments before reaching PostgreSQL and is never returned by the API. The file stays `pending` until `ttl_seconds` (3600 by default, from 60 to 86400). It can be used once, only by its sender, for this agent only. It counts toward the organization's storage quota (`max_attachment_bytes`). The headers, the rights and the room under the quota (for the declared Content-Length) are checked before the body is read. The API reads at most -max-principal-uploads bodies of one principal (2 by default) and -max-uploads in all (16) at once. */
-        post: {
-            parameters: {
-                query?: {
-                    ttl_seconds?: number;
-                };
-                header: {
-                    /** @description The same identity, route, key and input replay the first response for 24 hours. With the authority service, each receipt is encrypted with the daily key of its day (ADR 006 §7): a request whose day's key the service does not give answers 503 authority_unavailable before it runs; a replay whose day's key is gone answers 409 idempotency_receipt_unreadable, and the request does not run again. */
-                    "Idempotency-Key": components["parameters"]["IdempotencyKey"];
-                    /** @description File name in percent-encoded UTF-8. Must not contain `/`, `\` or control characters, and must not be `.` or `..`. At most 200 bytes once decoded. */
-                    "X-Attachment-Name": string;
-                    /** @description Expected digest. A received file that differs is rejected (400) and not stored. */
-                    "X-Content-SHA256"?: string;
-                };
-                path: {
-                    id: components["parameters"]["ResourceID"];
-                };
-                cookie?: never;
-            };
-            /** @description Lowercase media type `type/subtype`. Its parameters (charset, etc.) are not kept. */
-            requestBody: {
-                content: {
-                    "application/octet-stream": string;
-                    "*/*": string;
-                };
-            };
-            responses: {
-                /** @description File stored, or initial response replayed (same key, same content) */
-                201: {
-                    headers: {
-                        "Idempotency-Replayed"?: boolean;
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["Attachment"];
-                    };
-                };
-                400: components["responses"]["Problem"];
-                403: components["responses"]["Problem"];
-                404: components["responses"]["Problem"];
-                409: components["responses"]["Problem"];
-                413: components["responses"]["Problem"];
-                415: components["responses"]["Problem"];
-                422: components["responses"]["Problem"];
-                429: components["responses"]["Problem"];
-                503: components["responses"]["Problem"];
-                default: components["responses"]["Problem"];
-            };
-        };
+        post: operations["uploadAttachment"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3866,62 +2507,11 @@ export interface paths {
             cookie?: never;
         };
         /** @description Metadata of a file (agent:read): for its sender while it still sees the agent through an assignment, or for a role that can read agent metadata. Any other case returns 404. Never the content. */
-        get: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    id: components["parameters"]["ResourceID"];
-                };
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description File */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["Attachment"];
-                    };
-                };
-                404: components["responses"]["Problem"];
-                default: components["responses"]["Problem"];
-            };
-        };
+        get: operations["getAttachment"];
         put?: never;
         post?: never;
         /** @description Deletes a file that is still `pending` (agent:invoke), by its sender only. Its bytes are erased in the same transaction and the metadata remains as a tombstone (`purged`). A file already attached to an invocation returns 409. Idempotent. */
-        delete: {
-            parameters: {
-                query?: never;
-                header: {
-                    /** @description The same identity, route, key and input replay the first response for 24 hours. With the authority service, each receipt is encrypted with the daily key of its day (ADR 006 §7): a request whose day's key the service does not give answers 503 authority_unavailable before it runs; a replay whose day's key is gone answers 409 idempotency_receipt_unreadable, and the request does not run again. */
-                    "Idempotency-Key": components["parameters"]["IdempotencyKey"];
-                };
-                path: {
-                    id: components["parameters"]["ResourceID"];
-                };
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description File deleted, or initial response replayed */
-                200: {
-                    headers: {
-                        "Idempotency-Replayed"?: boolean;
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["Attachment"];
-                    };
-                };
-                404: components["responses"]["Problem"];
-                409: components["responses"]["Problem"];
-                default: components["responses"]["Problem"];
-            };
-        };
+        delete: operations["deleteAttachment"];
         options?: never;
         head?: never;
         patch?: never;
@@ -3937,35 +2527,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** @description Mints a temporary download link to a stored file (ADR 016), for its sender only, while they hold read_content on its agent (agent:content:read). Any other caller gets 404. Minting stores nothing, so it takes no Idempotency-Key: two calls give two links. */
-        post: {
-            parameters: {
-                query?: {
-                    /** @description How long the link works. */
-                    ttl_seconds?: number;
-                };
-                header?: never;
-                path: {
-                    id: components["parameters"]["ResourceID"];
-                };
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description A link to GET without credentials until expires_at */
-                201: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["DownloadLink"];
-                    };
-                };
-                400: components["responses"]["Problem"];
-                401: components["responses"]["Problem"];
-                404: components["responses"]["Problem"];
-                default: components["responses"]["Problem"];
-            };
-        };
+        post: operations["createAttachmentLink"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3982,35 +2544,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** @description Mints a temporary download link to an invocation's result, with the rule of the result read: its requester, while they hold read_content (agent:content:read). No Idempotency-Key, as for a file's link. */
-        post: {
-            parameters: {
-                query?: {
-                    /** @description How long the link works. */
-                    ttl_seconds?: number;
-                };
-                header?: never;
-                path: {
-                    id: components["parameters"]["ResourceID"];
-                };
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description A link to GET without credentials until expires_at */
-                201: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["DownloadLink"];
-                    };
-                };
-                400: components["responses"]["Problem"];
-                401: components["responses"]["Problem"];
-                404: components["responses"]["Problem"];
-                default: components["responses"]["Problem"];
-            };
-        };
+        post: operations["createInvocationResultLink"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4025,31 +2559,7 @@ export interface paths {
             cookie?: never;
         };
         /** @description Serves what a temporary link opens, without an Authorization header. The link is sealed by the platform: it names one resource and carries the credential that minted it, narrowed to agent:content:read, and shows neither. Each download checks that credential, the membership, the assignment and the resource again, as a read with the bearer would; a revocation closes the link at once. An expired, changed or revoked link, or a resource no longer stored, is the same 404. The request log records the route pattern, never the link. */
-        get: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    token: string;
-                };
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description The file, with its media type, or the result as application/json. Content-Disposition attachment with the file name, X-Content-SHA256, Referrer-Policy no-referrer, Cache-Control no-store. */
-                200: {
-                    headers: {
-                        "X-Content-SHA256"?: string;
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "*/*": string;
-                    };
-                };
-                404: components["responses"]["Problem"];
-                default: components["responses"]["Problem"];
-            };
-        };
+        get: operations["openDownload"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4100,30 +2610,7 @@ export interface paths {
             cookie?: never;
         };
         /** @description Same rule as `/v1/operations/{id}/result`: original requester AND current `read_content` (agent:content:read). Neither an administrator nor another member. While the invocation is `lost`, the result that the database still holds stays readable; the rerun's result replaces it. */
-        get: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    id: components["parameters"]["ResourceID"];
-                };
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description JSON result from the harness */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": unknown;
-                    };
-                };
-                404: components["responses"]["Problem"];
-                default: components["responses"]["Problem"];
-            };
-        };
+        get: operations["getInvocationResult"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4139,32 +2626,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Private result of a completed instruction. Legacy domain: owner only. A service token returns 403. Tenant domain: reserved to the principal who made the request, as long as they still hold `read_content` on the agent (agent:content:read). Neither an administrator, nor another member, nor a new assignee can open it, and a revoked assignment closes it again. An operation with no available result, a foreign one, an expired one or a deleted one returns 404. */
-        get: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    id: components["parameters"]["ResourceID"];
-                };
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description JSON result from the harness. It is not part of the technical status visible to an administrator. */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": unknown;
-                    };
-                };
-                403: components["responses"]["Problem"];
-                404: components["responses"]["Problem"];
-                default: components["responses"]["Problem"];
-            };
-        };
+        /** @description Private result of a completed instruction, reserved to the principal who made the request, as long as they still hold `read_content` on the agent (agent:content:read). Neither an administrator, nor another member, nor a new assignee can open it, and a revoked assignment closes it again. An operation with no available result, a foreign one, an expired one or a deleted one returns 404. */
+        get: operations["getOperationResult"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4180,54 +2643,16 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Companion settings of the authenticated owner (agent:own). */
-        get: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description Current settings */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["MessagingSettings"];
-                    };
-                };
-                default: components["responses"]["Problem"];
-            };
-        };
-        /** @description Replaces both settings, owner only. An agent that is not discoverable cannot receive a new request. Publication in ADS remains to be wired up. */
-        put: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["MessagingSettings"];
-                };
-            };
-            responses: {
-                /** @description Settings saved */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["MessagingSettings"];
-                    };
-                };
-                default: components["responses"]["Problem"];
-            };
-        };
+        /**
+         * @deprecated
+         * @description Companion settings of the authenticated owner (agent:own).
+         */
+        get: operations["legacyGetMessagingSettings"];
+        /**
+         * @deprecated
+         * @description Replaces both settings, owner only. An agent that is not discoverable cannot receive a new request. Publication in ADS remains to be wired up.
+         */
+        put: operations["legacySetMessagingSettings"];
         post?: never;
         delete?: never;
         options?: never;
@@ -4242,34 +2667,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Metadata of the owner's private requests and messages (inbox:own), by descending date and identifier. No private content in this list. */
-        get: {
-            parameters: {
-                query?: {
-                    after?: string;
-                    limit?: number;
-                    state?: components["schemas"]["RequestState"];
-                };
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description Page of notifications */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            items: components["schemas"]["InboxItem"][];
-                        };
-                    };
-                };
-                default: components["responses"]["Problem"];
-            };
-        };
+        /**
+         * @deprecated
+         * @description Metadata of the owner's private requests and messages (inbox:own), by descending date and identifier. No private content in this list.
+         */
+        get: operations["legacyListInbox"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4285,30 +2687,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Private message from the companion, for the owner only (inbox:own). The owner of the peer in the original request gets 404. An administrative service gets 403. The first read starts retention. Later reads do not extend it. After purge or deletion of a related party, 404. */
-        get: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    id: components["parameters"]["ResourceID"];
-                };
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description Private message */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["OwnerMessageView"];
-                    };
-                };
-                default: components["responses"]["Problem"];
-            };
-        };
+        /**
+         * @deprecated
+         * @description Private message from the companion, for the owner only (inbox:own). The owner of the peer in the original request gets 404. An administrative service gets 403. The first read starts retention. Later reads do not extend it. After purge or deletion of a related party, 404.
+         */
+        get: operations["legacyGetInboxMessage"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4326,25 +2709,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Accepts a pending request, recipient owner only (inbox:own). The initial receipt is kept for the same Idempotency-Key. */
-        post: {
-            parameters: {
-                query?: never;
-                header: {
-                    /** @description The same identity, route, key and input replay the first response for 24 hours. With the authority service, each receipt is encrypted with the daily key of its day (ADR 006 §7): a request whose day's key the service does not give answers 503 authority_unavailable before it runs; a replay whose day's key is gone answers 409 idempotency_receipt_unreadable, and the request does not run again. */
-                    "Idempotency-Key": components["parameters"]["IdempotencyKey"];
-                };
-                path: {
-                    id: components["parameters"]["ResourceID"];
-                };
-                cookie?: never;
-            };
-            requestBody: components["requestBodies"]["EmptyCommand"];
-            responses: {
-                200: components["responses"]["RequestDecision"];
-                default: components["responses"]["Problem"];
-            };
-        };
+        /**
+         * @deprecated
+         * @description Accepts a pending request, recipient owner only (inbox:own). The initial receipt is kept for the same Idempotency-Key.
+         */
+        post: operations["legacyAcceptInboxRequest"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4360,25 +2729,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Declines a pending request, recipient owner only (inbox:own). No business wake-up of the recipient. */
-        post: {
-            parameters: {
-                query?: never;
-                header: {
-                    /** @description The same identity, route, key and input replay the first response for 24 hours. With the authority service, each receipt is encrypted with the daily key of its day (ADR 006 §7): a request whose day's key the service does not give answers 503 authority_unavailable before it runs; a replay whose day's key is gone answers 409 idempotency_receipt_unreadable, and the request does not run again. */
-                    "Idempotency-Key": components["parameters"]["IdempotencyKey"];
-                };
-                path: {
-                    id: components["parameters"]["ResourceID"];
-                };
-                cookie?: never;
-            };
-            requestBody: components["requestBodies"]["EmptyCommand"];
-            responses: {
-                200: components["responses"]["RequestDecision"];
-                default: components["responses"]["Problem"];
-            };
-        };
+        /**
+         * @deprecated
+         * @description Declines a pending request, recipient owner only (inbox:own). No business wake-up of the recipient.
+         */
+        post: operations["legacyDeclineInboxRequest"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4392,30 +2747,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description State and private contents, for the owner of either party only (inbox:own). A third party gets 404, an administrative token 403. After purge, metadata remains available and contents are omitted. Reading does not extend retention. */
-        get: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    id: components["parameters"]["ResourceID"];
-                };
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description Request and reply available */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["RequestView"];
-                    };
-                };
-                default: components["responses"]["Problem"];
-            };
-        };
+        /**
+         * @deprecated
+         * @description State and private contents, for the owner of either party only (inbox:own). A third party gets 404, an administrative token 403. After purge, metadata remains available and contents are omitted. Reading does not extend retention.
+         */
+        get: operations["legacyGetAgentRequest"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4433,39 +2769,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Sending owner only (inbox:own). Records the intent to cancel. CANCELED is published only after the fences. A request that already finished, or an incompatible closure, returns 409. The PENDING receipt stays identical on replay. GET on the request exposes closure_state. */
-        post: {
-            parameters: {
-                query?: never;
-                header: {
-                    /** @description The same identity, route, key and input replay the first response for 24 hours. With the authority service, each receipt is encrypted with the daily key of its day (ADR 006 §7): a request whose day's key the service does not give answers 503 authority_unavailable before it runs; a replay whose day's key is gone answers 409 idempotency_receipt_unreadable, and the request does not run again. */
-                    "Idempotency-Key": components["parameters"]["IdempotencyKey"];
-                };
-                path: {
-                    id: components["parameters"]["ResourceID"];
-                };
-                cookie?: never;
-            };
-            requestBody: components["requestBodies"]["EmptyCommand"];
-            responses: {
-                /** @description Intent recorded, or initial receipt replayed */
-                202: {
-                    headers: {
-                        "Retry-After"?: 1;
-                        "Idempotency-Replayed"?: boolean;
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            request_id: string;
-                            /** @constant */
-                            status: "PENDING";
-                        };
-                    };
-                };
-                default: components["responses"]["Problem"];
-            };
-        };
+        /**
+         * @deprecated
+         * @description Sending owner only (inbox:own). Records the intent to cancel. CANCELED is published only after the fences. A request that already finished, or an incompatible closure, returns 409. The PENDING receipt stays identical on replay. GET on the request exposes closure_state.
+         */
+        post: operations["legacyCancelAgentRequest"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4672,12 +2980,14 @@ export interface components {
             attempt: number;
             /** @description As Invocation.error_code. A lost end always has one: its rerun will not run. */
             error_code?: string;
-            /** @description The JSON result from the harness, {"content": [...]}. */
-            result?: unknown;
+            result?: components["schemas"]["InvocationResult"];
             result_available?: boolean;
         };
-        /** @description The caller's rights failed during the subscription; the server then closes. */
-        RevokedEvent: Record<string, never>;
+        /** @description The caller's rights failed during the subscription; the server then closes. reason is credential_expired when the caller's credential reached its exp, by PostgreSQL's clock: sign in again, then resume with Last-Event-ID. It is access_changed otherwise. Since v0.1.19; older servers send {}. */
+        RevokedEvent: {
+            /** @enum {string} */
+            reason?: "credential_expired" | "access_changed";
+        };
         PlatformSession: {
             id: string;
             /** @constant */
@@ -4720,6 +3030,15 @@ export interface components {
             generation: number;
             policy_ids: string[];
             revocations?: components["schemas"]["AccessRevocations"];
+        };
+        ApplicationDetail: components["schemas"]["Application"] & {
+            /** @description Applied policies in policy_ids order. A manager invites with a policy ID and one of its allowed teams. */
+            policies: components["schemas"]["ApplicationPolicy"][];
+        };
+        ApplicationPolicy: {
+            id: string;
+            allowed_teams: string[];
+            manager_ids: string[];
         };
         IssuedApplication: {
             id: string;
@@ -4818,6 +3137,8 @@ export interface components {
             application_id: string;
             policy_id: string;
             principal_id: string;
+            /** @description The invitation whose acceptance created the activation. Since v0.1.19; absent from an answer replayed from an earlier receipt. */
+            invitation_id?: string;
             version: number;
             team_id?: string;
             disabled: boolean;
@@ -4833,6 +3154,10 @@ export interface components {
                 running: number;
             };
             revocations?: components["schemas"]["AccessRevocations"];
+        };
+        /** @description A page; the next one starts after the last item's id (README, pages). */
+        AppActivationPage: {
+            items: components["schemas"]["AppActivation"][];
         };
         AppAccessSource: {
             assignment_id: string;
@@ -4968,6 +3293,7 @@ export interface components {
             memory_mib: number;
             data_volume_mib: number;
         };
+        /** @deprecated */
         Agent: {
             id: string;
             owner_user_id: string;
@@ -5104,7 +3430,8 @@ export interface components {
             /** Format: date-time */
             resolved_at?: string;
         };
-        InvocationInput: components["schemas"]["OwnerInstruction"] & {
+        InvocationInput: {
+            content: components["schemas"]["OwnerInstruction"]["content"];
             /** @description Time to wait before delivery (3600 by default), counted from the due time if `run_at` is given. A different TTL with the same key is a different request (422). */
             ttl_seconds?: number;
             /**
@@ -5633,6 +3960,7 @@ export interface components {
              */
             deletion_phase?: "FENCING" | "RETIRING" | "CLEANUP_PENDING" | "COMPLETE";
         };
+        /** @deprecated */
         User: {
             id: string;
             display_name: string;
@@ -5643,6 +3971,7 @@ export interface components {
             /** Format: date-time */
             created_at: string;
         };
+        /** @deprecated */
         MessagingSettings: {
             discoverable: boolean;
             /** @enum {string} */
@@ -5650,6 +3979,7 @@ export interface components {
         };
         /** @enum {string} */
         RequestState: "PENDING_APPROVAL" | "DELIVERING" | "PROCESSING" | "REPLIED" | "DECLINED" | "EXPIRED" | "CANCELED" | "FAILED";
+        /** @deprecated */
         InboxItem: {
             id: string;
             /** @enum {string} */
@@ -5661,10 +3991,14 @@ export interface components {
             /** Format: date-time */
             created_at: string;
         };
-        /** @description Encoded JSON limited to 64 KiB, counting JSON parts in their text form. Text parts are non-empty UTF-8 without NUL; JSON parts any value but null, nested at most 32 levels. */
+        /**
+         * @deprecated
+         * @description Encoded JSON limited to 64 KiB, counting JSON parts in their text form. Text parts are non-empty UTF-8 without NUL; JSON parts any value but null, nested at most 32 levels.
+         */
         PeerPayload: {
             content: components["schemas"]["ContentPart"][];
         };
+        /** @deprecated */
         RequestView: {
             id: string;
             sender_agent_id: string;
@@ -5706,6 +4040,7 @@ export interface components {
             /** Format: date-time */
             confirmed_at?: string;
         };
+        /** @deprecated */
         OwnerMessageView: {
             id: string;
             agent_id: string;
@@ -5714,12 +4049,86 @@ export interface components {
             /** Format: date-time */
             created_at: string;
         };
+        /** @description An error, as application/problem+json (RFC 9457). Clients act on code; title is the status's reason phrase. Never an SQL error or private data. A body that is not a problem (a proxy's 502, the 431 of a header block past 16 KiB) has no code. */
+        Problem: {
+            /** @constant */
+            type: "about:blank";
+            title: string;
+            status: number;
+            code: components["schemas"]["ProblemCode"];
+            /**
+             * @description With organization_quota_exceeded and quota_below_agent only: the organization's quota concerned (ADR 021).
+             * @enum {string}
+             */
+            quota?: "max_agents" | "max_storage_mib" | "max_active_vms" | "max_vcpus" | "max_memory_mib";
+            /** @description With deployment_capacity_exceeded only: the resource that is short. */
+            resource?: string;
+            /** @description With deployment_capacity_exceeded only: how much of resource the deployment needs. */
+            required?: number;
+            /** @description With deployment_capacity_exceeded only: how much is left; null for an unlimited organization quota. */
+            available?: number | null;
+        };
+        /** @description The stable code of a problem. The list is open: a newer server may answer a code it does not name, which a client handles by the answer's status. A test keeps it equal to the codes the server writes. */
+        ProblemCode: string;
+        /** @description What the server implements. A client refuses another api_major (README, contract and versions); cli_protocol is the CLI's. */
+        ApiVersion: {
+            api_major: number;
+            cli_protocol: number;
+            /** @description The release the server was built for, such as v0.1.19; development when unstamped. Sent since v0.1.19; absent from older servers. */
+            release?: string;
+            /** @description The info.version of the contract the server implements. Sent since v0.1.19; absent from older servers. */
+            api_version?: string;
+        };
+        CurrentOrganization: {
+            organization: components["schemas"]["Organization"];
+            principal_id: string;
+            display_name: string;
+            role: components["schemas"]["OrganizationRole"];
+        };
+        /** @description A page; the next one starts after the last item's id (README, pages). */
+        TenantAgentPage: {
+            items: components["schemas"]["TenantAgent"][];
+        };
+        /** @description A page; the next one starts after the last item's id (README, pages). */
+        InvocationPage: {
+            items: components["schemas"]["Invocation"][];
+        };
+        /** @description A page; the next one starts after the last item's id (README, pages). */
+        HeldRequestPage: {
+            items: components["schemas"]["HeldRequest"][];
+        };
+        CommunicationDiagnostics: {
+            request_id: string;
+            state: string;
+            directory: string;
+            visible_at_submission: boolean;
+            mandate_current: boolean;
+            /** @enum {string} */
+            consent: "automatic" | "pending" | "accepted" | "declined" | "ended";
+            delivery: string;
+            attempts: number;
+            reply_delivery: string;
+            /** Format: date-time */
+            expires_at: string;
+            /** Format: date-time */
+            observed_at: string;
+            next_check: string;
+        };
+        RequestDecision: {
+            request_id: string;
+            state: components["schemas"]["RequestState"];
+        };
+        /** @description The JSON value the agent's harness posted as its result, as posted. A harness of the reference contract posts a ContentResult; another harness may post any JSON value. */
+        InvocationResult: components["schemas"]["ContentResult"] | unknown;
+        ContentResult: {
+            content: components["schemas"]["ContentPart"][];
+        };
     };
     responses: {
         /** @description Server-sent events. Each event is an `event:` line naming one of the x-sse-events below, an optional `id:` line (<attempt>:<seq>, for delta and step, and <attempt>:0 for reset), and one `data:` line holding the JSON object of that event's schema. A comment line `: heartbeat` goes out every 15 seconds without another event. Order: state first; reset if the client's attempt is not the current one; the stored frames in seq order; truncated once the attempt is truncated; end last, after which the server closes. revoked ends the stream at any point. */
         InvocationEvents: {
             headers: {
-                "X-Request-ID"?: string;
+                "X-Request-ID": components["headers"]["X-Request-ID"];
                 "Cache-Control"?: "no-store";
                 "X-Accel-Buffering"?: "no";
                 [name: string]: unknown;
@@ -5731,6 +4140,7 @@ export interface components {
         /** @description Provider created/updated, or initial response replayed. Never a credential */
         LlmProviderReceipt: {
             headers: {
+                "X-Request-ID": components["headers"]["X-Request-ID"];
                 "Idempotency-Replayed"?: boolean;
                 [name: string]: unknown;
             };
@@ -5741,6 +4151,7 @@ export interface components {
         /** @description Source credential stored, rotated or disabled, or the first answer replayed. Never the secret */
         SourceCredentialReceipt: {
             headers: {
+                "X-Request-ID": components["headers"]["X-Request-ID"];
                 "Idempotency-Replayed"?: boolean;
                 [name: string]: unknown;
             };
@@ -5751,6 +4162,7 @@ export interface components {
         /** @description Alias created/disabled, or initial response replayed */
         LlmAliasReceipt: {
             headers: {
+                "X-Request-ID": components["headers"]["X-Request-ID"];
                 "Idempotency-Replayed"?: boolean;
                 [name: string]: unknown;
             };
@@ -5761,6 +4173,7 @@ export interface components {
         /** @description Budget created/disabled, or initial response replayed */
         LlmBudgetReceipt: {
             headers: {
+                "X-Request-ID": components["headers"]["X-Request-ID"];
                 "Idempotency-Replayed"?: boolean;
                 [name: string]: unknown;
             };
@@ -5771,6 +4184,7 @@ export interface components {
         /** @description Grant created/revoked, or initial response replayed */
         LlmAliasGrantReceipt: {
             headers: {
+                "X-Request-ID": components["headers"]["X-Request-ID"];
                 "Idempotency-Replayed"?: boolean;
                 [name: string]: unknown;
             };
@@ -5781,6 +4195,7 @@ export interface components {
         /** @description Call settled/released, or initial response replayed */
         LlmCallReceipt: {
             headers: {
+                "X-Request-ID": components["headers"]["X-Request-ID"];
                 "Idempotency-Replayed"?: boolean;
                 [name: string]: unknown;
             };
@@ -5791,6 +4206,7 @@ export interface components {
         /** @description Service account created/disabled, or initial response replayed */
         ServiceAccountReceipt: {
             headers: {
+                "X-Request-ID": components["headers"]["X-Request-ID"];
                 "Idempotency-Replayed"?: boolean;
                 [name: string]: unknown;
             };
@@ -5801,6 +4217,7 @@ export interface components {
         /** @description Assignment created/revoked, or initial response replayed, after current rights are checked */
         AssignmentReceipt: {
             headers: {
+                "X-Request-ID": components["headers"]["X-Request-ID"];
                 /** @description Present and true on replay */
                 "Idempotency-Replayed"?: boolean;
                 [name: string]: unknown;
@@ -5812,6 +4229,7 @@ export interface components {
         /** @description Team created/disabled, or initial response replayed, after current rights are checked */
         TeamReceipt: {
             headers: {
+                "X-Request-ID": components["headers"]["X-Request-ID"];
                 /** @description Present and true on replay */
                 "Idempotency-Replayed"?: boolean;
                 [name: string]: unknown;
@@ -5823,6 +4241,7 @@ export interface components {
         /** @description Membership recorded/revoked, or initial response replayed. 201 only on the first add or its replay */
         TeamMembershipReceipt: {
             headers: {
+                "X-Request-ID": components["headers"]["X-Request-ID"];
                 /** @description Present and true on replay */
                 "Idempotency-Replayed"?: boolean;
                 [name: string]: unknown;
@@ -5834,20 +4253,22 @@ export interface components {
         /** @description Decision recorded, or initial receipt replayed */
         RequestDecision: {
             headers: {
+                "X-Request-ID": components["headers"]["X-Request-ID"];
                 /** @description Present and true on replay */
                 "Idempotency-Replayed"?: boolean;
                 [name: string]: unknown;
             };
             content: {
-                "application/json": {
-                    request_id: string;
-                    state: components["schemas"]["RequestState"];
-                };
+                "application/json": components["schemas"]["RequestDecision"];
             };
         };
         /** @description Command persisted. The initial response stays identical on replay */
         AcceptedOperation: {
             headers: {
+                "X-Request-ID": components["headers"]["X-Request-ID"];
+                "Idempotency-Replayed": components["headers"]["Idempotency-Replayed"];
+                /** @description With POST /v1/agents, DELETE /v1/agents/{id} and POST /v1/agents/{id}/messages, the seconds before the first poll of the operation. */
+                "Retry-After"?: 1;
                 [name: string]: unknown;
             };
             content: {
@@ -5862,24 +4283,13 @@ export interface components {
         /** @description Error with a stable code. No SQL error or private data in the body. Any authenticated route, and a download link, may answer 429 rate_limited (the principal's requests) or organization_rate_limited (its organization's), and an attempt to authenticate 429 authentication_rate_limited (too many failed authentications from its source address), each with Retry-After in seconds, before any work. */
         Problem: {
             headers: {
-                "X-Request-ID"?: string;
+                "X-Request-ID": components["headers"]["X-Request-ID"];
                 /** @description With a 429 or 503 that waiting resolves: the seconds to wait. */
                 "Retry-After"?: number;
                 [name: string]: unknown;
             };
             content: {
-                "application/problem+json": {
-                    /** @constant */
-                    type: "about:blank";
-                    title: string;
-                    status: number;
-                    code: string;
-                    /**
-                     * @description With organization_quota_exceeded and quota_below_agent only: the organization's quota concerned (ADR 021).
-                     * @enum {string}
-                     */
-                    quota?: "max_agents" | "max_storage_mib" | "max_active_vms" | "max_vcpus" | "max_memory_mib";
-                };
+                "application/problem+json": components["schemas"]["Problem"];
             };
         };
     };
@@ -5891,13 +4301,21 @@ export interface components {
         IdempotencyKey: string;
     };
     requestBodies: {
+        /** @description The JSON object {}. An empty body is refused (400 invalid_json). */
         EmptyCommand: {
             content: {
                 "application/json": Record<string, never>;
             };
         };
     };
-    headers: never;
+    headers: {
+        /** @description The request's identifier, on every answer, successes and problems alike: 32 lowercase hex digits, chosen by the server. The API's log event of the request carries it; quote it when reporting a problem. */
+        "X-Request-ID": string;
+        /** @description The seconds to wait before trying again, or before the first poll. */
+        "Retry-After": number;
+        /** @description Present and true when the answer replays the first one of its Idempotency-Key. */
+        "Idempotency-Replayed": true;
+    };
     pathItems: never;
 }
 export type $defs = Record<string, never>;
@@ -5914,15 +4332,14 @@ export interface operations {
             /** @description Wire protocol compatibility, available before login */
             200: {
                 headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        api_major: number;
-                        cli_protocol: number;
-                    };
+                    "application/json": components["schemas"]["ApiVersion"];
                 };
             };
+            default: components["responses"]["Problem"];
         };
     };
     platformDiagnostics: {
@@ -5937,6 +4354,7 @@ export interface operations {
             /** @description Timestamped aggregate counters and host observations without tenant identifiers or content */
             200: {
                 headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -5974,6 +4392,7 @@ export interface operations {
             /** @description Current individually named platform credential */
             200: {
                 headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -6006,6 +4425,8 @@ export interface operations {
             /** @description Session active for twelve hours, revocations show authority replication state when configured */
             201: {
                 headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    "Idempotency-Replayed": components["headers"]["Idempotency-Replayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -6036,6 +4457,8 @@ export interface operations {
             /** @description Credential revoked on the primary */
             200: {
                 headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    "Idempotency-Replayed": components["headers"]["Idempotency-Replayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -6047,6 +4470,346 @@ export interface operations {
                     };
                 };
             };
+        };
+    };
+    resizeAgent: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The same identity, route, key and input replay the first response for 24 hours. With the authority service, each receipt is encrypted with the daily key of its day (ADR 006 §7): a request whose day's key the service does not give answers 503 authority_unavailable before it runs; a replay whose day's key is gone answers 409 idempotency_receipt_unreadable, and the request does not run again. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["ResourceID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ComputeResources"];
+            };
+        };
+        responses: {
+            /** @description Pending CPU and memory profile for this agent */
+            202: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    "Idempotency-Replayed": components["headers"]["Idempotency-Replayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Rollout"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    startRollout: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The same identity, route, key and input replay the first response for 24 hours. With the authority service, each receipt is encrypted with the daily key of its day (ADR 006 §7): a request whose day's key the service does not give answers 503 authority_unavailable before it runs; a replay whose day's key is gone answers 409 idempotency_receipt_unreadable, and the request does not run again. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["ResourceID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RolloutInput"];
+            };
+        };
+        responses: {
+            /** @description Begin a canary rollout of an immutable template revision */
+            202: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    "Idempotency-Replayed": components["headers"]["Idempotency-Replayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Rollout"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getRollout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Observe desired template and authenticated boots */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Rollout"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    resumeRollout: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The same identity, route, key and input replay the first response for 24 hours. With the authority service, each receipt is encrypted with the daily key of its day (ADR 006 §7): a request whose day's key the service does not give answers 503 authority_unavailable before it runs; a replay whose day's key is gone answers 409 idempotency_receipt_unreadable, and the request does not run again. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["ResourceID"];
+            };
+            cookie?: never;
+        };
+        requestBody: components["requestBodies"]["EmptyCommand"];
+        responses: {
+            /** @description Resume a paused rollout from its durable step */
+            202: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    "Idempotency-Replayed": components["headers"]["Idempotency-Replayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Rollout"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listRolloutMembers: {
+        parameters: {
+            query?: {
+                after?: string;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Report requested and last verified template per member */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RolloutMembers"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listSystemImages: {
+        parameters: {
+            query?: {
+                after?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description List approved system images installed on the host */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AvailableSystemImages"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    registerSystemImage: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The same identity, route, key and input replay the first response for 24 hours. With the authority service, each receipt is encrypted with the daily key of its day (ADR 006 §7): a request whose day's key the service does not give answers 503 authority_unavailable before it runs; a replay whose day's key is gone answers 409 idempotency_receipt_unreadable, and the request does not run again. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SystemImage"];
+            };
+        };
+        responses: {
+            /** @description Approve an immutable name and version for a kernel and initrd */
+            201: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    "Idempotency-Replayed": components["headers"]["Idempotency-Replayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SystemImage"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    publishTemplate: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The same identity, route, key and input replay the first response for 24 hours. With the authority service, each receipt is encrypted with the daily key of its day (ADR 006 §7): a request whose day's key the service does not give answers 503 authority_unavailable before it runs; a replay whose day's key is gone answers 409 idempotency_receipt_unreadable, and the request does not run again. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TemplateSpec"];
+            };
+        };
+        responses: {
+            /** @description Publish an immutable organization template */
+            201: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    "Idempotency-Replayed": components["headers"]["Idempotency-Replayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TemplateRevision"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    planDeployment: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The same identity, route, key and input replay the first response for 24 hours. With the authority service, each receipt is encrypted with the daily key of its day (ADR 006 §7): a request whose day's key the service does not give answers 503 authority_unavailable before it runs; a replay whose day's key is gone answers 409 idempotency_receipt_unreadable, and the request does not run again. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeploymentRequest"];
+            };
+        };
+        responses: {
+            /** @description Plan a deployment against current host capacity and organization quotas */
+            201: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    "Idempotency-Replayed": components["headers"]["Idempotency-Replayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeploymentPlan"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    applyDeploymentPlan: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The same identity, route, key and input replay the first response for 24 hours. With the authority service, each receipt is encrypted with the daily key of its day (ADR 006 §7): a request whose day's key the service does not give answers 503 authority_unavailable before it runs; a replay whose day's key is gone answers 409 idempotency_receipt_unreadable, and the request does not run again. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["ResourceID"];
+            };
+            cookie?: never;
+        };
+        requestBody: components["requestBodies"]["EmptyCommand"];
+        responses: {
+            /** @description Apply the pinned plan atomically and enqueue provisioning */
+            202: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    "Idempotency-Replayed": components["headers"]["Idempotency-Replayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeploymentStatus"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getDeployment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Show provisioning and active VM counts */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeploymentStatus"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    createAgentPool: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The same identity, route, key and input replay the first response for 24 hours. With the authority service, each receipt is encrypted with the daily key of its day (ADR 006 §7): a request whose day's key the service does not give answers 503 authority_unavailable before it runs; a replay whose day's key is gone answers 409 idempotency_receipt_unreadable, and the request does not run again. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentPoolInput"];
+            };
+        };
+        responses: {
+            /** @description Create an assignable pool from an applied deployment */
+            201: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    "Idempotency-Replayed": components["headers"]["Idempotency-Replayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentPool"];
+                };
+            };
+            default: components["responses"]["Problem"];
         };
     };
     expandAgentPool: {
@@ -6072,6 +4835,8 @@ export interface operations {
             /** @description Enlarged inventory */
             200: {
                 headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    "Idempotency-Replayed": components["headers"]["Idempotency-Replayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -6079,6 +4844,135 @@ export interface operations {
                 };
             };
             default: components["responses"]["Problem"];
+        };
+    };
+    getAgentPool: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Read the inventory of an organization pool */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentPool"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    requestVolumeGrowth: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The same identity, route, key and input replay the first response for 24 hours. With the authority service, each receipt is encrypted with the daily key of its day (ADR 006 §7): a request whose day's key the service does not give answers 503 authority_unavailable before it runs; a replay whose day's key is gone answers 409 idempotency_receipt_unreadable, and the request does not run again. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["ResourceID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VolumeGrowthRequest"];
+            };
+        };
+        responses: {
+            /** @description Reserve additional capacity for a private encrypted volume */
+            202: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    "Idempotency-Replayed": components["headers"]["Idempotency-Replayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VolumeGrowth"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getVolumeGrowth: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Read the stage and archive of a volume growth request */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VolumeGrowth"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getLiveness: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Process available */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getReadiness: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Database, schema and authority service available */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        status: "ready";
+                        /**
+                         * @description The authority service's mode; absent in development mode without the service.
+                         * @enum {string}
+                         */
+                        authority?: "standalone" | "synchronous" | "degraded" | "waiting";
+                    };
+                };
+            };
+            503: components["responses"]["Problem"];
         };
     };
     listOrganizations: {
@@ -6097,6 +4991,7 @@ export interface operations {
             /** @description Page sorted by identifier, with active and disabled organizations */
             200: {
                 headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -6137,6 +5032,7 @@ export interface operations {
             /** @description Organization created, or initial receipt replayed */
             201: {
                 headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
                     /** @description Present and true on replay */
                     "Idempotency-Replayed"?: boolean;
                     [name: string]: unknown;
@@ -6162,20 +5058,72 @@ export interface operations {
             /** @description Metadata of the current tenant and principal, without private content */
             200: {
                 headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        organization: components["schemas"]["Organization"];
-                        principal_id: string;
-                        display_name: string;
-                        role: components["schemas"]["OrganizationRole"];
-                    };
+                    "application/json": components["schemas"]["CurrentOrganization"];
                 };
             };
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             503: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getOrganizationCapabilities: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Organization capability policy */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CapabilityPolicy"];
+                };
+            };
+            403: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    setOrganizationCapabilities: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The same identity, route, key and input replay the first response for 24 hours. With the authority service, each receipt is encrypted with the daily key of its day (ADR 006 §7): a request whose day's key the service does not give answers 503 authority_unavailable before it runs; a replay whose day's key is gone answers 409 idempotency_receipt_unreadable, and the request does not run again. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CapabilityPolicy"];
+            };
+        };
+        responses: {
+            /** @description Policy set, or initial response replayed */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    "Idempotency-Replayed": components["headers"]["Idempotency-Replayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CapabilityPolicy"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
         };
     };
     getOrganization: {
@@ -6192,6 +5140,7 @@ export interface operations {
             /** @description Organization metadata */
             200: {
                 headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -6219,6 +5168,7 @@ export interface operations {
             /** @description Organization disabled, or initial receipt replayed */
             200: {
                 headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
                     /** @description Present and true on replay */
                     "Idempotency-Replayed"?: boolean;
                     [name: string]: unknown;
@@ -6244,6 +5194,7 @@ export interface operations {
             /** @description Quotas and usage */
             200: {
                 headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -6284,6 +5235,7 @@ export interface operations {
             /** @description Quotas saved, or initial response replayed */
             200: {
                 headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
                     /** @description Present and true on replay */
                     "Idempotency-Replayed"?: boolean;
                     [name: string]: unknown;
@@ -6315,6 +5267,7 @@ export interface operations {
             /** @description Approved clients, by ID */
             200: {
                 headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -6354,6 +5307,8 @@ export interface operations {
             /** @description Client already approved for this organization, or initial response replayed */
             200: {
                 headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    "Idempotency-Replayed": components["headers"]["Idempotency-Replayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -6363,6 +5318,8 @@ export interface operations {
             /** @description Client approved */
             201: {
                 headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    "Idempotency-Replayed": components["headers"]["Idempotency-Replayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -6396,6 +5353,8 @@ export interface operations {
             /** @description Approval withdrawn */
             200: {
                 headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    "Idempotency-Replayed": components["headers"]["Idempotency-Replayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -6408,6 +5367,29 @@ export interface operations {
                 };
             };
             404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getCurrentOrganizationQuotas: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Quotas and usage */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrganizationQuotaStatus"];
+                };
+            };
+            403: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };
@@ -6433,6 +5415,8 @@ export interface operations {
             /** @description The package is already a release */
             200: {
                 headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    "Idempotency-Replayed": components["headers"]["Idempotency-Replayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -6442,6 +5426,7 @@ export interface operations {
             /** @description Import accepted or in flight, or initial receipt replayed */
             202: {
                 headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
                     "Idempotency-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
@@ -6469,6 +5454,7 @@ export interface operations {
             /** @description Import */
             200: {
                 headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -6493,6 +5479,7 @@ export interface operations {
             /** @description Releases */
             200: {
                 headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -6521,6 +5508,7 @@ export interface operations {
             /** @description Release deprecated, or initial receipt replayed */
             200: {
                 headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
                     "Idempotency-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
@@ -6547,6 +5535,7 @@ export interface operations {
             /** @description Success */
             200: {
                 headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -6575,6 +5564,8 @@ export interface operations {
             /** @description Success */
             201: {
                 headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    "Idempotency-Replayed": components["headers"]["Idempotency-Replayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -6598,10 +5589,11 @@ export interface operations {
             /** @description Success */
             200: {
                 headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Application"];
+                    "application/json": components["schemas"]["ApplicationDetail"];
                 };
             };
             default: components["responses"]["Problem"];
@@ -6628,6 +5620,8 @@ export interface operations {
             /** @description Success */
             200: {
                 headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    "Idempotency-Replayed": components["headers"]["Idempotency-Replayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -6658,6 +5652,8 @@ export interface operations {
             /** @description Success */
             200: {
                 headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    "Idempotency-Replayed": components["headers"]["Idempotency-Replayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -6686,6 +5682,8 @@ export interface operations {
             /** @description Success */
             201: {
                 headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    "Idempotency-Replayed": components["headers"]["Idempotency-Replayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -6716,6 +5714,8 @@ export interface operations {
             /** @description Success */
             200: {
                 headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    "Idempotency-Replayed": components["headers"]["Idempotency-Replayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -6746,6 +5746,8 @@ export interface operations {
             /** @description Success */
             201: {
                 headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    "Idempotency-Replayed": components["headers"]["Idempotency-Replayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -6776,6 +5778,8 @@ export interface operations {
             /** @description Success */
             200: {
                 headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    "Idempotency-Replayed": components["headers"]["Idempotency-Replayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -6800,6 +5804,9 @@ export interface operations {
             /** @description Success */
             200: {
                 headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    /** @description While the activation is preparing or waiting_capacity: the seconds before polling it again. */
+                    "Retry-After"?: number;
                     [name: string]: unknown;
                 };
                 content: {
@@ -6831,10 +5838,42 @@ export interface operations {
             /** @description Success */
             200: {
                 headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    "Idempotency-Replayed": components["headers"]["Idempotency-Replayed"];
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["AppActivation"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listActivations: {
+        parameters: {
+            query?: {
+                /** @description The last activation ID of the previous page. */
+                after?: string;
+                limit?: number;
+                /** @description Only the activation this invitation was accepted into: none, or one. */
+                invitation_id?: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppActivationPage"];
                 };
             };
             default: components["responses"]["Problem"];
@@ -6855,6 +5894,7 @@ export interface operations {
             /** @description Success */
             200: {
                 headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -6880,6 +5920,7 @@ export interface operations {
             /** @description Page sorted by principal_id */
             200: {
                 headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -6910,6 +5951,7 @@ export interface operations {
             /** @description Member registered, or initial receipt replayed */
             201: {
                 headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
                     /** @description Present and true on replay */
                     "Idempotency-Replayed"?: boolean;
                     [name: string]: unknown;
@@ -6944,6 +5986,7 @@ export interface operations {
             /** @description Role changed, or initial receipt replayed after rights are rechecked */
             200: {
                 headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
                     /** @description Present and true on replay */
                     "Idempotency-Replayed"?: boolean;
                     [name: string]: unknown;
@@ -6972,6 +6015,7 @@ export interface operations {
             /** @description Member revoked, or initial receipt replayed after rights are rechecked */
             200: {
                 headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
                     /** @description Present and true on replay */
                     "Idempotency-Replayed"?: boolean;
                     [name: string]: unknown;
@@ -6999,6 +6043,7 @@ export interface operations {
             /** @description Page of events */
             200: {
                 headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7029,6 +6074,7 @@ export interface operations {
             /** @description The events of the range */
             200: {
                 headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
                     /** @description attachment; filename="audit-export.json" */
                     "Content-Disposition"?: string;
                     [name: string]: unknown;
@@ -7067,6 +6113,7 @@ export interface operations {
             /** @description The revocation */
             200: {
                 headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7091,6 +6138,7 @@ export interface operations {
             /** @description Page sorted by identifier */
             200: {
                 headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7197,6 +6245,7 @@ export interface operations {
             /** @description Page sorted by identifier */
             200: {
                 headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7232,6 +6281,8 @@ export interface operations {
             /** @description Created */
             201: {
                 headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    "Idempotency-Replayed": components["headers"]["Idempotency-Replayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7257,6 +6308,7 @@ export interface operations {
             /** @description Corpus */
             200: {
                 headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7291,6 +6343,7 @@ export interface operations {
             /** @description Build accepted, or initial receipt replayed */
             202: {
                 headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
                     "Idempotency-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
@@ -7316,6 +6369,7 @@ export interface operations {
             /** @description List harnesses authorized for enrichment */
             200: {
                 headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7350,6 +6404,8 @@ export interface operations {
             /** @description Authorize a signed OCI harness in this organization */
             200: {
                 headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    "Idempotency-Replayed": components["headers"]["Idempotency-Replayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7359,6 +6415,8 @@ export interface operations {
             /** @description Authorize a signed OCI harness in this organization */
             201: {
                 headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    "Idempotency-Replayed": components["headers"]["Idempotency-Replayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7382,6 +6440,7 @@ export interface operations {
             /** @description List the extensions of this build */
             200: {
                 headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7416,6 +6475,8 @@ export interface operations {
             /** @description Run an authorized harness on a build in REVIEW */
             202: {
                 headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    "Idempotency-Replayed": components["headers"]["Idempotency-Replayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7439,6 +6500,7 @@ export interface operations {
             /** @description Read the status of one enrichment */
             200: {
                 headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7465,6 +6527,7 @@ export interface operations {
             /** @description Page, newest first */
             200: {
                 headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7491,6 +6554,7 @@ export interface operations {
             /** @description Build */
             200: {
                 headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7518,6 +6582,8 @@ export interface operations {
             /** @description Canceled, or initial receipt replayed */
             200: {
                 headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    "Idempotency-Replayed": components["headers"]["Idempotency-Replayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7545,6 +6611,7 @@ export interface operations {
             /** @description Build progress, with a heartbeat after 15 seconds of silence. */
             200: {
                 headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7573,6 +6640,7 @@ export interface operations {
             /** @description Bundle */
             200: {
                 headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7607,6 +6675,7 @@ export interface operations {
             /** @description The file as stored; Cache-Control no-store */
             200: {
                 headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7642,6 +6711,8 @@ export interface operations {
             /** @description Bound at the next boot */
             200: {
                 headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    "Idempotency-Replayed": components["headers"]["Idempotency-Replayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7677,6 +6748,8 @@ export interface operations {
             /** @description The version already holds this digest */
             200: {
                 headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    "Idempotency-Replayed": components["headers"]["Idempotency-Replayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7686,6 +6759,8 @@ export interface operations {
             /** @description Published */
             201: {
                 headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    "Idempotency-Replayed": components["headers"]["Idempotency-Replayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7713,6 +6788,7 @@ export interface operations {
             /** @description Page sorted by corpus, then version */
             200: {
                 headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7739,6 +6815,7 @@ export interface operations {
             /** @description Release */
             200: {
                 headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7766,6 +6843,8 @@ export interface operations {
             /** @description Deprecated, or initial receipt replayed */
             200: {
                 headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    "Idempotency-Replayed": components["headers"]["Idempotency-Replayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7790,6 +6869,7 @@ export interface operations {
             /** @description Binding */
             200: {
                 headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7823,6 +6903,8 @@ export interface operations {
             /** @description Binding replaced (or unchanged), or initial receipt replayed */
             200: {
                 headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    "Idempotency-Replayed": components["headers"]["Idempotency-Replayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7852,6 +6934,7 @@ export interface operations {
             /** @description Page sorted by identifier */
             200: {
                 headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -7951,6 +7034,7 @@ export interface operations {
             /** @description Page sorted by alias */
             200: {
                 headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -8143,6 +7227,7 @@ export interface operations {
             /** @description Page sorted by identifier */
             200: {
                 headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -8213,6 +7298,7 @@ export interface operations {
             /** @description Page sorted by identifier */
             200: {
                 headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -8285,6 +7371,7 @@ export interface operations {
             /** @description Aggregates per agent and alias */
             200: {
                 headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -8309,6 +7396,7 @@ export interface operations {
             /** @description Page sorted by identifier */
             200: {
                 headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -8380,6 +7468,7 @@ export interface operations {
             /** @description Page sorted by identifier */
             200: {
                 headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -8450,6 +7539,7 @@ export interface operations {
             /** @description Page sorted by identifier */
             200: {
                 headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -8486,6 +7576,8 @@ export interface operations {
             /** @description Token created. The secret is never returned again */
             201: {
                 headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    "Idempotency-Replayed": components["headers"]["Idempotency-Replayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -8513,6 +7605,8 @@ export interface operations {
             /** @description Token revoked, or initial response replayed */
             200: {
                 headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    "Idempotency-Replayed": components["headers"]["Idempotency-Replayed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -8538,6 +7632,7 @@ export interface operations {
             /** @description Page sorted by identifier */
             200: {
                 headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -8586,6 +7681,7 @@ export interface operations {
             /** @description Team metadata */
             200: {
                 headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -8632,6 +7728,7 @@ export interface operations {
             /** @description Page sorted by principal_id */
             200: {
                 headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -8689,6 +7786,248 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    legacyListUsers: {
+        parameters: {
+            query?: {
+                after?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Page of accounts, sorted by identifier */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["User"][];
+                    };
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+        };
+    };
+    legacyCreateUser: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The same identity, route, key and input replay the first response for 24 hours. With the authority service, each receipt is encrypted with the daily key of its day (ADR 006 §7): a request whose day's key the service does not give answers 503 authority_unavailable before it runs; a replay whose day's key is gone answers 409 idempotency_receipt_unreadable, and the request does not run again. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    display_name: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Account created, or initial response replayed */
+            201: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    "Idempotency-Replayed": components["headers"]["Idempotency-Replayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["User"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    legacyIssueUserToken: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The same identity, route, key and input replay the first response for 24 hours. With the authority service, each receipt is encrypted with the daily key of its day (ADR 006 §7): a request whose day's key the service does not give answers 503 authority_unavailable before it runs; a replay whose day's key is gone answers 409 idempotency_receipt_unreadable, and the request does not run again. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /**
+                     * Format: date-time
+                     * @description Future expiry, at most 365 days.
+                     */
+                    expires_at: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Personal token. Private response, not cacheable */
+            201: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    "Idempotency-Replayed": components["headers"]["Idempotency-Replayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: string;
+                        token: string;
+                        /** Format: date-time */
+                        expires_at: string;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    legacyGetMe: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Current profile */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["User"] & {
+                        agent_id?: string;
+                    };
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    listAgents: {
+        parameters: {
+            query?: {
+                after?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Page sorted by identifier */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TenantAgentPage"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    createAgent: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The same identity, route, key and input replay the first response for 24 hours. With the authority service, each receipt is encrypted with the daily key of its day (ADR 006 §7): a request whose day's key the service does not give answers 503 authority_unavailable before it runs; a replay whose day's key is gone answers 409 idempotency_receipt_unreadable, and the request does not run again. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    name: string;
+                    harness: {
+                        name: string;
+                        version: string;
+                    };
+                    resources: components["schemas"]["Resources"];
+                    /** @default false */
+                    auto_start?: boolean;
+                };
+            };
+        };
+        responses: {
+            202: components["responses"]["AcceptedOperation"];
+            409: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getAgent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Technical state. No private memory */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TenantAgent"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    deleteAgent: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The same identity, route, key and input replay the first response for 24 hours. With the authority service, each receipt is encrypted with the daily key of its day (ADR 006 §7): a request whose day's key the service does not give answers 503 authority_unavailable before it runs; a replay whose day's key is gone answers 409 idempotency_receipt_unreadable, and the request does not run again. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["ResourceID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": Record<string, never>;
+            };
+        };
+        responses: {
+            202: components["responses"]["AcceptedOperation"];
+            default: components["responses"]["Problem"];
+        };
+    };
     listAgentAssignments: {
         parameters: {
             query?: {
@@ -8706,6 +8045,7 @@ export interface operations {
             /** @description Page sorted by identifier */
             200: {
                 headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -8810,6 +8150,581 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    wakeAgent: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The same identity, route, key and input replay the first response for 24 hours. With the authority service, each receipt is encrypted with the daily key of its day (ADR 006 §7): a request whose day's key the service does not give answers 503 authority_unavailable before it runs; a replay whose day's key is gone answers 409 idempotency_receipt_unreadable, and the request does not run again. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["ResourceID"];
+            };
+            cookie?: never;
+        };
+        requestBody: components["requestBodies"]["EmptyCommand"];
+        responses: {
+            202: components["responses"]["AcceptedOperation"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    sleepAgent: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The same identity, route, key and input replay the first response for 24 hours. With the authority service, each receipt is encrypted with the daily key of its day (ADR 006 §7): a request whose day's key the service does not give answers 503 authority_unavailable before it runs; a replay whose day's key is gone answers 409 idempotency_receipt_unreadable, and the request does not run again. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["ResourceID"];
+            };
+            cookie?: never;
+        };
+        requestBody: components["requestBodies"]["EmptyCommand"];
+        responses: {
+            202: components["responses"]["AcceptedOperation"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getOperation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Current status, distinct from the command's initial receipt */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Operation"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    sendAgentMessage: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The same identity, route, key and input replay the first response for 24 hours. With the authority service, each receipt is encrypted with the daily key of its day (ADR 006 §7): a request whose day's key the service does not give answers 503 authority_unavailable before it runs; a replay whose day's key is gone answers 409 idempotency_receipt_unreadable, and the request does not run again. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["ResourceID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OwnerInstruction"];
+            };
+        };
+        responses: {
+            202: components["responses"]["AcceptedOperation"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listAgentInvocations: {
+        parameters: {
+            query?: {
+                /** @description Last invocation identifier received. */
+                after?: string;
+                /** @description State filter. `failed` and `expired` are disjoint and make up the dead letters. `lost` lists the invocations whose outcome a restore lost and whose rerun has not ended. */
+                state?: "scheduled" | "accepted" | "working" | "completed" | "failed" | "expired" | "canceled" | "lost";
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Page of invocations */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvocationPage"];
+                };
+            };
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    createInvocation: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The same identity, route, key and input replay the first response for 24 hours. With the authority service, each receipt is encrypted with the daily key of its day (ADR 006 §7): a request whose day's key the service does not give answers 503 authority_unavailable before it runs; a replay whose day's key is gone answers 409 idempotency_receipt_unreadable, and the request does not run again. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["ResourceID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InvocationInput"];
+            };
+        };
+        responses: {
+            /** @description Invocation accepted, or initial response replayed */
+            202: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    "Idempotency-Replayed"?: boolean;
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Invocation"];
+                };
+            };
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getQueueStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Queue status */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QueueStatus"];
+                };
+            };
+            403: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    setQueueLimits: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The same identity, route, key and input replay the first response for 24 hours. With the authority service, each receipt is encrypted with the daily key of its day (ADR 006 §7): a request whose day's key the service does not give answers 503 authority_unavailable before it runs; a replay whose day's key is gone answers 409 idempotency_receipt_unreadable, and the request does not run again. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QueueLimits"];
+            };
+        };
+        responses: {
+            /** @description Limits saved, or initial response replayed */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    "Idempotency-Replayed"?: boolean;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QueueLimits"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getInvocation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Invocation */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Invocation"];
+                };
+            };
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    cancelInvocation: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The same identity, route, key and input replay the first response for 24 hours. With the authority service, each receipt is encrypted with the daily key of its day (ADR 006 §7): a request whose day's key the service does not give answers 503 authority_unavailable before it runs; a replay whose day's key is gone answers 409 idempotency_receipt_unreadable, and the request does not run again. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["ResourceID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Invocation canceled, or initial response replayed */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    "Idempotency-Replayed"?: boolean;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Invocation"];
+                };
+            };
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    replayInvocation: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The same identity, route, key and input replay the first response for 24 hours. With the authority service, each receipt is encrypted with the daily key of its day (ADR 006 §7): a request whose day's key the service does not give answers 503 authority_unavailable before it runs; a replay whose day's key is gone answers 409 idempotency_receipt_unreadable, and the request does not run again. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["ResourceID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description New delivery window from now. Without it the deadline is kept. */
+                    ttl_seconds?: number;
+                };
+            };
+        };
+        responses: {
+            /** @description The invocation is queued again, or the initial response replayed */
+            202: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    "Idempotency-Replayed"?: boolean;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Invocation"];
+                };
+            };
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    setAgentIdlePolicy: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The same identity, route, key and input replay the first response for 24 hours. With the authority service, each receipt is encrypted with the daily key of its day (ADR 006 §7): a request whose day's key the service does not give answers 503 authority_unavailable before it runs; a replay whose day's key is gone answers 409 idempotency_receipt_unreadable, and the request does not run again. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["ResourceID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description 0 disables. Otherwise at least 60. */
+                    idle_timeout_seconds: number;
+                };
+            };
+        };
+        responses: {
+            /** @description Policy saved, or initial response replayed */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    "Idempotency-Replayed": components["headers"]["Idempotency-Replayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        agent_id?: string;
+                        idle_timeout_seconds?: number;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    pinAgentRelease: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The same identity, route, key and input replay the first response for 24 hours. With the authority service, each receipt is encrypted with the daily key of its day (ADR 006 §7): a request whose day's key the service does not give answers 503 authority_unavailable before it runs; a replay whose day's key is gone answers 409 idempotency_receipt_unreadable, and the request does not run again. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["ResourceID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    harness: components["schemas"]["HarnessReference"];
+                };
+            };
+        };
+        responses: {
+            /** @description Release pinned (or already pinned), or initial response replayed */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    "Idempotency-Replayed": components["headers"]["Idempotency-Replayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        agent_id: string;
+                        harness: components["schemas"]["HarnessReference"];
+                        previous: components["schemas"]["HarnessReference"];
+                        /** @enum {string} */
+                        applies: "next_boot";
+                    };
+                };
+            };
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getAgentDirectoryEntry: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Description and publication state */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DirectoryEntry"];
+                };
+            };
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    setAgentDirectoryEntry: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The same identity, route, key and input replay the first response for 24 hours. With the authority service, each receipt is encrypted with the daily key of its day (ADR 006 §7): a request whose day's key the service does not give answers 503 authority_unavailable before it runs; a replay whose day's key is gone answers 409 idempotency_receipt_unreadable, and the request does not run again. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["ResourceID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DirectoryProfile"];
+            };
+        };
+        responses: {
+            /** @description Description recorded (or unchanged), or initial response replayed */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    "Idempotency-Replayed": components["headers"]["Idempotency-Replayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DirectoryEntry"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getAgentCapabilities: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Capability catalog */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentCapabilities"];
+                };
+            };
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    setAgentCapabilities: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The same identity, route, key and input replay the first response for 24 hours. With the authority service, each receipt is encrypted with the daily key of its day (ADR 006 §7): a request whose day's key the service does not give answers 503 authority_unavailable before it runs; a replay whose day's key is gone answers 409 idempotency_receipt_unreadable, and the request does not run again. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["ResourceID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CapabilityPolicy"];
+            };
+        };
+        responses: {
+            /** @description Policy set (the catalog after it), or initial response replayed */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    "Idempotency-Replayed": components["headers"]["Idempotency-Replayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentCapabilities"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getAgentInboundPolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Inbound policy */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InboundPolicy"];
+                };
+            };
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    setAgentInboundPolicy: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The same identity, route, key and input replay the first response for 24 hours. With the authority service, each receipt is encrypted with the daily key of its day (ADR 006 §7): a request whose day's key the service does not give answers 503 authority_unavailable before it runs; a replay whose day's key is gone answers 409 idempotency_receipt_unreadable, and the request does not run again. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["ResourceID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    mode: "auto" | "manual";
+                };
+            };
+        };
+        responses: {
+            /** @description Policy recorded (or unchanged), or initial response replayed */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    "Idempotency-Replayed": components["headers"]["Idempotency-Replayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InboundPolicy"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
     explainCommunication: {
         parameters: {
             query?: never;
@@ -8825,28 +8740,281 @@ export interface operations {
             /** @description Consent, authorization, directory and delivery observations */
             200: {
                 headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        request_id: string;
-                        state: string;
-                        directory: string;
-                        visible_at_submission: boolean;
-                        mandate_current: boolean;
-                        /** @enum {string} */
-                        consent: "automatic" | "pending" | "accepted" | "declined" | "ended";
-                        delivery: string;
-                        attempts: number;
-                        reply_delivery: string;
-                        /** Format: date-time */
-                        expires_at: string;
-                        /** Format: date-time */
-                        observed_at: string;
-                        next_check: string;
-                    };
+                    "application/json": components["schemas"]["CommunicationDiagnostics"];
                 };
             };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listHeldRequests: {
+        parameters: {
+            query?: {
+                /** @description Last request id received. */
+                after?: string;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Page sorted by deadline, then id */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HeldRequestPage"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    acceptHeldRequest: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The same identity, route, key and input replay the first response for 24 hours. With the authority service, each receipt is encrypted with the daily key of its day (ADR 006 §7): a request whose day's key the service does not give answers 503 authority_unavailable before it runs; a replay whose day's key is gone answers 409 idempotency_receipt_unreadable, and the request does not run again. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["ResourceID"];
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: components["requestBodies"]["EmptyCommand"];
+        responses: {
+            200: components["responses"]["RequestDecision"];
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    declineHeldRequest: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The same identity, route, key and input replay the first response for 24 hours. With the authority service, each receipt is encrypted with the daily key of its day (ADR 006 §7): a request whose day's key the service does not give answers 503 authority_unavailable before it runs; a replay whose day's key is gone answers 409 idempotency_receipt_unreadable, and the request does not run again. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["ResourceID"];
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: components["requestBodies"]["EmptyCommand"];
+        responses: {
+            200: components["responses"]["RequestDecision"];
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    uploadAttachment: {
+        parameters: {
+            query?: {
+                ttl_seconds?: number;
+            };
+            header: {
+                /** @description The same identity, route, key and input replay the first response for 24 hours. With the authority service, each receipt is encrypted with the daily key of its day (ADR 006 §7): a request whose day's key the service does not give answers 503 authority_unavailable before it runs; a replay whose day's key is gone answers 409 idempotency_receipt_unreadable, and the request does not run again. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /** @description File name in percent-encoded UTF-8. Must not contain `/`, `\` or control characters, and must not be `.` or `..`. At most 200 bytes once decoded. */
+                "X-Attachment-Name": string;
+                /** @description Expected digest. A received file that differs is rejected (400) and not stored. */
+                "X-Content-SHA256"?: string;
+            };
+            path: {
+                id: components["parameters"]["ResourceID"];
+            };
+            cookie?: never;
+        };
+        /** @description The file's bytes, 8 MiB at most, refused from Content-Length before they are read: send a complete body, not a stream. Content-Type is the file's media type, any lowercase `type/subtype`; its parameters (charset, etc.) are not kept. Without one: 415 media_type_required. */
+        requestBody: {
+            content: {
+                "*/*": string;
+            };
+        };
+        responses: {
+            /** @description File stored, or initial response replayed (same key, same content) */
+            201: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    "Idempotency-Replayed"?: boolean;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Attachment"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            415: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getAttachment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description File */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Attachment"];
+                };
+            };
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    deleteAttachment: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The same identity, route, key and input replay the first response for 24 hours. With the authority service, each receipt is encrypted with the daily key of its day (ADR 006 §7): a request whose day's key the service does not give answers 503 authority_unavailable before it runs; a replay whose day's key is gone answers 409 idempotency_receipt_unreadable, and the request does not run again. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["ResourceID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description File deleted, or initial response replayed */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    "Idempotency-Replayed"?: boolean;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Attachment"];
+                };
+            };
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    createAttachmentLink: {
+        parameters: {
+            query?: {
+                /** @description How long the link works. */
+                ttl_seconds?: number;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A link to GET without credentials until expires_at */
+            201: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DownloadLink"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    createInvocationResultLink: {
+        parameters: {
+            query?: {
+                /** @description How long the link works. */
+                ttl_seconds?: number;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A link to GET without credentials until expires_at */
+            201: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DownloadLink"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    openDownload: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The file, with its media type, or the result as application/json. Content-Disposition attachment with the file name, X-Content-SHA256, Referrer-Policy no-referrer, Cache-Control no-store. */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    "X-Content-SHA256"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": string;
+                };
+            };
+            404: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };
@@ -8893,6 +9061,250 @@ export interface operations {
             404: components["responses"]["Problem"];
             429: components["responses"]["Problem"];
             503: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getInvocationResult: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description JSON result from the harness */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvocationResult"];
+                };
+            };
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getOperationResult: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description JSON result from the harness. It is not part of the technical status visible to an administrator. */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvocationResult"];
+                };
+            };
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    legacyGetMessagingSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Current settings */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MessagingSettings"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    legacySetMessagingSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MessagingSettings"];
+            };
+        };
+        responses: {
+            /** @description Settings saved */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MessagingSettings"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    legacyListInbox: {
+        parameters: {
+            query?: {
+                after?: string;
+                limit?: number;
+                state?: components["schemas"]["RequestState"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Page of notifications */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["InboxItem"][];
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    legacyGetInboxMessage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Private message */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OwnerMessageView"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    legacyAcceptInboxRequest: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The same identity, route, key and input replay the first response for 24 hours. With the authority service, each receipt is encrypted with the daily key of its day (ADR 006 §7): a request whose day's key the service does not give answers 503 authority_unavailable before it runs; a replay whose day's key is gone answers 409 idempotency_receipt_unreadable, and the request does not run again. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["ResourceID"];
+            };
+            cookie?: never;
+        };
+        requestBody: components["requestBodies"]["EmptyCommand"];
+        responses: {
+            200: components["responses"]["RequestDecision"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    legacyDeclineInboxRequest: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The same identity, route, key and input replay the first response for 24 hours. With the authority service, each receipt is encrypted with the daily key of its day (ADR 006 §7): a request whose day's key the service does not give answers 503 authority_unavailable before it runs; a replay whose day's key is gone answers 409 idempotency_receipt_unreadable, and the request does not run again. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["ResourceID"];
+            };
+            cookie?: never;
+        };
+        requestBody: components["requestBodies"]["EmptyCommand"];
+        responses: {
+            200: components["responses"]["RequestDecision"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    legacyGetAgentRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Request and reply available */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequestView"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    legacyCancelAgentRequest: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The same identity, route, key and input replay the first response for 24 hours. With the authority service, each receipt is encrypted with the daily key of its day (ADR 006 §7): a request whose day's key the service does not give answers 503 authority_unavailable before it runs; a replay whose day's key is gone answers 409 idempotency_receipt_unreadable, and the request does not run again. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["ResourceID"];
+            };
+            cookie?: never;
+        };
+        requestBody: components["requestBodies"]["EmptyCommand"];
+        responses: {
+            /** @description Intent recorded, or initial receipt replayed */
+            202: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    "Retry-After"?: 1;
+                    "Idempotency-Replayed"?: boolean;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        request_id: string;
+                        /** @constant */
+                        status: "PENDING";
+                    };
+                };
+            };
             default: components["responses"]["Problem"];
         };
     };
