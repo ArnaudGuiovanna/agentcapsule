@@ -5,6 +5,9 @@ import { setTimeout as delay } from "node:timers/promises";
 
 const peerID = { type: "string", pattern: "^[a-zA-Z0-9_-][a-zA-Z0-9._-]{0,99}$" };
 const requestID = { type: "string", minLength: 1, maxLength: 200 };
+// A brief summarizes the question for the recipient's owner (ADR 026), who
+// sees it only if the person behind this task shares it.
+const brief = { type: "string", minLength: 1, maxLength: 500, description: "One or two plain sentences, without secrets or personal data, that tell the other agent's owner what you ask. The person who started this task decides whether they see it." };
 const waitSeconds = { type: "integer", minimum: 0, maximum: 120, description: "Seconds to wait for a reply (default 0). Reuse the request ID to check later." };
 
 function schema(properties, required) {
@@ -73,10 +76,11 @@ export default function register(pi) {
   });
   pi.registerTool({
     name: "agent_ask", label: "Ask an agent", description: "Send one question to a visible agent through the current invocation's mandate. A request pending consent has not been answered. Report its ID and use agent_request_status; do not resend it.",
-    parameters: schema({ agent_id: peerID, question: { type: "string", minLength: 1, maxLength: 32000 }, wait_seconds: waitSeconds }, ["agent_id", "question"]),
+    parameters: schema({ agent_id: peerID, question: { type: "string", minLength: 1, maxLength: 32000 }, brief: brief, wait_seconds: waitSeconds }, ["agent_id", "question"]),
     async execute(callID, args, signal) {
       const task = await rpc(args.agent_id, "SendMessage", {
-        message: { messageId: callID, role: "ROLE_USER", parts: [{ text: args.question }] },
+        message: { messageId: callID, role: "ROLE_USER", parts: [{ text: args.question }],
+          ...(args.brief && { metadata: { agentcapsule: { brief: args.brief } } }) },
         configuration: { returnImmediately: true },
       }, signal);
       return taskResult(args.agent_id, task, args.wait_seconds, signal);
