@@ -136,6 +136,13 @@ func TestApplicationBackendListsItsActivations(t *testing.T) {
 	}
 	list(other["backend"], "", 404)
 	list(other["backend"], "?invitation_id="+aliceInvitation.ID, 404)
+	// One activation of another application is a foreign resource too.
+	if r := call(t, f.server, "GET", app+"/activations/"+alice.ID, other["backend"], "", ""); r.Code != 404 {
+		t.Fatal("another application's backend reads an activation", r.Code, r.Body.String())
+	}
+	if r := call(t, f.server, "PUT", app+"/activations/"+alice.ID, other["backend"], "foreign-sync", `{"version":5}`); r.Code != 404 {
+		t.Fatal("another application's backend syncs an activation", r.Code, r.Body.String())
+	}
 	listAt("/v1/applications/app_unknown", backend, "", 404)
 	// A member of the application, the operator, a technical account: 403.
 	// The other organization's owner: 404. A revoked backend token: 401.

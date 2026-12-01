@@ -411,8 +411,16 @@ func authorizeAppSync(ctx context.Context, tx pgx.Tx, p Principal, appID string)
 		_, err := authorizeMemberMutation(ctx, tx, p)
 		return err
 	}
-	if !tenantBound(p) || p.ID != appID {
+	if !tenantBound(p) {
 		return ErrForbidden
+	}
+	if p.ID != appID {
+		// Another application's backend: this application's activations are
+		// foreign resources (docs/api/applications.md).
+		if _, err := authorizeTenant(ctx, tx, p, "application:sync"); err != nil {
+			return err
+		}
+		return ErrNotFound
 	}
 	var id string
 	if err := tx.QueryRow(ctx, "SELECT id FROM organizations WHERE id=$1 FOR UPDATE", p.TenantID).Scan(&id); err != nil {
