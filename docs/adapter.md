@@ -400,7 +400,14 @@ without Docker.
   that lacks the streaming route can serve the same key through its unary route
   and the adapter encodes the complete response in the requested SSE dialect.
 - An invocation using `stream.output` forwards command stdout as UTF-8 deltas
-  as soon as the command writes it. In server mode, the adapter subscribes to
+  while the command runs. The command never waits for the platform: its output
+  is buffered and sent by the adapter. Text after a pause leaves at once. Text
+  written less than 50 ms after the previous delta joins the next one, so a
+  model that streams token by token sends at most 20 deltas a second, and the
+  4,096 frames of an attempt last minutes of text. After an idle close (60 s
+  without a delta), an unavailable worker or a broken connection, the adapter
+  opens the stream again with its attempt and sends again the deltas the
+  platform did not acknowledge. In server mode, the adapter subscribes to
   the submitted A2A task and forwards its text artifact updates. The invocation
   result remains the command's complete output or the server's final artifacts.
 - **Refusals** carry each API's error shape and status:
@@ -457,8 +464,8 @@ without Docker.
 
 | Check | What it shows |
 |---|---|
-| `go test ./internal/agentadapter` | The protocol side: acknowledgment, order, replay, files, revocation, the real command runner. The endpoint side: forwarding, alias mapping, native streams and unary fallback, the error shapes of both APIs. The A2A side, driven by the official A2A Go SDK (v2.8.0): cards and discovery, a request followed from consent to its reply, a blocking message, outcomes without a reply, and every refusal. Server agents, built with the SDK's server: answers, failures and requests for input, a real server process supervised through a crash and a restart, and a server agent that asks another agent over A2A while it answers an invocation. |
-| `scripts/verify-adapter.py` | The official OpenAI and Anthropic Python SDKs (pinned in `scripts/adapter-sdk-requirements.txt`), with and without streaming, with tools, through the endpoint and the platform's gateway code to a real provider (a local Ollama serves both APIs). Then an unmodified agent answers an invocation from an attached file. With `--pi`, Pi does the same through both APIs and keeps its session across invocations. |
+| `go test ./internal/agentadapter` | The protocol side: acknowledgment, order, replay, files, revocation, the real command runner and its output stream through the real channel handler (opened again after an idle close or a failed chunk, unacknowledged deltas sent again, paced, never holding the command). The endpoint side: forwarding, alias mapping, native streams and unary fallback, the error shapes of both APIs. The A2A side, driven by the official A2A Go SDK (v2.8.0): cards and discovery, a request followed from consent to its reply, a blocking message, outcomes without a reply, and every refusal. Server agents, built with the SDK's server: answers, failures and requests for input, a real server process supervised through a crash and a restart, and a server agent that asks another agent over A2A while it answers an invocation. |
+| `scripts/verify-adapter.py` | The official OpenAI and Anthropic Python SDKs (pinned in `scripts/adapter-sdk-requirements.txt`), with and without streaming, with tools, through the endpoint and the platform's gateway code to a real provider (a local Ollama serves both APIs). Then an unmodified agent answers an invocation from an attached file. With `--pi`, Pi does the same through both APIs and keeps its session across invocations, and streams a slow local provider's tokens through the adapter's output stream to the platform channel's host, each before the provider ends. |
 | `scripts/verify-postgres.py` | The platform side of `/v1/llm/forward`: placement, reservation, settlement, budget refusal, API mismatch. The reads behind the A2A endpoint: cards follow the recipient rules, a request's state is its sender's only, and both cross capsule-init's bridge. The inbound policy an organization sets on an agent. The example A2A agent, against the official SDK's client and server. |
 | `scripts/verify-product-guest.py --adapted-harness` | The example image, adapted, imported and run in a jailed microVM: its SDK reaches a host model through the loopback endpoint, reads an attached file with a tool call, answers again after sleep and wake, and every call is metered. With `--pi-harness`, Pi does the same on a real model and keeps its session across sleep and wake. With `--a2a-harness`, two example A2A agents in their own microVMs: one asks the other over A2A, refused while the other is hidden, answered once it is discoverable under the `auto` policy, and again after it went to sleep, which the request wakes. |
 
