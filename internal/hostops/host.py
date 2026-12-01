@@ -634,7 +634,8 @@ def execute(directory):
                 step("prepare-release", lambda: prepare_release(release, dist, version))
                 if request["action"] in ("rollback", "update"):
                     verifier_release = release if request["from"] == "v0.1.5" and request["action"] == "update" else None
-                    step("backup", lambda: backup(profile, mandatory=True, directory=directory, verifier_release=verifier_release))
+                    step("backup", lambda: backup(profile, mandatory=True, directory=directory, verifier_release=verifier_release,
+                                                  local=bool(request.get("local_backup"))))
                     if "source_activation" in request and not owner:
                         save(transition, {"operation_id":directory.name})
                     if "drain" in fields and "services" not in fields and "configure" not in fields:
@@ -807,7 +808,14 @@ def main(argv, cli_version, *, outer=False, planned_portable=False):
     apply.add_argument("--plan", required=True)
     rollbacks = groups.add_parser("rollback").add_subparsers(dest="sub", required=True)
     rollback_plan = rollbacks.add_parser("plan")
-    rollbacks.add_parser("apply").add_argument("--plan", required=True)
+    rollback_apply = rollbacks.add_parser("apply")
+    rollback_apply.add_argument("--plan", required=True)
+    for p in (plan, rollback_plan):
+        p.add_argument("--local-backup", action="store_true",
+                       help="single-machine test installation: keep this operation's backup on this host")
+    for p in (apply, rollback_apply):
+        # The plan decides; accepted here only to explain that.
+        p.add_argument("--local-backup", action="store_true", help=argparse.SUPPRESS)
     for p in (install, plan):
         p.add_argument("--allow-older", action="store_true",
                        help="install a release older than the highest this host has installed")
@@ -900,6 +908,9 @@ def main(argv, cli_version, *, outer=False, planned_portable=False):
         validate_release_direction(planned)
         if planned["action"] != action:
             raise ValueError("plan belongs to a different operation: expected " + action + " plan")
+        if args.local_backup and not planned.get("local_backup"):
+            raise ValueError(f"{args.plan} was planned without --local-backup, and apply cannot change its backup: "
+                             f"run {action} plan --local-backup, then apply that plan")
         if read(directory / "status.json")["state"] == "planned":
             submit(directory)
         return read(directory / "status.json")
@@ -941,6 +952,11 @@ def main(argv, cli_version, *, outer=False, planned_portable=False):
             # An empty host has no record: this CLI's own release is the floor.
             raise ValueError(f"release {version} is older than this CLI ({cli_version}); "
                              "pass --allow-older to install it anyway")
+        if getattr(args, "local_backup", False):
+            refusal = local_backup_refusal(profile)
+            if refusal:
+                raise ValueError(refusal)
+            request["local_backup"] = True
         validate_release_floor(request)
         if action in ("update", "rollback"):
             request["source_activation"] = activation_generation()
@@ -958,6 +974,8 @@ def main(argv, cli_version, *, outer=False, planned_portable=False):
             save(directory / "request.json",request)
             write_file(directory / "helper.py", HELPER_SOURCE)
             details=stage(request, manifest_only=True) if action in ("update","install","rollback") else {}
+            if action in ("update", "rollback"):
+                details.update(backup_scope(request.get("local_backup")))
             state(directory, state="planned", action=request["action"], target=request.get("version"), **details,
                   installed=current(), services_started=False, invocation_verified=False,
                   off_host_backup_verified=False, phases=phases(request["action"]) + (["invocation"] if request.get("verify_starter") else []))
