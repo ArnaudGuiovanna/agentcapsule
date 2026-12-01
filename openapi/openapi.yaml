@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Agent Capsule API — organizations, accounts, agents and private exchanges
-  version: "0.1.19"
+  version: "0.1.20"
   description: >-
     Platform administration of organizations, identity, members and teams
     through signed delegation, plus the legacy accounts and agents API. The
