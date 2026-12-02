@@ -664,6 +664,10 @@ def execute(directory):
                     raise
                 if request["action"] != "rollback":
                     step("configure", lambda: configure(profile, version, request["action"] == "install"))
+                if request["action"] in ("update", "rollback"):
+                    # The worker and its helper are stopped: worker.json
+                    # takes the active release's guest and VMM.
+                    step("guest", lambda: follow_release_guest(directory, release))
                 step("services", lambda: start_services(profile))
                 step("invocation", lambda: smoke(profile, directory))
                 if request["action"] == "install":
@@ -1029,13 +1033,13 @@ def add_capacity(host):
 
 def phases(action):
     if action == "rollback":
-        return ["verify-release","prepare-release","backup","drain","activate","services","invocation"]
+        return ["verify-release","prepare-release","backup","drain","activate","guest","services","invocation"]
     if action not in ("install","update"):
         return [action]
     steps = ["verify-release","prepare-release"]
     if action == "update":
         steps += ["backup","drain"]
-    steps += ["dependencies","activate","configure","services","invocation"]
+    steps += ["dependencies","activate","configure"] + (["guest"] if action == "update" else []) + ["services","invocation"]
     return steps + (["backup","enrollment"] if action == "install" else [])
 
 

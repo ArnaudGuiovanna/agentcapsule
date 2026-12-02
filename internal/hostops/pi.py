@@ -67,9 +67,14 @@ def enable_pi(repository):
         old = cfgpath.read_bytes()
         cfg = json.loads(old)
         builder = pi_worker_settings(cfg, catalog, keypath, repository)
+        # pi-linux@<release> is the release's guest, which the worker offers
+        # beside the pair its agents were created with (an update offers it;
+        # an update by an older helper did not). Its approval is immutable.
+        guest = release_guest(dist)
+        offer_release_guest(cfg, guest, vmm=False)
         image = {"reference":"pi-linux@" + catalog["release"][1:],
-                 "kernel_digest":"sha256:" + cfg["kernel"]["sha256"],
-                 "initrd_digest":"sha256:" + cfg["initrd"]["sha256"], "features":["corpus.mount"]}
+                 "kernel_digest":"sha256:" + guest["kernel"]["sha256"],
+                 "initrd_digest":"sha256:" + guest["initrd"]["sha256"], "features":["corpus.mount"]}
         if not keypath.exists() or keypath.read_bytes() != pem:
             write_file(keypath, pem, 0o644)
         if json.loads(old) != cfg:

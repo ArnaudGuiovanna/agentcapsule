@@ -583,6 +583,83 @@ def service_environment(p):
     environment_file(ETC/"admin.env",dict(AGENTCAPSULE_DATABASE_URL=db_env(p)["AGENTCAPSULE_DATABASE_URL"]))
 
 
+# The guest and the VMM of a release (ADR 025, "Delivering the guest to an
+# installation"). An agent boots the kernel and initrd pair it is pinned to:
+# its system image's, or the worker's default pair for an agent without one,
+# whose built-in harness release is that initrd. The worker keeps a verified
+# copy of each pair under its runtime root and refuses another file under the
+# same name. So an update keeps the default pair and offers the release's
+# pair in system_images; a rollout moves agents to it. Firecracker and the
+# jailer serve every VM: the worker takes the release's.
+GUEST_FILES=(("kernel","vmlinux"),("initrd","product.initrd"),("firecracker","firecracker"),("jailer","jailer"))
+# The helper's pinned jailer and Firecracker (agentcapsule-worker-helper -state).
+HELPER_BIN=Path("/var/lib/agentcapsule/vmm/bin")
+
+
+def release_guest(release):
+    # By the digests of the extracted release's bundle.json, which
+    # verify_release_files checked against the signed manifest.
+    digests=read(release/"bundle.json")["sha256"]
+    return {name:dict(path=str(release/file),sha256=digests[file]) for name,file in GUEST_FILES}
+
+
+def same_pair(image,files):
+    return (image["kernel"]["sha256"],image["initrd"]["sha256"])==(files["kernel"]["sha256"],files["initrd"]["sha256"])
+
+
+def offer_release_guest(cfg,files,vmm=True):
+    """Make the release's kernel and initrd a pair the worker offers: the
+    default pair when the digests are the same, else an entry of
+    system_images, which then names the release's files. Pairs offered
+    before stay. With vmm, Firecracker and the jailer become the release's."""
+    pair=dict(kernel=files["kernel"],initrd=files["initrd"])
+    if same_pair(cfg,files):
+        cfg.update(pair)
+    else:
+        images=cfg.get("system_images") or []
+        for i,image in enumerate(images):
+            if same_pair(image,files):
+                images[i]=pair
+                break
+        else:
+            images.append(pair)
+        cfg["system_images"]=images
+    if vmm:
+        cfg["firecracker"],cfg["jailer"]=files["firecracker"],files["jailer"]
+    return cfg
+
+
+def guest_settings(cfg):
+    return {**{name:cfg.get(name) for name,_ in GUEST_FILES},"system_images":cfg.get("system_images") or []}
+
+
+def follow_release_guest(directory,release):
+    """The guest phase of an update or a rollback, with the worker and its
+    helper stopped: worker.json takes the release's guest and VMM. A pinned
+    copy of another Firecracker or jailer goes; the helper, or a root worker,
+    copies the configured file at its next start. Running VMs keep the copy
+    in their jail. The operation records the settings before and after."""
+    path=ETC/"worker.json"
+    first=directory/"guest-before.json"
+    raw=path.read_bytes()
+    if not first.is_file():
+        save(first,guest_settings(json.loads(raw)))
+    cfg=offer_release_guest(json.loads(raw),release_guest(release))
+    if cfg!=json.loads(raw):
+        st=path.stat()
+        write_file(path,(json.dumps(cfg,sort_keys=True,indent=2)+"\n").encode(),stat.S_IMODE(st.st_mode),owner=(st.st_uid,st.st_gid))
+    removed=[]
+    for name in ("firecracker","jailer"):
+        for copy in (HELPER_BIN/name,Path(cfg["root"])/"bin"/name):
+            if copy.is_file() and not copy.is_symlink() and sha(copy)!=cfg[name]["sha256"]:
+                copy.unlink()
+                removed.append(str(copy))
+    guest=dict(before=read(first),after=guest_settings(cfg))
+    if removed:
+        guest["repinned"]=removed
+    return {"guest":guest}
+
+
 def configure(p,version,initial):
     service_dsns(p)  # an external database names each service's role, or nothing changes
     configure_system()
@@ -641,9 +718,7 @@ def configure(p,version,initial):
     config_path=ETC/"worker.json"
     if initial and not config_path.exists():
         cfg=read(ACTIVE/"config/worker.json")
-        artifact=ACTIVE.resolve()
-        for name,file in [("initrd","product.initrd"),("firecracker","firecracker"),("jailer","jailer"),("kernel","vmlinux")]:
-            cfg[name]={"path":str(artifact/file),"sha256":read(artifact/"bundle.json")["sha256"][file]}
+        cfg.update(release_guest(ACTIVE.resolve()))
         cfg.update(host_id=p["host_id"],max_active=p["max_active"],metrics_listen="127.0.0.1:9465",
                    provisioning=dict(first_uid=p["first_uid"],last_uid=p["last_uid"]),
                    authority=dict(pins,socket="/run/agentcapsule-authority/worker.sock"),

@@ -89,6 +89,23 @@ class HostCapacityTests(unittest.TestCase):
         self.assertEqual(shown["vms_that_fit"], 4)
         self.assertEqual(self.capacity(sub="show", vm_vcpus=1, vm_memory_mib=512)["vms_that_fit"], 12)
 
+    def test_set_max_active_keeps_the_guest_the_worker_boots(self):
+        # The guest an update gave the worker (ADR 025): the default pair,
+        # the pairs it offers beside it, and the VMM.
+        guest = {"kernel": {"path": "/opt/agentcapsule-releases/v0.1.18/vmlinux", "sha256": "a" * 64},
+                 "initrd": {"path": "/opt/agentcapsule-releases/v0.1.18/product.initrd", "sha256": "b" * 64},
+                 "firecracker": {"path": "/opt/agentcapsule-releases/v0.1.22/firecracker", "sha256": "c" * 64},
+                 "jailer": {"path": "/opt/agentcapsule-releases/v0.1.22/jailer", "sha256": "d" * 64},
+                 "system_images": [{"kernel": {"path": "/opt/agentcapsule-releases/v0.1.22/vmlinux", "sha256": "a" * 64},
+                                    "initrd": {"path": "/opt/agentcapsule-releases/v0.1.22/product.initrd", "sha256": "e" * 64}}]}
+        cfg = json.loads(self.worker.read_text())
+        cfg.update(guest)
+        self.worker.write_text(json.dumps(cfg))
+        self.assertEqual(self.capacity(max_active=3)["state"], "succeeded")
+        after = json.loads(self.worker.read_text())
+        self.assertEqual(after["max_active"], 3)
+        self.assertEqual({k: after[k] for k in guest}, guest)
+
     def test_set_max_active_restarts_the_worker_and_leaves_a_host_operation(self):
         report = self.capacity(max_active=4)
         self.assertEqual(report["state"], "succeeded")
