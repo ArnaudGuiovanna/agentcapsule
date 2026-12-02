@@ -28,7 +28,7 @@ func (c *AgentCatalog) CheckAttachmentUpload(ctx context.Context, p Principal, a
 	if _, err := attachmentTTL(in.TTLSeconds); err != nil {
 		return err
 	}
-	if size == 0 || !wire.ValidAttachmentName(in.Name) || !wire.ValidAttachmentType(in.MediaType) ||
+	if size == 0 || !wire.ValidFileName(in.Name) || !wire.ValidAttachmentType(in.MediaType) ||
 		in.DeclaredSHA256 != "" && !declaredDigest.MatchString(in.DeclaredSHA256) {
 		return ErrInput
 	}

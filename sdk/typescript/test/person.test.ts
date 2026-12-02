@@ -255,7 +255,8 @@ describe("person client routes", () => {
   });
 
   it("refuses an attachment name the API refuses, before sending it", async () => {
-    for (const name of ["", ".", "..", "a/b", "a\\b", "line\nbreak", "x".repeat(201)]) {
+    for (const name of ["", ".", "..", "a/b", "a\\b", "line\nbreak", "x".repeat(201),
+      "invoice\u202efdp.exe", "a\u200bb.txt", "a\u2028b", "x\u0085y", "notes.", "notes ", "CON", "lpt1.txt", "Aux .md"]) {
       await assert.rejects(capsule.uploadAttachment(AGENT, { data: "x", name }), (e: unknown) => e instanceof AgentCapsuleError && e.code === "invalid_argument", JSON.stringify(name));
     }
     await assert.rejects(capsule.uploadAttachment(AGENT, { data: "x" }), (e: unknown) => e instanceof AgentCapsuleError && e.code === "invalid_argument", "a name is required");

@@ -257,9 +257,19 @@ function invocationBody(input: string | InvocationInput): Record<string, unknown
   return body;
 }
 
+/** A Windows device name, with or without an extension: CON, PRN, AUX, NUL, COM1-9, LPT1-9. */
+const DEVICE_NAME = /^(con|prn|aux|nul|com[1-9]|lpt[1-9]) *(\.|$)/i;
+
+/**
+ * A new file's name, as the server checks it (v0.1.22): no character that
+ * changes how the name shows (controls, format characters such as bidi
+ * overrides and zero-width characters, line and paragraph separators), no
+ * trailing dot or space, no Windows device name.
+ */
 function checkAttachmentName(name: unknown): string {
-  if (typeof name !== "string" || name === "" || name === "." || name === ".." || /[/\\\u0000-\u001f\u007f-\u009f]/.test(name) || new TextEncoder().encode(name).length > 200) {
-    throw argument("an attachment name is 1 to 200 bytes of UTF-8, without slash, backslash or control character, and not . or ..");
+  if (typeof name !== "string" || name === "" || name === "." || name === ".." || /[/\\\p{Cc}\p{Cf}\u2028\u2029]/u.test(name) ||
+    /[. ]$/.test(name) || DEVICE_NAME.test(name) || new TextEncoder().encode(name).length > 200) {
+    throw argument("an attachment name is 1 to 200 bytes of UTF-8, without slash, backslash, control or format character, not . or .., not ending with a dot or a space, and not a Windows device name");
   }
   return name;
 }

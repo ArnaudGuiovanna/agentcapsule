@@ -497,6 +497,14 @@ Idempotency-Key: ...
 then `POST /v1/agents/{id}/invocations` with `"attachments": ["att_..."]` (at
 most 8).
 
+The name has at most 200 bytes, no `/`, `\` or control character, and is not
+`.` or `..`. Since v0.1.22, a new name also has no character that changes how
+it shows (bidi controls, zero-width characters, line and paragraph
+separators), does not end with a dot or a space, and is not a Windows device
+name (`CON`, `PRN`, `AUX`, `NUL`, `COM1` to `COM9`, `LPT1` to `LPT9`, with or
+without an extension): 400 `invalid_request`. Names stored before stay
+readable.
+
 | Route | Scope | Condition |
 |---|---|---|
 | `POST /v1/agents/{id}/attachments` | `agent:invoke` | `invoke` assignment (like the invocation) |

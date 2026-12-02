@@ -109,7 +109,9 @@ func (c *AgentCatalog) UploadAttachment(ctx context.Context, p Principal, agentI
 	if err != nil {
 		return APIReceipt{}, err
 	}
-	if len(body) == 0 || !wire.ValidAttachmentName(in.Name) || !wire.ValidAttachmentType(in.MediaType) {
+	// A new name follows the rule of a file a person will see; names stored
+	// before it stay readable (review R1 #3).
+	if len(body) == 0 || !wire.ValidFileName(in.Name) || !wire.ValidAttachmentType(in.MediaType) {
 		return APIReceipt{}, ErrInput
 	}
 	sum := sha256.Sum256(body)

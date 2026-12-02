@@ -4062,7 +4062,7 @@ export interface components {
         ProducedFile: {
             id: string;
             invocation_id: string;
-            /** @description The name the agent gave it: 1 to 200 bytes of UTF-8, without slash, backslash or control character. Show it as text, never as markup. */
+            /** @description The name the agent gave it: 1 to 200 bytes of UTF-8, without slash, backslash, control, format (bidi, zero-width) or line-separator character, not ending with a dot or a space, and not a Windows device name (CON, PRN, AUX, NUL, COM1 to COM9, LPT1 to LPT9). Show it as text, never as markup. */
             name: string;
             /** @description The platform's, from the name's extension; application/octet-stream when unknown. The agent does not choose it. A download serves active content (HTML, XHTML, SVG, XML, JavaScript, CSS) as application/octet-stream. */
             media_type: string;
@@ -9742,7 +9742,7 @@ export interface operations {
             header: {
                 /** @description The same identity, route, key and input replay the first response for 24 hours. With the authority service, each receipt is encrypted with the daily key of its day (ADR 006 §7): a request whose day's key the service does not give answers 503 authority_unavailable before it runs; a replay whose day's key is gone answers 409 idempotency_receipt_unreadable, and the request does not run again. */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
-                /** @description File name in percent-encoded UTF-8. Must not contain `/`, `\` or control characters, and must not be `.` or `..`. At most 200 bytes once decoded. */
+                /** @description File name in percent-encoded UTF-8. Must not contain `/`, `\` or control characters, and must not be `.` or `..`. At most 200 bytes once decoded. Since v0.1.22, a new name also has no format character (bidi controls, zero-width characters), no line or paragraph separator, no trailing dot or space, and is not a Windows device name (CON, PRN, AUX, NUL, COM1-9, LPT1-9, with or without an extension). */
                 "X-Attachment-Name": string;
                 /** @description Expected digest. A received file that differs is rejected (400) and not stored. */
                 "X-Content-SHA256"?: string;

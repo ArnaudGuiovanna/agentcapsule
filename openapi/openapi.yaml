@@ -4146,7 +4146,7 @@ paths:
       parameters:
         - {$ref: '#/components/parameters/ResourceID'}
         - {$ref: '#/components/parameters/IdempotencyKey'}
-        - {name: X-Attachment-Name, in: header, required: true, schema: {type: string, minLength: 1, maxLength: 600}, description: "File name in percent-encoded UTF-8. Must not contain `/`, `\\` or control characters, and must not be `.` or `..`. At most 200 bytes once decoded."}
+        - {name: X-Attachment-Name, in: header, required: true, schema: {type: string, minLength: 1, maxLength: 600}, description: "File name in percent-encoded UTF-8. Must not contain `/`, `\\` or control characters, and must not be `.` or `..`. At most 200 bytes once decoded. Since v0.1.22, a new name also has no format character (bidi controls, zero-width characters), no line or paragraph separator, no trailing dot or space, and is not a Windows device name (CON, PRN, AUX, NUL, COM1-9, LPT1-9, with or without an extension)."}
         - {name: X-Content-SHA256, in: header, required: false, schema: {type: string, pattern: '^[0-9a-f]{64}$'}, description: "Expected digest. A received file that differs is rejected (400) and not stored."}
         - {name: ttl_seconds, in: query, required: false, schema: {type: integer, minimum: 60, maximum: 86400}}
       requestBody:
