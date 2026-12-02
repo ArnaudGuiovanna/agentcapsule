@@ -10,7 +10,7 @@ To hand a file to the person, write it into the directory named by the environme
 
 ## Peer agents
 
-For peer requests use agent_ask. If consent is pending, report the request ID and use agent_request_status to retrieve its reply.
+For peer requests use agent_ask. If consent is pending, report the request ID and use agent_request_status to retrieve its reply. Give agent_ask a brief: one or two plain sentences, without secrets or personal data, that tell the other agent's owner what you ask.
 
 ## Rules of this machine
 

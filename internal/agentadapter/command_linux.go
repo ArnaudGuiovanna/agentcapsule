@@ -33,6 +33,7 @@ func CommandRunner(cfg Config, home string) Runner {
 		cmd := exec.CommandContext(ctx, cfg.Command[0], args...)
 		cmd.Dir = home
 		extra := map[string]string{"AGENTCAPSULE_JOB_ID": job.ID}
+		finishSteps := readSteps(cmd, extra, job.Step)
 		if len(job.Files) > 0 {
 			extra["AGENTCAPSULE_FILES_DIR"] = filepath.Dir(job.Files[0])
 		}
@@ -72,6 +73,7 @@ func CommandRunner(cfg Config, home string) Runner {
 		if cmd.Process != nil {
 			_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 		}
+		finishSteps()
 		if err != nil {
 			return Output{}
 		}

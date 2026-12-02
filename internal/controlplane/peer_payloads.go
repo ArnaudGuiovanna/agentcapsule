@@ -18,6 +18,8 @@ import (
 type admissionPayload struct {
 	transit *Transit
 	body    []byte
+	// brief: the content carries the requesting agent's brief (ADR 026).
+	brief bool
 }
 
 // The private body digest, not a fresh ciphertext ID/nonce, determines replay.
@@ -37,10 +39,16 @@ type peerContent struct {
 	Subject       string           `json:"subject,omitempty"`
 	CorrelationID string           `json:"correlation_id,omitempty"`
 	Payload       wire.PeerPayload `json:"payload"`
+	// Brief is the requesting agent's summary for a person (ADR 026); the
+	// recipient agent does not receive it.
+	Brief string `json:"brief,omitempty"`
 }
 
 func encodePeerContent(content peerContent) ([]byte, error) {
 	if content.Payload.Validate() != nil || !utf8.ValidString(content.Subject) || utf8.RuneCountInString(content.Subject) > 200 || strings.ContainsRune(content.Subject, 0) || len(content.CorrelationID) > 100 {
+		return nil, ErrInput
+	}
+	if content.Brief != "" && !wire.ValidBrief(content.Brief) {
 		return nil, ErrInput
 	}
 	if content.CorrelationID != "" && !catalogName(content.CorrelationID) {
@@ -63,13 +71,13 @@ func (t *Transit) SubmitFromVM(ctx context.Context, caller VMCaller, key string,
 	if in.Payload == nil || in.PayloadRef != "" || in.PayloadHash != ([32]byte{}) {
 		return Receipt{}, ErrInput
 	}
-	body, err := encodePeerContent(peerContent{Subject: in.Subject, CorrelationID: in.CorrelationID, Payload: *in.Payload})
+	body, err := encodePeerContent(peerContent{Subject: in.Subject, CorrelationID: in.CorrelationID, Payload: *in.Payload, Brief: in.Brief})
 	if err != nil {
 		return Receipt{}, err
 	}
 	defer clear(body)
 	input := Submission{RecipientAgentID: in.RecipientAgentID, MandateID: in.MandateID, ExpiresAt: in.ExpiresAt}
-	return t.store.submitPayload(ctx, caller.AgentID, key, input, &caller, &admissionPayload{t, body})
+	return t.store.submitPayload(ctx, caller.AgentID, key, input, &caller, &admissionPayload{transit: t, body: body, brief: in.Brief != ""})
 }
 
 func (t *Transit) ReplyFromVM(ctx context.Context, caller VMCaller, id, key string, in wire.Reply) (Receipt, error) {
@@ -90,7 +98,7 @@ func (t *Transit) ReplyFromVM(ctx context.Context, caller VMCaller, id, key stri
 		return Receipt{}, err
 	}
 	defer clear(body)
-	return t.store.replyPayload(ctx, caller.AgentID, id, key, Reply{Outcome: in.Outcome}, &caller, &admissionPayload{t, body})
+	return t.store.replyPayload(ctx, caller.AgentID, id, key, Reply{Outcome: in.Outcome}, &caller, &admissionPayload{transit: t, body: body})
 }
 
 // Resolve only a current, authorized delivery; all parties are locked in the

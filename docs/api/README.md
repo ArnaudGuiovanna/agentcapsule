@@ -733,7 +733,8 @@ not a problem, such as a proxy's 502 or the plain-text 431 of a header block
 past 16 KiB, has no code: a client handles it by its status.
 
 **Pages.** `GET /v1/agents`, `GET /v1/agents/{id}/invocations`,
-`GET /v1/agents/{id}/held-requests` and
+`GET /v1/agents/{id}/held-requests`, `GET /v1/agents/{id}/received-requests`,
+`GET /v1/sent-requests` and
 `GET /v1/applications/{id}/activations` answer `{"items": [...]}` without a
 cursor. The next page starts after the last item: pass its `id` as `after`
 (its `conversation_id` on `GET /v1/agents/{id}/conversations`).

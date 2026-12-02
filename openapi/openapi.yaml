@@ -3926,6 +3926,206 @@ paths:
         '409': {$ref: '#/components/responses/Problem'}
         '422': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
+  /v1/agents/{id}/received-requests:
+    get:
+      operationId: listReceivedRequests
+      x-since: "v0.1.22"
+      description: >-
+        The requests this agent received from the other agents of the
+        organization, in any state, the newest first (ADR 026). For the
+        agent's owner: whoever holds read_content on it now, with
+        agent:content:read. A role or an assignee that sees the agent without
+        that right gets 403. Each request gives its sender, requested_by, its
+        state and times, brief_status, the brief once its requester shared it,
+        and how far the agent's work went (steps, journal_available). Never
+        the request's text or its reply.
+      security: [{memberOIDC: []}, {delegatedBearer: []}, {serviceBearer: []}]
+      x-agentcapsule-clients: [person]
+      parameters:
+        - {$ref: '#/components/parameters/ResourceID'}
+        - {name: after, in: query, schema: {type: string, maxLength: 100}, description: "Last request id received."}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 100}}
+      responses:
+        '200':
+          description: Page sorted by creation, the newest first
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ReceivedRequestPage'}
+        '400': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+        default: {$ref: '#/components/responses/Problem'}
+  /v1/agents/{id}/received-requests/{request_id}/activity:
+    get:
+      operationId: getReceivedRequestActivity
+      x-since: "v0.1.22"
+      description: >-
+        The agent's work on one request it received (ADR 026): the request's
+        state, the steps of its runs after the step numbered after (tool,
+        phase, outcome, duration, and the path of a file tool, relative to
+        the agent's workspace), steps_truncated past 1,000 steps, and the
+        journal of the workspace's changes and the run's outcome once posted.
+        Never a tool's arguments, a command or a content. Same rights as the
+        list. A live view calls it again with the last seq, at most once a
+        second.
+      security: [{memberOIDC: []}, {delegatedBearer: []}, {serviceBearer: []}]
+      x-agentcapsule-clients: [person]
+      parameters:
+        - {$ref: '#/components/parameters/ResourceID'}
+        - {name: request_id, in: path, required: true, schema: {type: string, minLength: 1, maxLength: 100}}
+        - {name: after, in: query, schema: {type: integer, minimum: 0, default: 0}, description: "Last step seq received."}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 1000, default: 1000}}
+      responses:
+        '200':
+          description: The request's activity
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/RequestActivity'}
+        '400': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+        default: {$ref: '#/components/responses/Problem'}
+  /v1/sent-requests:
+    get:
+      operationId: listSentRequests
+      x-since: "v0.1.22"
+      description: >-
+        The requests the caller's invocations sent to other agents, the newest
+        first (ADR 026): the caller's own only, whatever its role, on the
+        agents it still sees. Metadata (agent:read): the agents, the
+        invocation, the state and times, brief_status and the number of the
+        recipient's steps.
+      security: [{memberOIDC: []}, {delegatedBearer: []}, {serviceBearer: []}]
+      x-agentcapsule-clients: [person]
+      parameters:
+        - {name: agent_id, in: query, schema: {type: string, maxLength: 100}, description: "Only the requests this agent sent."}
+        - {name: after, in: query, schema: {type: string, maxLength: 100}, description: "Last request id received."}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 100}}
+      responses:
+        '200':
+          description: Page sorted by creation, the newest first
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SentRequestPage'}
+        '400': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+        default: {$ref: '#/components/responses/Problem'}
+  /v1/sent-requests/{id}:
+    get:
+      operationId: getSentRequest
+      x-since: "v0.1.22"
+      description: >-
+        One request the caller's invocation sent, with its brief and its
+        reply while kept (reply_reason says why it is gone). Content, under
+        the result's rule (D-02): the requester, with read_content on the
+        sending agent now and agent:content:read. Any other request is 404.
+      security: [{memberOIDC: []}, {delegatedBearer: []}, {serviceBearer: []}]
+      x-agentcapsule-clients: [person]
+      parameters:
+        - {$ref: '#/components/parameters/ResourceID'}
+      responses:
+        '200':
+          description: The sent request
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SentRequest'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+        default: {$ref: '#/components/responses/Problem'}
+  /v1/sent-requests/{id}/activity:
+    get:
+      operationId: getSentRequestActivity
+      x-since: "v0.1.22"
+      description: >-
+        The recipient's progress on a request the caller's invocation sent:
+        its state and the steps of its runs without paths, never the journal
+        of the recipient's workspace (ADR 026). Same rights as the single
+        read.
+      security: [{memberOIDC: []}, {delegatedBearer: []}, {serviceBearer: []}]
+      x-agentcapsule-clients: [person]
+      parameters:
+        - {$ref: '#/components/parameters/ResourceID'}
+        - {name: after, in: query, schema: {type: integer, minimum: 0, default: 0}, description: "Last step seq received."}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 1000, default: 1000}}
+      responses:
+        '200':
+          description: The request's progress
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/RequestActivity'}
+        '400': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+        default: {$ref: '#/components/responses/Problem'}
+  /v1/sent-requests/{id}/share-brief:
+    post:
+      operationId: shareRequestBrief
+      x-since: "v0.1.22"
+      description: >-
+        Shares the request's brief with the recipient's owner: whoever holds
+        read_content on the recipient then reads it (ADR 026). Only the
+        requester, under the single read's rights. It cannot be withdrawn. A
+        request without a brief is 409 invalid_transition. Audited
+        (agent.request_brief_shared, with the request). The initial receipt
+        is kept for the same Idempotency-Key.
+      security: [{memberOIDC: []}, {delegatedBearer: []}, {serviceBearer: []}]
+      x-agentcapsule-clients: [person]
+      parameters:
+        - {$ref: '#/components/parameters/ResourceID'}
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      requestBody: {$ref: '#/components/requestBodies/EmptyCommand'}
+      responses:
+        '200':
+          description: Shared, or initial receipt replayed
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}
+            Idempotency-Replayed: {$ref: '#/components/headers/Idempotency-Replayed'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/BriefShare'}
+        '400': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+        '409': {$ref: '#/components/responses/Problem'}
+        '422': {$ref: '#/components/responses/Problem'}
+        default: {$ref: '#/components/responses/Problem'}
+  /v1/invocations/{id}/share-request-briefs:
+    post:
+      operationId: shareInvocationRequestBriefs
+      x-since: "v0.1.22"
+      description: >-
+        Shares the briefs of every request this invocation's mandate sends,
+        already sent or later, with each recipient's owner (ADR 026). Only
+        the invocation's requester, with read_content on its agent now and
+        agent:content:read; any other invocation is 404. It cannot be
+        withdrawn. Audited (agent.request_briefs_shared, with the
+        invocation). The initial receipt is kept for the same
+        Idempotency-Key.
+      security: [{memberOIDC: []}, {delegatedBearer: []}, {serviceBearer: []}]
+      x-agentcapsule-clients: [person]
+      parameters:
+        - {$ref: '#/components/parameters/ResourceID'}
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      requestBody: {$ref: '#/components/requestBodies/EmptyCommand'}
+      responses:
+        '200':
+          description: Shared, or initial receipt replayed
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}
+            Idempotency-Replayed: {$ref: '#/components/headers/Idempotency-Replayed'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/InvocationBriefShare'}
+        '400': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+        '422': {$ref: '#/components/responses/Problem'}
+        default: {$ref: '#/components/responses/Problem'}
   /v1/agents/{id}/attachments:
     post:
       operationId: uploadAttachment
@@ -5818,6 +6018,8 @@ components:
         requested_by: {type: string, description: "Principal whose invocation granted the sender's mandate, when one did"}
         created_at: {type: string, format: date-time}
         expires_at: {type: string, format: date-time}
+        brief_status: {$ref: '#/components/schemas/BriefStatus'}
+        brief: {type: string, maxLength: 2000, description: "Since v0.1.22. The requesting agent's brief, once its requester shared it, for a caller who holds read_content on the agent (ADR 026)"}
     DirectoryEntry:
       type: object
       required: [agent_id, visible, description, skills, domains, publication]
@@ -6143,7 +6345,7 @@ components:
         subject: {type: string}
         correlation_id: {type: string}
         payload: {$ref: '#/components/schemas/PeerPayload'}
-        reply: {$ref: '#/components/schemas/PeerPayload'}
+        reply: {$ref: '#/components/schemas/ContentResult'}
         lost_at: {type: string, format: date-time, description: "When a restore last lost one of the request's events (ADR 008). The event may have been delivered again since; a request its recipient lost while working on it shows DELIVERING again."}
     AccessRevocations:
       type: array
@@ -6308,6 +6510,111 @@ components:
       description: A page; the next one starts after the last item's id (README, pages).
       properties:
         items: {type: array, items: {$ref: '#/components/schemas/Invocation'}}
+    BriefStatus:
+      type: string
+      enum: [none, private, shared]
+      description: >-
+        Since v0.1.22 (ADR 026): the request carries no brief, a brief its
+        requester has not shared, or a shared one.
+    ReceivedRequest:
+      type: object
+      required: [id, sender_agent_id, state, created_at, expires_at, brief_status, steps, journal_available]
+      properties:
+        id: {type: string}
+        sender_agent_id: {type: string}
+        requested_by: {type: string, description: "Principal whose invocation granted the sender's mandate"}
+        state: {type: string, description: "PENDING_APPROVAL, DELIVERING, PROCESSING, REPLIED, DECLINED, EXPIRED, CANCELED or FAILED"}
+        created_at: {type: string, format: date-time}
+        expires_at: {type: string, format: date-time}
+        decided_at: {type: string, format: date-time, description: "When a person accepted or declined it"}
+        brief_status: {$ref: '#/components/schemas/BriefStatus'}
+        brief: {type: string, maxLength: 2000, description: "Once shared, while the request's content is kept"}
+        steps: {type: integer, minimum: 0, maximum: 1000}
+        last_step_at: {type: string, format: date-time}
+        journal_available: {type: boolean}
+    ReceivedRequestPage:
+      type: object
+      required: [items]
+      description: A page; the next one starts after the last item's id (README, pages).
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/ReceivedRequest'}}
+    SentRequest:
+      type: object
+      required: [id, sender_agent_id, recipient_agent_id, invocation_id, state, created_at, expires_at, brief_status, steps]
+      properties:
+        id: {type: string}
+        sender_agent_id: {type: string}
+        recipient_agent_id: {type: string}
+        invocation_id: {type: string, description: "The invocation whose mandate sent it"}
+        state: {type: string}
+        created_at: {type: string, format: date-time}
+        expires_at: {type: string, format: date-time}
+        decided_at: {type: string, format: date-time}
+        brief_status: {$ref: '#/components/schemas/BriefStatus'}
+        brief: {type: string, maxLength: 2000, description: "The single read only, while the request's content is kept"}
+        steps: {type: integer, minimum: 0, maximum: 1000}
+        last_step_at: {type: string, format: date-time}
+        reply: {$ref: '#/components/schemas/ContentResult'}
+        reply_reason: {type: string, enum: [content_purged, content_revoked], description: "Why a REPLIED request has no reply"}
+    SentRequestPage:
+      type: object
+      required: [items]
+      description: A page; the next one starts after the last item's id (README, pages).
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/SentRequest'}}
+    RequestStep:
+      type: object
+      required: [seq, run, call, tool, phase, at]
+      properties:
+        seq: {type: integer, minimum: 1, maximum: 1000}
+        run: {type: integer, minimum: 1, description: "The run of the recipient's work; a run starts again after a restart"}
+        call: {type: integer, minimum: 1, description: "The tool call in its run; a start and its end share it"}
+        tool: {type: string, enum: [read, write, edit, bash, grep, find, ls, agent_discover, agent_ask, agent_request_status, other]}
+        phase: {type: string, enum: [start, end]}
+        status: {type: string, enum: [ok, error], description: "On end only"}
+        duration_ms: {type: integer, minimum: 0, description: "On end only"}
+        path: {type: string, maxLength: 256, description: "A file tool's path, relative to the agent's workspace; never on the requester's side"}
+        at: {type: string, format: date-time, description: "When the platform received it"}
+    JournalChange:
+      type: object
+      required: [change, path, size_bytes]
+      properties:
+        change: {type: string, enum: [created, modified, deleted]}
+        path: {type: string, maxLength: 256}
+        size_bytes: {type: integer, minimum: 0, description: "After the run, or before it when deleted"}
+    RequestJournal:
+      type: object
+      required: [run, outcome, created, modified, deleted, complete, changes, at]
+      properties:
+        run: {type: integer, minimum: 1}
+        outcome: {type: string, enum: [completed, failed]}
+        created: {type: integer, minimum: 0}
+        modified: {type: integer, minimum: 0}
+        deleted: {type: integer, minimum: 0}
+        complete: {type: boolean, description: "False when a snapshot stopped at its bound or the list was cut"}
+        changes: {type: array, maxItems: 200, items: {$ref: '#/components/schemas/JournalChange'}}
+        at: {type: string, format: date-time}
+    RequestActivity:
+      type: object
+      required: [request_id, state, steps, steps_truncated]
+      properties:
+        request_id: {type: string}
+        state: {type: string}
+        steps: {type: array, items: {$ref: '#/components/schemas/RequestStep'}}
+        steps_truncated: {type: boolean, description: "Steps past 1,000 were refused"}
+        journal: {$ref: '#/components/schemas/RequestJournal'}
+    BriefShare:
+      type: object
+      required: [request_id, brief_status]
+      properties:
+        request_id: {type: string}
+        brief_status: {type: string, enum: [shared]}
+    InvocationBriefShare:
+      type: object
+      required: [invocation_id, share_request_briefs]
+      properties:
+        invocation_id: {type: string}
+        share_request_briefs: {type: boolean, enum: [true]}
     Conversation:
       type: object
       required: [conversation_id, agent_id, invocation_count, first_invocation_id, first_invocation_at, last_invocation_id, last_invocation_at, last_state]

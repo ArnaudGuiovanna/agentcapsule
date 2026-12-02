@@ -235,6 +235,8 @@ jq -n --arg id "$PI2" --arg req "$REQUEST" '{content:[{type:"text",text:("Read t
 
 An invocation ID is printed to stderr when watching text. A manager can run `invocation show INVOCATION_ID` to see requests linked to that invocation. An empty `peer_requests` means that the PaaS has recorded no request under its mandate. Use `invocation list "$PI1" --state failed` to recover an earlier ID.
 
+From v0.1.22, PI1's `agent_ask` attaches a brief to its request. PI2's owner sees it only once the person who invoked PI1 shares it, per request or for the whole invocation. PI2's owner then follows PI2's tool steps on the request, and the journal of the files PI2 created, modified or deleted in its workspace. The person who invoked PI1 follows the request's state, PI2's steps without paths, and the reply. These views are API routes for applications; the CLI has no command for them. [What each side sees](api/agents-assignments.md#requests-between-agents-what-each-side-sees)
+
 ## Choose a context window
 
 The supplied harness uses the `pi-model` alias for incoming peer requests and for direct invocations without a profile. Its defaults are 32,000 context tokens and 1,024 output tokens. The following example stores a local profile in the selected organization context. Choose values supported by the upstream model and its deployment. Pass the profile on each direct invocation that should use those settings. A different alias also needs a model grant for that agent.

@@ -40,6 +40,9 @@ type Job struct {
 	Content []capsuleprotocol.ContentPart
 	Files   []string     // absolute paths of the received files, if any
 	Delta   func(string) // optional incremental invocation output
+	// Step takes the run's steps (ADR 026), if any: the steps descriptor of
+	// a command.
+	Step func(Step)
 	// Outputs is the run's new, empty directory for the files it returns
 	// (ADR 025); empty when the job returns none (a request from another
 	// agent).
@@ -71,6 +74,9 @@ type Engine struct {
 	// running is the job whose command runs now, if any. The A2A endpoint
 	// sends requests to other agents under its mandate, and only then.
 	running atomic.Pointer[runningJob]
+	// workspace is the directory a request's journal covers (ADR 026); the
+	// home when empty.
+	workspace string
 }
 
 // runningJob is what the A2A endpoint needs of the job that runs now.
@@ -553,14 +559,18 @@ func (h *Engine) run1(ctx context.Context, job Job, in input) (Output, error) {
 			job.Content = append(job.Content[:len(job.Content):len(job.Content)], capsuleprotocol.ContentPart{Type: "text", Text: files})
 		}
 	}
+	if kind == "request" {
+		return h.runRequest(ctx, target, job), nil
+	}
 	streams, ok := h.platform.(outputStreams)
-	if !ok || kind != "invocation" {
+	if !ok {
 		return h.run(ctx, job), nil
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	live := startLiveOutput(ctx, streams, target, cancel)
 	job.Delta = live.write
+	job.Step = live.step
 	result := h.run(ctx, job)
 	closeCtx, stop := context.WithTimeout(ctx, 15*time.Second)
 	live.close(closeCtx)

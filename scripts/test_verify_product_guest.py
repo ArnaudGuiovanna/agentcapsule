@@ -31,7 +31,8 @@ class WorkerScenarios(unittest.TestCase):
         self.assertFalse(GUEST.REQUIRED_WORKER & (GUEST.PI_WORKER | GUEST.SLIM_WORKER | GUEST.RCLONE_WORKER | GUEST.FILES_WORKER))
         self.assertEqual(GUEST.FILES_WORKER, {"TestProductWorkerTenantAgentReturnsFiles"})
         self.assertEqual(GUEST.RCLONE_WORKER, {"TestProductWorkerRestoresAgentFromShippedArchiveOnAnotherHost"})
-        self.assertEqual(GUEST.PI_WORKER, {"TestProductWorkerTenantRunsPiOnARealModel", "TestProductPiStreamsBeforeTheProviderFinishes"})
+        self.assertEqual(GUEST.PI_WORKER, {"TestProductWorkerTenantRunsPiOnARealModel", "TestProductPiStreamsBeforeTheProviderFinishes",
+                                           "TestProductPiAgentsShowARequestsBriefStepsAndJournal"})
         self.assertEqual(GUEST.SLIM_WORKER, {"TestProductWorkerTenantAgentsTalkOverSLIM", "TestProductWorkerTenantFlagshipJourney",
                                              "TestProductWorkerDeletionRemovesTheVolumeTheKeyAndTheDirectoryRecord"})
         # The stuck harness's tests need no optional input: every run requires them.

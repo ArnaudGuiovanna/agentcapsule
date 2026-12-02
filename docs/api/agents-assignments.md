@@ -852,7 +852,11 @@ otherwise.
   sending agent, `requested_by` (the person whose invocation granted the
   sender's mandate), and when it was sent and expires. The content is not
   shown: it belongs to `requested_by` (D-02). A request past its deadline or
-  closing is no longer listed.
+  closing is no longer listed. Since v0.1.22, `brief_status` says whether the
+  request carries a brief and whether `requested_by` shared it (`none`,
+  `private`, `shared`); `brief` is its text once shared, for a caller who
+  holds `read_content` on the agent (see
+  [Requests between agents: what each side sees](#requests-between-agents-what-each-side-sees)).
 - `POST /v1/agents/{id}/held-requests/{request_id}/accept` delivers it as
   `auto` would have, still under the sender's mandate.
   `.../decline` refuses it and tells the sender. Both take an empty body and an
@@ -862,6 +866,51 @@ otherwise.
   The same key for the opposite decision is 422. Each decision is audited
   (`agent.request_accepted`, `agent.request_declined`), with the request as
   the audit event's `reference`.
+
+**Requests between agents: what each side sees.** Since v0.1.22
+([ADR 026](../adr/026-request-visibility.md)). The requesting agent may give
+a request a brief, a summary of at most 500 characters stored with its
+encrypted content. Its requester decides whether the recipient's owner reads
+it. The recipient's owner follows the recipient's work; the requester follows
+the requests their invocations sent.
+
+| Route | Who | What |
+|---|---|---|
+| `GET /v1/agents/{id}/received-requests` | the agent's owner: `read_content` on it now, `agent:content:read` | the requests the agent received, the newest first (`after`, `limit` up to 100): sender, `requested_by`, state, times, `brief_status`, the brief once shared, `steps`, `last_step_at`, `journal_available` |
+| `GET /v1/agents/{id}/received-requests/{request_id}/activity` | the same | the request's state, its steps after `after` (a step `seq`; `limit` up to 1,000) with their paths, `steps_truncated`, and the `journal` |
+| `GET /v1/sent-requests` | the requester while it sees the sending agent, `agent:read` | the requests the caller's invocations sent, the newest first (`agent_id`, `after`, `limit` up to 100): agents, `invocation_id`, state, times, `brief_status`, `steps`. The caller's own only, whatever its role |
+| `GET /v1/sent-requests/{id}` | the requester with `read_content` on the sending agent now, `agent:content:read` | the same, its `brief` and its `reply` while kept (`reply_reason` says why it is gone) |
+| `GET /v1/sent-requests/{id}/activity` | the same | the request's state and the recipient's steps **without paths**; never the journal |
+| `POST /v1/sent-requests/{id}/share-brief` | the same | shares the brief with the recipient's owner; 409 `invalid_transition` without a brief. Audited `agent.request_brief_shared` |
+| `POST /v1/invocations/{id}/share-request-briefs` | the invocation's requester with `read_content` on its agent now | shares the briefs of every request the invocation's mandate sends, before or after. Audited `agent.request_briefs_shared` |
+
+- **Sharing** is the requester's explicit decision and cannot be withdrawn.
+  Both share routes take an empty body and an idempotency key. Nobody else
+  shares: not the recipient's owner, not a role. A request without a shared
+  brief shows its owner `brief_status` and nothing of its content.
+- **A step** is a tool call's start or end: `seq` (from 1, per request),
+  `run` (a run starts again after a restart), `call`, `tool`
+  (`read`, `write`, `edit`, `bash`, `grep`, `find`, `ls`, `agent_discover`,
+  `agent_ask`, `agent_request_status`, `other`), `phase` (`start`, `end`),
+  `status` and `duration_ms` on an end, `path` for a file tool (relative to
+  the recipient's workspace), `at` (when the platform received it). Never an
+  argument, a command or a content. A request keeps 1,000 steps; past them,
+  `steps_truncated` is true.
+- **The journal** is what the recipient's run changed in its workspace:
+  `run`, `outcome` (`completed`, `failed`), the counts `created`, `modified`,
+  `deleted`, at most 200 `changes` (`change`, `path`, `size_bytes`) sorted by
+  path, `complete`, `at`. Paths only.
+- **Live.** There is no push for these routes: a view reads the activity
+  again with the last `seq` as `after`, at most once a second. The steps of
+  an invocation's own run are on its event stream (`step` events).
+- **Retention.** The brief goes with the request's content
+  ([ADR 007](../adr/007-delivery-closure-and-priority.md)); shares, steps
+  and the journal with the request's record. They are readable only while
+  the recipient agent is live.
+- **Others.** A role or an assignee that sees the agent without
+  `read_content` gets 403 on the received routes; anyone who cannot see it,
+  404. Any request the caller's invocations did not send is 404 on the sent
+  routes.
 
 **Wake budget (INT-04).** The agents of an organization may wake sleeping
 agents through requests at most `max_peer_wakes_per_hour` times per rolling hour

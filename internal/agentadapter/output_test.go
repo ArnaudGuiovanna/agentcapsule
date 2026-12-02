@@ -36,6 +36,7 @@ type streamHost struct {
 type hostFrame struct {
 	text string
 	at   time.Time
+	step *capsuleprotocol.OutputFrame // a step frame, nil for a delta
 }
 
 func (h *streamHost) Validate(context.Context) error { return nil }
@@ -124,10 +125,14 @@ func (s *hostStream) Append(_ context.Context, frames []capsuleprotocol.OutputFr
 		return "", errors.New("the database is unavailable")
 	}
 	for _, f := range frames {
-		if f.Type != "delta" || f.Seq != int64(len(h.frames))+1 {
+		if f.Seq != int64(len(h.frames))+1 {
 			return capsuleprotocol.StreamInvalid, nil
 		}
-		h.frames = append(h.frames, hostFrame{f.Text, time.Now()})
+		if f.Type == "step" {
+			h.frames = append(h.frames, hostFrame{at: time.Now(), step: &f})
+			continue
+		}
+		h.frames = append(h.frames, hostFrame{text: f.Text, at: time.Now()})
 	}
 	s.last = int64(len(h.frames))
 	return "", nil

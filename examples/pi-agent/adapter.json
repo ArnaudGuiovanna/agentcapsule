@@ -3,5 +3,6 @@
   "command": ["/opt/pi/start"],
   "input": "job-json",
   "timeout_seconds": 3600,
+  "workspace": "workspace",
   "env": {"PI_OFFLINE": "1", "PI_SKIP_VERSION_CHECK": "1", "PI_TELEMETRY": "0"}
 }

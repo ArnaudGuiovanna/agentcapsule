@@ -33,6 +33,10 @@ server has no row.
   metadata only while it still sees the agent through an assignment. Roles
   that read agent metadata (`org_owner`, `org_admin`, `agent_operator`,
   `auditor`) see the metadata of every invocation and file, never the content.
+- **A request's content belongs to its requester** (ADR 026). Its brief
+  reaches the recipient's owner (`read_content` on the recipient) only once
+  the requester shares it. The recipient's owner reads the recipient's steps
+  and workspace journal; the requester reads the steps without paths.
 - **A caller that cannot see an agent learns nothing about it.** It gets 404
   on the agent and on everything under it, as if it did not exist. A caller
   that sees the agent but lacks the right gets 403.
@@ -239,6 +243,13 @@ only its own.
 | `GET /v1/agents/{id}/held-requests` | yes | yes | yes | 403 | yes | yes | 404 | 404 | yes | 404 | 401 | 401 | 400 | yes | 403 |
 | `POST /v1/agents/{id}/held-requests/{request_id}/accept` (a disposable held request) | yes | yes | yes | 403 | yes | yes | 404 | 404 | yes | 404 | 401 | 401 | 400 | yes | 403 |
 | `POST /v1/agents/{id}/held-requests/{request_id}/decline` (a disposable held request) | yes | yes | yes | 403 | yes | yes | 404 | 404 | yes | 404 | 401 | 401 | 400 | yes | 403 |
+| `GET /v1/agents/{id}/received-requests` | 403 | 403 | 403 | 403 | yes | yes | 404 | 404 | 403 | 404 | 401 | 401 | 400 | yes | 403 |
+| `GET /v1/agents/{id}/received-requests/{request_id}/activity` | 403 | 403 | 403 | 403 | yes | yes | 404 | 404 | 403 | 404 | 401 | 401 | 400 | yes | 403 |
+| `GET /v1/sent-requests` (the caller's own only, whatever its role) | filtered | filtered | filtered | filtered | yes | filtered | filtered | filtered | filtered | filtered | 401 | 401 | 400 | yes | 403 |
+| `GET /v1/sent-requests/{id}` (the caller's own, else the user's) | 404 | 404 | 404 | 404 | yes | 404 | 404 | 404 | 404 | 404 | 401 | 401 | 404 | yes | 403 |
+| `GET /v1/sent-requests/{id}/activity` (the caller's own, else the user's) | 404 | 404 | 404 | 404 | yes | 404 | 404 | 404 | 404 | 404 | 401 | 401 | 404 | yes | 403 |
+| `POST /v1/sent-requests/{id}/share-brief` (the caller's own, else the user's) | 404 | 404 | 404 | 404 | yes | 404 | 404 | 404 | 404 | 404 | 401 | 401 | 404 | yes | 403 |
+| `POST /v1/invocations/{id}/share-request-briefs` (the caller's own, else the user's) | 404 | 404 | 404 | 404 | yes | 404 | 404 | 404 | 404 | 404 | 401 | 401 | 404 | yes | 403 |
 | `POST /v1/agents/{id}/attachments` | 403 | 403 | 403 | 403 | yes | yes | 404 | 404 | yes | 404 | 401 | 401 | 404 | yes | 403 |
 | `GET /v1/attachments/{id}` (the caller's own, else the user's) | yes | yes | yes | yes | yes | 404 | 404 | 404 | yes | 404 | 401 | 401 | 404 | yes | 403 |
 | `DELETE /v1/attachments/{id}` (a disposable file of the user, the application member's own for it) | 404 | 404 | 404 | 404 | yes | 404 | 404 | 404 | 404 | 404 | 401 | 401 | 404 | yes | 403 |

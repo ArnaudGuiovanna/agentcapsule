@@ -190,6 +190,7 @@ Strict JSON, unknown fields refused, at most 64 KiB.
 | `model_address` | Loopback address of the model endpoint (default `127.0.0.1:8411`) |
 | `a2a_address` | Loopback address of the A2A endpoint (default `127.0.0.1:8412`) |
 | `timeout_seconds` | Bound of one run, 1 to 86400 (default 3600) |
+| `workspace` | The directory, relative to the agent's home, whose changes a request's journal reports (see [Steps and journal](#steps-and-journal)); the home when absent |
 
 Without `models` or `default_model`, the model name is the alias itself. The
 simplest setup is therefore for the organization to create an alias named after
@@ -242,6 +243,56 @@ and model it chooses.
 - **Requests from other agents** (`request` events) run the same command, and
   the output is the reply. The agent sends requests itself through the A2A
   endpoint, while it answers an invocation.
+- **Steps.** Each run of a command gets a descriptor for its steps, named in
+  `AGENTCAPSULE_STEPS_FD` (see [Steps and journal](#steps-and-journal)).
+
+## Steps and journal
+
+The person who started an invocation, and the owner of an agent that works
+on another agent's request, see what the agent does, never what it handles
+([ADR 026](adr/026-request-visibility.md)).
+
+**Steps.** A command may write one JSON object per line on the descriptor
+`AGENTCAPSULE_STEPS_FD` names (3): the start and the end of each tool call.
+
+```json
+{"call":1,"tool":"write","phase":"start","path":"reports/q3.md"}
+{"call":1,"tool":"write","phase":"end","status":"ok","duration_ms":7,"path":"reports/q3.md"}
+```
+
+| Field | Value |
+|---|---|
+| `call` | The tool call's number in the run, from 1; a start and its end share it |
+| `tool` | `read`, `write`, `edit`, `bash`, `grep`, `find`, `ls`, `agent_discover`, `agent_ask`, `agent_request_status`; any other name becomes `other` |
+| `phase` | `start` or `end` |
+| `status`, `duration_ms` | On `end`: `ok` or `error`, and 0 to 86,400,000 |
+| `path` | For `read`, `write` and `edit` only: the file's path relative to the workspace. A path outside it is dropped |
+
+The adapter reads only these fields: an argument, a command or a content on
+the line is never read. A line over 1 KiB, or past the 1,000th of a run, is
+dropped. Writing nothing is fine: an agent without steps works as before.
+
+- An invocation's steps go on its output stream as `step` frames
+  ([ADR 022](adr/022-native-streaming.md)): `tool.<tool>`, `started`,
+  `done` or `failed`, the path as the label. A step that ends before its
+  start was sent costs one frame; a run sends at most 512. The requester
+  reads them as SSE `step` events.
+- A request's steps go to the platform in batches, at most one call a
+  second, on `/v1/agent-requests/{id}/activity`. The recipient's owner reads
+  them with their paths, the requester without.
+
+**Journal.** Before it runs a request, the adapter notes the workspace's
+regular files (names, sizes, modification times; links are not followed, the
+adapter's own `.agentcapsule` directory is skipped). It keeps that note until
+the work ends, so that a run started again after a restart compares with the
+state before the first run. After the run, it posts the journal before the
+reply: the created, modified and deleted files (at most 200 listed, the
+counts complete) and the run's outcome. Paths only, never content. A
+snapshot stops at 10,000 entries or 32 levels; the journal then says it is
+not complete. Only the recipient's owner reads it.
+
+**Older platforms.** A platform or a guest older than v0.1.22 refuses the
+activity call: the run stops reporting, and the reply goes as before.
 
 ## Read mounted corpora
 
@@ -298,6 +349,11 @@ task, _ := client.GetTask(ctx, &a2a.GetTaskRequest{ID: result.(*a2a.Task).ID})
 - **A message is a request.** `SendMessage` sends the message's text parts,
   and its data parts as JSON parts ([ADR 016](adr/016-content-links-capabilities.md)), to
   the agent through the platform (`/v1/agent-requests`, as any harness does).
+  The message's metadata may carry a brief for a person,
+  `{"agentcapsule":{"brief":"..."}}`: 1 to 500 characters of text, which the
+  recipient's owner reads only once the requester shares it
+  ([ADR 026](adr/026-request-visibility.md)). The recipient agent does not
+  receive it. A brief of another form is refused (`-32602`).
   The task's ID is the request's ID. The request is stored before the call
   answers; it then waits for the recipient side's consent, wakes the recipient
   if it sleeps, and is delivered. Between agents of an organization, consent is

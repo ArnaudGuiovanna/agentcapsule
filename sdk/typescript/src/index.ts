@@ -36,3 +36,6 @@ export {
 } from "./person/follow.js";
 export type * from "./person/types.js";
 export * from "./oidc/index.js";
+// Requests between agents, as each side sees them (ADR 026).
+export { FINAL_REQUEST_STATES } from "./person/requests.js";
+export type * from "./person/requests.js";

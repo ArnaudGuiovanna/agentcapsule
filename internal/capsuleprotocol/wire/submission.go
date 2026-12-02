@@ -15,6 +15,10 @@ type Submission struct {
 	Subject          string       `json:"subject,omitempty"`
 	CorrelationID    string       `json:"correlation_id,omitempty"`
 	Payload          *PeerPayload `json:"payload,omitempty"`
+	// Brief is the requesting agent's summary of the request for a person
+	// (ADR 026): stored with the request's content, shown to the
+	// recipient's owner only once the requester shares it.
+	Brief string `json:"brief,omitempty"`
 }
 type Reply struct {
 	Outcome     string       `json:"outcome"`
