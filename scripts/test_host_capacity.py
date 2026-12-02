@@ -238,6 +238,26 @@ class HostCapacityTests(unittest.TestCase):
         request = self.api["read"](self.state / "operations" / plan["operation_id"] / "request.json")
         self.assertIn("run update plan again", self.api["capacity_drift"](request))
 
+    def test_an_update_takes_the_profile_file_the_installation_was_made_with(self):
+        # The file of an installation made before v0.1.22 leaves storage_mib
+        # out: its profile.json holds that release's default, 8192, not 32768.
+        original = self.root / "platform.json"
+        original.write_text(json.dumps({"api_name": "agents.example"}))
+        def plan(action, installed, version):
+            with patch.dict(self.api, current=lambda: installed, stage=lambda *_, **__: {}, launch=lambda directory: None):
+                return self.api["main"]([action, "plan", "--to", version, "--profile", str(original)], "v0.1.22")
+        for action, installed, version in (("update", "v0.1.21", "v0.1.22"), ("rollback", "v0.1.22", "v0.1.21")):
+            with self.subTest(action=action):
+                planned = plan(action, installed, version)
+                self.assertEqual(planned["state"], "planned")
+                request = self.api["read"](self.state / "operations" / planned["operation_id"] / "request.json")
+                self.assertEqual(request["profile"], self.profile)
+        # A file that changes a value is refused, and the error names it.
+        original.write_text(json.dumps({"api_name": "agents.example", "storage_mib": 16384}))
+        with self.assertRaisesRegex(ValueError, "use the installed host profile.*storage_mib"):
+            plan("update", "v0.1.21", "v0.1.22")
+        self.assertEqual(self.api["read"](self.state / "profile.json"), self.profile)
+
 
 if __name__ == "__main__":
     unittest.main()

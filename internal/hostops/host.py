@@ -949,6 +949,10 @@ def main(argv, cli_version, *, outer=False, planned_portable=False):
     else:
         installed = current()
         profile = read(Path(args.profile)) if args.profile else (read(STATE/"profile.json") if (STATE/"profile.json").is_file() else {})
+        if action in ("update", "rollback") and args.profile and isinstance(profile, dict) and (STATE/"profile.json").is_file():
+            # A key the file leaves out keeps the installed value, not a
+            # default that a later release may have changed (storage_mib).
+            profile = {**read(STATE/"profile.json"), **profile}
         if args.offline and not args.to and not re.fullmatch(VERSION, cli_version):
             raise ValueError("--offline requires an explicit release tag")
         version = args.to or (cli_version if re.fullmatch(VERSION, cli_version) and (args.offline or action=="install") else latest())
@@ -960,9 +964,10 @@ def main(argv, cli_version, *, outer=False, planned_portable=False):
         if action in ("update", "rollback"):
             validate_release_direction({"version":version, "from":installed, "action":action})
             installed_profile = read(STATE/"profile.json")
-            if any(installed_profile.get(k) != v for k,v in profile.items()
-                   if action == "rollback" or k not in ("pgbackrest_config","rclone_config")):
-                raise ValueError("use the installed host profile")
+            changed = sorted(k for k,v in profile.items() if installed_profile.get(k) != v and
+                             (action == "rollback" or k not in ("pgbackrest_config","rclone_config")))
+            if changed:
+                raise ValueError("use the installed host profile: the given profile changes " + ", ".join(changed))
         request = {"action": action, "version":version, "from":None if action=="install" else installed, "profile":profile,
                    "development_key":str(Path(args.development_key).resolve()) if args.development_key else None,
                    "offline": str(Path(args.offline).resolve()) if args.offline else None,

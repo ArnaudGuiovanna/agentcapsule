@@ -133,6 +133,12 @@ authority recovery material independently. [Recovery](recovery.md)
 the values of its profile; change them with `host capacity set`, never by
 an update.
 
+`update plan` and `rollback plan` use the installed profile. With
+`--profile FILE`, a key the file leaves out keeps its installed value, so the
+file an installation was made with still works after a default changes. A
+key the file changes is refused, and the error names it. Only an update may
+change `pgbackrest_config` and `rclone_config`.
+
 ### Change the capacity of an installation
 
 Run as root on the host, or with `--ssh USER@HOST`:
