@@ -90,9 +90,10 @@ outcome and available token counts. Summary text remains in the Pi session.
 ## Conversations
 
 A control part can name a conversation: 1 to 64 characters among letters,
-digits, `_` and `-`. Each conversation has its own Pi session and its own
-compaction, separately for each provider and alias. Without a conversation,
-the sessions above continue unchanged. The four profile fields are given
+digits, `_` and `-`. Each conversation has its own Pi session for each
+provider and alias. It has one compaction record, whatever the provider and
+alias: `status` with the conversation reads the latest compaction of any of
+its sessions. Without a conversation, the sessions above continue unchanged. The four profile fields are given
 together or not at all; without them, the default profile applies.
 
 ```json
