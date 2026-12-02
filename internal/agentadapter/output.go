@@ -71,7 +71,9 @@ type liveOutput struct {
 	done    chan struct{}
 
 	// The sender's own state.
-	w        *capsuleprotocol.OutputStreamWriter
+	w *capsuleprotocol.OutputStreamWriter
+	// unwatch stops aborting w when the sender's context ends.
+	unwatch  func() bool
 	attempt  int // the attempt the stream is bound to, 0 before it opened
 	opened   int64
 	unacked  []sentFrame
@@ -175,7 +177,9 @@ func (o *liveOutput) step(s Step) {
 }
 
 // close sends what remains and closes the stream, within ctx, before the
-// outcome is filed: no frame is then dropped by the outcome.
+// outcome is filed: no frame is then dropped by the outcome. Past ctx, the
+// sender stops: its writer is aborted, even in the middle of a frame that
+// the connection no longer takes.
 func (o *liveOutput) close(ctx context.Context) {
 	o.mu.Lock()
 	o.ended = true
@@ -200,6 +204,7 @@ func (o *liveOutput) run(ctx context.Context) {
 	defer close(o.done)
 	defer func() {
 		if o.w != nil {
+			o.unwatch()
 			o.w.Abort()
 		}
 	}()
@@ -207,7 +212,7 @@ func (o *liveOutput) run(ctx context.Context) {
 	timer.Stop()
 	defer timer.Stop()
 	var queue []outItem
-	for {
+	for ctx.Err() == nil {
 		o.mu.Lock()
 		for _, item := range o.written {
 			queue = queued(queue, item)
@@ -247,7 +252,6 @@ func (o *liveOutput) run(ctx context.Context) {
 		}
 		select {
 		case <-ctx.Done():
-			return
 		case <-o.wake:
 		case <-due:
 		case <-closed:
@@ -345,6 +349,10 @@ func (o *liveOutput) connect(ctx context.Context) bool {
 		return false
 	}
 	o.w, o.attempt, o.opened = w, w.Attempt(), w.Seq()
+	// A frame or a close that the connection no longer takes blocks on the
+	// writer's pipe; ending the sender's context aborts the writer, which
+	// ends that write at once.
+	o.unwatch = context.AfterFunc(ctx, w.Abort)
 	go func() {
 		select {
 		case <-w.Canceled():
@@ -392,6 +400,7 @@ func (o *liveOutput) acknowledged() {
 // ends it for the job.
 func (o *liveOutput) lost() {
 	w := o.w
+	o.unwatch()
 	w.Abort()
 	<-w.Done()
 	o.acknowledged()
@@ -429,6 +438,7 @@ func (o *liveOutput) finish(ctx context.Context) bool {
 	reason, _ := w.Close(ctx)
 	o.acknowledged()
 	o.w = nil
+	o.unwatch()
 	w.Abort()
 	if reason == capsuleprotocol.StreamDone || len(o.unacked) == 0 || o.stopped || o.closings > 1 {
 		return false
