@@ -47,7 +47,7 @@ type ProducedFile struct {
 
 func (f ProducedFile) Validate() error {
 	if f.OperationID == "" || len(f.OperationID) > 100 || f.Position < 0 || f.Position >= MaxProducedFiles ||
-		!ValidAttachmentName(f.Name) || f.Size < 1 || f.Size > MaxProducedFileBytes || !sha256Hex.MatchString(f.SHA256) {
+		!ValidFileName(f.Name) || f.Size < 1 || f.Size > MaxProducedFileBytes || !sha256Hex.MatchString(f.SHA256) {
 		return ErrProtocol
 	}
 	return nil
