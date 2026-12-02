@@ -133,6 +133,12 @@ authority recovery material independently. [Recovery](recovery.md)
 the values of its profile; change them with `host capacity set`, never by
 an update.
 
+`update plan` and `rollback plan` use the installed profile. With
+`--profile FILE`, a key the file leaves out keeps its installed value, so the
+file an installation was made with still works after a default changes. A
+key the file changes is refused, and the error names it. Only an update may
+change `pgbackrest_config` and `rclone_config`.
+
 ### Change the capacity of an installation
 
 Run as root on the host, or with `--ssh USER@HOST`:
@@ -143,9 +149,14 @@ sudo agentcapsule host capacity set --max-active 3
 sudo agentcapsule host capacity set --storage-mib 40960
 ```
 
-`show` prints `max_active`, `storage_mib`, the vCPUs and memory the worker
-gives VMs, and how many VMs of a size fit: 2 vCPUs and 2,048 MiB by default,
-the Pi template's, or `--vm-vcpus` and `--vm-memory-mib`.
+`show` prints `max_active`, `storage_mib`, the budget `set` checks against
+(`budget`), and how many VMs of a size fit in it: 2 vCPUs and 2,048 MiB by
+default, the Pi template's, or `--vm-vcpus` and `--vm-memory-mib`. The
+budget is the `provisioning.deployment_vcpus` and `deployment_memory_mib` of
+`worker.json` when they are set. Otherwise it is the CPUs the worker may use
+and the memory available now less 10 % of the host's memory
+(`available_mib`, `reserve_mib`). Without a configured budget, the worker
+itself gives VMs the whole memory available when it starts.
 
 `set` checks each new value, then runs as a host operation, like an update:
 
@@ -155,7 +166,10 @@ the Pi template's, or `--vm-vcpus` and `--vm-memory-mib`.
   `deployment_memory_mib` of `worker.json` when they are set. The operation
   writes `max_active` in `worker.json` and restarts the worker, which reads
   it when it starts and gives it to the planner. Running VMs keep running.
-  If the worker does not start again, the previous `worker.json` is put back.
+  The operation waits up to 2 minutes for that start of the worker to log
+  `maintenance_started`, which it does once it is set up. If the worker
+  exits before, or does not log it in time, the previous `worker.json` is
+  put back.
   The worker measures the available memory when it starts: change
   `max_active` while the agents sleep, or set the provisioning budgets.
 - `--storage-mib N`: at most the size of the file system that holds the
@@ -353,7 +367,11 @@ the rollback plan asks for a coordinated restoration.
 `guest.after` (`kernel`, `initrd`, `firecracker`, `jailer` and
 `system_images`, each with its path and SHA-256), and `guest.repinned`, the
 pinned copies deleted. Use the CLI of the release you update to: an older
-CLI runs an older helper, which has no `guest` phase.
+CLI runs an older helper, which has no `guest` phase. To finish an operation
+that an older CLI started and that failed, resume it with
+`host operation resume host_ID --refresh-helper` from the newer CLI. The
+`guest` phase then runs with the services stopped, and the `services` phase
+and the probe run again after it, even if the older helper had completed them.
 
 ### Back up on the host of a single-machine test installation
 
@@ -445,7 +463,11 @@ reports `binary_rollback_compatible: true` and `database_ledger_verified`.
 The active build must have an authenticated activation receipt. Both signed
 builds must identify the same platform state and authority compatibility epoch,
 server protocol, complete SQL history, host packages, OCI images, service
-definitions, guest kernel, initrd, VMM and jailer. The helper verifies each
+definitions, configuration files, guest kernel, initrd, VMM and jailer. The
+Pi catalog (`config/pi-catalog.json`) is the exception: each release's names
+that release and its packages, and no service reads it. After a rollback,
+`host pi enable` reads the catalog of the release rolled back to, with that
+release's CLI. The helper verifies each
 tag's signing identity and requires the same signing authority across the
 switch. For locally signed development builds, pass `--offline` and
 `--development-key` to the plan. Apply takes its operation ID.

@@ -339,11 +339,19 @@ durably accepted, never processed.
 From v0.1.22, a label groups the person's invocations of an agent into
 conversations that every device of the person lists. `newConversationId()`
 makes a new, unguessable label; pass it as `conversation_id` with each
-message of the conversation.
+message of the conversation. A Pi agent also needs the label in its control
+part, a JSON part before the text: without it, every message continues the
+agent's single default session, whatever its `conversation_id`.
 
 ```ts
 const conversation = newConversationId();
-await client.invoke(agentId, { conversation_id: conversation, content: [{ type: "text", text: "Hello" }] });
+await client.invoke(agentId, {
+  conversation_id: conversation,
+  content: [
+    { type: "json", json: { agentcapsule_pi: { action: "invoke", conversation } } }, // Pi agents only
+    { type: "text", text: "Hello" },
+  ],
+});
 for await (const c of client.listConversations(agentId)) sidebar.add(c.conversation_id, c.last_invocation_at, c.last_state);
 for await (const inv of client.listInvocations(agentId, { conversationId: conversation })) history.add(inv);
 ```
@@ -354,6 +362,12 @@ invocation the person may read, such as the first one's result, and keep it.
 The agent does not receive the label: an agent that keeps one history per
 conversation reads it from the content, as the Pi agent does
 ([Pi conversations](../../examples/pi-agent/README.md#conversations)).
+Conversations are separate histories, not a privacy boundary between
+people: the platform shows a label to its requester alone, but an agent's
+tools may read all it remembers. Pi's can read every conversation's
+session, so every person who may invoke a shared Pi agent can reach all its
+conversations. Only a personal agent keeps a person's conversations from
+others.
 On an older installation, a label, the `conversationId` filter and the
 conversation list raise `FeatureUnavailableError` before sending anything.
 

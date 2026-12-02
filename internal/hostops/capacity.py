@@ -20,9 +20,11 @@ def meminfo():
 
 
 def host_budget(cfg):
-    """The vCPUs and memory the worker gives VMs when it starts: its
+    """The vCPUs and memory that set checks max_active against: the worker's
     configured budgets, otherwise the CPUs it may use and the memory
-    available now, less 10 % of the host's memory kept free."""
+    available now, less 10 % of the host's memory kept free. Without a
+    configured budget, the worker gives VMs the whole memory available when
+    it starts (internal/worker/provisioning_linux.go)."""
     provisioning = cfg.get("provisioning") or {}
     memory = meminfo()
     vcpus = provisioning.get("deployment_vcpus") or len(os.sched_getaffinity(0))
@@ -163,8 +165,7 @@ def apply_capacity(request):
         # platform's planner then (ReportDeploymentHost). Running VMs are
         # adopted again, as on any restart of the worker.
         try:
-            run("systemctl", "restart", "agentcapsule-worker.service")
-            run("systemctl", "is-active", "--quiet", "agentcapsule-worker.service")
+            restart_worker()
         except Exception:
             replace(old)
             run("systemctl", "restart", "agentcapsule-worker.service")

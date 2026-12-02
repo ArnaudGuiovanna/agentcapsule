@@ -12,7 +12,7 @@ agentcapsule install
 agentcapsule host pi enable --corpus-repo ArnaudGuiovanna/compagnon > pi-host.json
 ```
 
-The last command asks for sudo in a local terminal and writes the receipt to the redirected file. For unattended runs, execute it as root or use `--ssh USER@HOST` with noninteractive sudo. It reads the catalog in the installed release, authorizes the two exact package digests from GHCR and allows the named GitHub repository as a corpus source. It configures the builder and restarts the worker when its settings change. The official packages can each use up to 2 GiB. Other registry rules retain their own keys and size limits. Rerun the command with another repository to add a source. Existing agents keep their private volumes. The receipt's `system_image` (`pi-linux@` and the release's version) names the release's guest kernel and initrd, which the worker then offers beside the pairs its agents boot. `pi import` approves that image for good: run `host pi enable` with the CLI of the installed release, whose older versions named the pair of the first installation. [The guest after an update](cli-host.md#the-guest-after-an-update)
+The last command asks for sudo in a local terminal and writes the receipt to the redirected file. For unattended runs, execute it as root or use `--ssh USER@HOST` with noninteractive sudo. It reads the catalog in the installed release, authorizes the two exact package digests from GHCR and allows the named GitHub repository as a corpus source. It configures the builder and restarts the worker when its settings change. It waits up to 2 minutes for the worker to log that it started, and puts the previous settings back if it does not. The official packages can each use up to 2 GiB. Other registry rules retain their own keys and size limits. Rerun the command with another repository to add a source. Existing agents keep their private volumes. The receipt's `system_image` (`pi-linux@` and the release's version) names the release's guest kernel and initrd, which the worker then offers beside the pairs its agents boot. `pi import` approves that image for good: run `host pi enable` with the CLI of the installed release, whose older versions named the pair of the first installation. From v0.1.22, `host pi enable` refuses a CLI of another release, the receipt names the CLI's release (`cli_release`), and `pi import` refuses a receipt that the CLI of its release did not make. Both errors say to run `agentcapsule self update --to` the installed release first. [The guest after an update](cli-host.md#the-guest-after-an-update) · [A Pi image approved with another guest](#a-pi-image-approved-with-another-guest)
 
 Enroll a platform operator and create an organization with an owner as described in the CLI guide. The commands below use `platform` for the operator context and `learning` for the organization context. Set quotas for two simultaneously active Pi VMs, the temporary builder and their storage (next section). From v0.1.22, the default Pi template gives each agent 2 vCPUs, 2 GiB of RAM and a 10 GiB disk; before, 1 vCPU, 1 GiB and 1 GiB. Build the corpus before starting the two Pi agents on a small host. [Contexts, enrollment and quotas](cli.md#enroll-the-platform-operator-and-hand-acme-to-its-owner)
 
@@ -35,7 +35,7 @@ sudo agentcapsule host capacity show
 sudo agentcapsule host capacity set --max-active 3 --storage-mib 40960
 ```
 
-`show` prints both values, the vCPUs and memory the worker gives VMs, and how many VMs of 2 vCPUs and 2,048 MiB fit (`--vm-vcpus` and `--vm-memory-mib` choose another size). `set` refuses a `max_active` whose VMs of that size would not fit the host's vCPUs and its available memory less 10 % of the host's memory, and a `storage_mib` larger than the file system of the volumes or smaller than what the volumes already reserve. It restarts the worker for `max_active`, and records both values in the installed profile. The worker measures the available memory when it starts: change `max_active` while the agents sleep. [Host capacity](cli-host.md#change-the-capacity-of-an-installation)
+`show` prints both values, the vCPUs and memory `set` checks against, and how many VMs of 2 vCPUs and 2,048 MiB fit in them (`--vm-vcpus` and `--vm-memory-mib` choose another size). Without a configured budget, that memory is the memory available now less 10 % of the host's memory; the worker itself gives VMs the whole memory available when it starts. `set` refuses a `max_active` whose VMs of that size would not fit the host's vCPUs and its available memory less 10 % of the host's memory, and a `storage_mib` larger than the file system of the volumes or smaller than what the volumes already reserve. It restarts the worker for `max_active`, and records both values in the installed profile. The worker measures the available memory when it starts: change `max_active` while the agents sleep. [Host capacity](cli-host.md#change-the-capacity-of-an-installation)
 
 **The organization.** For two Pi agents running at once, the organization's quotas need at least `max_active_vms` 2, `max_vcpus` 4, `max_memory_mib` 4,096 and `max_storage_mib` 20,480, on top of what its other agents and the corpus builder use (the builder: 1 vCPU, 2,048 MiB and 512 MiB of disk while it builds). A quota left `null` has no limit. The platform operator reads the current quotas and sets new ones; `quota set` replaces them all. To move two Pi agents from the former size (1 vCPU, 1,024 MiB, 1,024 MiB of disk) to the tooled one, add the difference to each limit that is set:
 
@@ -178,6 +178,29 @@ agentcapsule agent capabilities "$PI1" |
   agentcapsule agent set-capabilities "$PI1" --file -
 ```
 
+## A Pi image approved with another guest
+
+Before v0.1.22, nothing stopped `host pi enable` with an older CLI. Its receipt named the first installation's kernel and initrd as `pi-linux@` and the release's version, and `pi import` approved that image for good. Agents of a template on that image boot the old guest, where Pi returns no files. A later `pi import` of the right receipt answers that the image is already approved with another kernel and initrd (HTTP 409 or 422). Approve the release's pair under another name, then publish the template on that name with `--system-image`:
+
+```sh
+(
+  set -euo pipefail
+  # On the host: the CLI of the installed release writes the right receipt.
+  release=$(jq -er .release pi-host.json)
+  agentcapsule self update --to "$release"
+  agentcapsule host pi enable --corpus-repo ArnaudGuiovanna/compagnon > pi-host.json
+  # The platform operator approves the receipt's pair under another name.
+  jq -e '.system_image | .reference = "pi-linux-guest@" + (.reference | ltrimstr("pi-linux@"))' pi-host.json |
+    agentcapsule --context platform system-image publish --file -
+  # The organization publishes its template on that image.
+  agentcapsule pi template lesson --release "$release" --system-image "pi-linux-guest@${release#v}" \
+    --alias pi-model --corpus compagnon --corpus-version 1 --a2a \
+    --idempotency-key "lesson-template-guest-$release" | jq -er .data.reference
+)
+```
+
+Move existing agents to that template with a rollout, as in [Upgrade two existing Pi agents](#upgrade-two-existing-pi-agents). The first `pi import` requested both package imports just after it approved the image. If one failed or was never requested, import each reference of the receipt's `packages` with `registry import --reference` in the platform context, and follow it with `operation wait --type harness-import IMPORT_ID`.
+
 ## Send a question to the second agent
 
 Make PI2 visible to the organization and choose manual consent. Inspect the effective capabilities of PI1. Its organization, template and harness all need to allow the capabilities used by the request. On a host with a restricted organization policy, the owner can inspect the allowed list with `agentcapsule organization capabilities`. To add peer discovery and delegation for that organization while retaining its current permissions, run the following in its owner context.
@@ -227,7 +250,9 @@ Pi compacts older history automatically. The status command waits for the harnes
 
 ## Keep separate conversations
 
-Each conversation with a Pi agent has its own session and its own compaction. `--conversation` labels the invocation for the platform's conversation list and names the same conversation in the Pi control part. Use it with `--pi-profile`. Without `--conversation`, invocations continue the agent's single session for that provider and alias, as before. A label is 1 to 64 ASCII letters, digits, `_` and `-`. Choose an unguessable one on an agent that several people invoke: anyone who may invoke the agent and gives the same label continues that session.
+Each conversation with a Pi agent has its own session and its own compaction. `--conversation` labels the invocation for the platform's conversation list and names the same conversation in the Pi control part. Use it with `--pi-profile`. Without `--conversation`, invocations continue the agent's single session for that provider and alias, as before. A label is 1 to 64 ASCII letters, digits, `_` and `-`. Anyone who may invoke the agent and gives the same label continues that session; a random label, as below, keeps one conversation from continuing another by chance.
+
+Conversations are separate histories, not a privacy boundary between people. Every conversation's session is a file in the agent's volume, and Pi's `read` and `bash` tools can read them all: anyone who may invoke the agent can have it print another person's prompts and answers, without knowing the label. Only a personal agent, which one person alone may invoke, keeps that person's conversations from others. On a shared agent, every person who may invoke it can reach what it remembers ([ADR 002](adr/002-assignment-revocation.md)).
 
 ```sh
 conversation=conv_$(openssl rand -hex 16)

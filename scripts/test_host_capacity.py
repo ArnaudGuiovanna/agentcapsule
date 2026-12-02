@@ -22,6 +22,36 @@ class Statvfs:
         self.f_blocks, self.f_frsize = mib, 1 << 20
 
 
+class WorkerUnit:
+    """systemd and its journal for agentcapsule-worker.service. Each start is
+    a new invocation, active as soon as its binary runs (Type=exec). A worker
+    that starts writes maintenance_started. One that exits during its start
+    looks active right after the restart, then systemd restarts it."""
+
+    def __init__(self):
+        self.invocation, self.exits, self.reports, self.shown = 0, False, True, 0
+
+    def restart(self):
+        self.invocation += 1
+        self.shown = 0
+
+    def output(self, *argv, **_):
+        argv = [str(a) for a in argv]
+        ident = f"{self.invocation:032x}"
+        if argv[:2] == ["systemctl", "show"]:
+            self.shown += 1
+            state = "activating" if self.exits and self.shown > 1 else "active"
+            return f"ActiveState={state}\nInvocationID={ident}"
+        if argv[0] == "journalctl" and "_SYSTEMD_INVOCATION_ID=" + ident in argv:
+            lines = ['{"time":"2026-12-02T10:00:00Z","event":"authority_service_waiting"}', "not json"]
+            if self.reports and not self.exits:
+                lines.append('{"time":"2026-12-02T10:00:01Z","event":"maintenance_started"}')
+            return "\n".join(lines)
+        if argv[0] == "journalctl":
+            return ""
+        raise AssertionError(argv)
+
+
 class HostCapacityTests(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
@@ -47,11 +77,18 @@ class HostCapacityTests(unittest.TestCase):
         self.api["save"](self.state / "profile.json", self.profile)
         self.calls = []
         self.failing = None
+        self.unit = WorkerUnit()
 
         def run(*argv, **_):
             self.calls.append(tuple(str(a) for a in argv))
             if self.failing and self.failing(argv):
                 raise subprocess.CalledProcessError(1, [str(a) for a in argv])
+            if tuple(str(a) for a in argv[:2]) == ("systemctl", "restart"):
+                self.unit.restart()
+        self.api["output"] = self.unit.output
+        sleeper = patch.object(self.api["time"], "sleep")
+        sleeper.start()
+        self.addCleanup(sleeper.stop)
         def launch(directory):
             # The operation runs at once, as its systemd unit would; a failure
             # stays in its status.
@@ -169,15 +206,33 @@ class HostCapacityTests(unittest.TestCase):
 
     def test_a_worker_that_does_not_restart_gets_its_configuration_back(self):
         original = self.worker.read_bytes()
-        self.failing = lambda argv: "is-active" in argv
+        # It exits during its start: systemctl restart returned, and the
+        # unit looked active at first.
+        self.unit.exits = True
         with self.assertRaisesRegex(ValueError, "host operation failed"):
             self.capacity(max_active=3)
         self.assertEqual(self.worker.read_bytes(), original)
         self.assertEqual(self.installed()[1]["max_active"], 2)
         self.assertEqual(self.calls.count(("systemctl", "restart", "agentcapsule-worker.service")), 2)
-        # The failed operation can be resumed once the worker starts again.
         failed = next((self.state / "operations").iterdir())
-        self.failing = None
+        self.assertIn("stopped during its start", self.api["read"](failed / "status.json")["reason"])
+        # The failed operation can be resumed once the worker starts again.
+        self.unit.exits = False
+        self.api["submit"](failed)
+        self.assertEqual(self.api["read"](failed / "status.json")["state"], "succeeded")
+        self.assertEqual(self.installed()[0], 3)
+
+    def test_a_worker_that_does_not_report_its_start_in_time_gets_its_configuration_back(self):
+        original = self.worker.read_bytes()
+        self.unit.reports = False
+        self.api["WORKER_START_SECONDS"] = 0
+        with self.assertRaisesRegex(ValueError, "host operation failed"):
+            self.capacity(max_active=3)
+        self.assertEqual(self.worker.read_bytes(), original)
+        failed = next((self.state / "operations").iterdir())
+        self.assertIn("did not report its start", self.api["read"](failed / "status.json")["reason"])
+        # A start reported in time: the journal of that start is read.
+        self.unit.reports = True
         self.api["submit"](failed)
         self.assertEqual(self.api["read"](failed / "status.json")["state"], "succeeded")
         self.assertEqual(self.installed()[0], 3)
@@ -237,6 +292,26 @@ class HostCapacityTests(unittest.TestCase):
         # The operation itself checks again, for a plan submitted before the change.
         request = self.api["read"](self.state / "operations" / plan["operation_id"] / "request.json")
         self.assertIn("run update plan again", self.api["capacity_drift"](request))
+
+    def test_an_update_takes_the_profile_file_the_installation_was_made_with(self):
+        # The file of an installation made before v0.1.22 leaves storage_mib
+        # out: its profile.json holds that release's default, 8192, not 32768.
+        original = self.root / "platform.json"
+        original.write_text(json.dumps({"api_name": "agents.example"}))
+        def plan(action, installed, version):
+            with patch.dict(self.api, current=lambda: installed, stage=lambda *_, **__: {}, launch=lambda directory: None):
+                return self.api["main"]([action, "plan", "--to", version, "--profile", str(original)], "v0.1.22")
+        for action, installed, version in (("update", "v0.1.21", "v0.1.22"), ("rollback", "v0.1.22", "v0.1.21")):
+            with self.subTest(action=action):
+                planned = plan(action, installed, version)
+                self.assertEqual(planned["state"], "planned")
+                request = self.api["read"](self.state / "operations" / planned["operation_id"] / "request.json")
+                self.assertEqual(request["profile"], self.profile)
+        # A file that changes a value is refused, and the error names it.
+        original.write_text(json.dumps({"api_name": "agents.example", "storage_mib": 16384}))
+        with self.assertRaisesRegex(ValueError, "use the installed host profile.*storage_mib"):
+            plan("update", "v0.1.21", "v0.1.22")
+        self.assertEqual(self.api["read"](self.state / "profile.json"), self.profile)
 
 
 if __name__ == "__main__":

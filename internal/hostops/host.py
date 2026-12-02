@@ -274,10 +274,13 @@ def check_binary_rollback(request, candidate, origin):
         raise rollback_requires_restore("signed PostgreSQL histories differ or are undeclared")
     required = {"offline-images.json", "host-packages.json", "vmlinux", "firecracker", "jailer", "product.initrd"}
     def environment(bundle):
+        # Each release's Pi catalog names that release and its own packages,
+        # so it always differs. No service reads it: host pi enable reads the
+        # active release's, and the worker keeps the packages it pinned.
         files = bundle.get("sha256", {})
         return {name: digest for name, digest in files.items() if name in required or
                 name == "agentcapsule-archive-ship.py" or
-                name.startswith(("systemd/", "config/", "oidc/", "interop/", "backup/"))}
+                name.startswith(("systemd/", "config/", "oidc/", "interop/", "backup/")) and name != "config/pi-catalog.json"}
     installed_environment = environment(installed)
     if (not required <= installed_environment.keys() or
             installed_environment != environment(candidate)):
@@ -665,6 +668,14 @@ def execute(directory):
                 if request["action"] != "rollback":
                     step("configure", lambda: configure(profile, version, request["action"] == "install"))
                 if request["action"] in ("update", "rollback"):
+                    if "guest" not in fields and "services" in fields:
+                        # An older helper, without this phase, started the
+                        # services before it failed. The phase stops them:
+                        # the services phase and the probe run again after it.
+                        for name in ("services", "invocation"):
+                            if name in fields:
+                                fields.remove(name)
+                        state(directory, completed=fields)
                     # The worker and its helper are stopped: worker.json
                     # takes the active release's guest and VMM.
                     step("guest", lambda: follow_release_guest(directory, release))
@@ -873,7 +884,7 @@ def main(argv, cli_version, *, outer=False, planned_portable=False):
                 "highest_installed": floor, "older": bool(floor) and version_order(target) < version_order(floor)}
     if args.command == "host" and args.group == "pi":
         preflight()
-        return enable_pi(args.corpus_repo)
+        return enable_pi(args.corpus_repo, cli_version)
     if args.command == "host" and args.group == "diagnose":
         return diagnose(args)
     if args.command == "host" and args.group == "oidc":
@@ -941,6 +952,10 @@ def main(argv, cli_version, *, outer=False, planned_portable=False):
     else:
         installed = current()
         profile = read(Path(args.profile)) if args.profile else (read(STATE/"profile.json") if (STATE/"profile.json").is_file() else {})
+        if action in ("update", "rollback") and args.profile and isinstance(profile, dict) and (STATE/"profile.json").is_file():
+            # A key the file leaves out keeps the installed value, not a
+            # default that a later release may have changed (storage_mib).
+            profile = {**read(STATE/"profile.json"), **profile}
         if args.offline and not args.to and not re.fullmatch(VERSION, cli_version):
             raise ValueError("--offline requires an explicit release tag")
         version = args.to or (cli_version if re.fullmatch(VERSION, cli_version) and (args.offline or action=="install") else latest())
@@ -952,9 +967,10 @@ def main(argv, cli_version, *, outer=False, planned_portable=False):
         if action in ("update", "rollback"):
             validate_release_direction({"version":version, "from":installed, "action":action})
             installed_profile = read(STATE/"profile.json")
-            if any(installed_profile.get(k) != v for k,v in profile.items()
-                   if action == "rollback" or k not in ("pgbackrest_config","rclone_config")):
-                raise ValueError("use the installed host profile")
+            changed = sorted(k for k,v in profile.items() if installed_profile.get(k) != v and
+                             (action == "rollback" or k not in ("pgbackrest_config","rclone_config")))
+            if changed:
+                raise ValueError("use the installed host profile: the given profile changes " + ", ".join(changed))
         request = {"action": action, "version":version, "from":None if action=="install" else installed, "profile":profile,
                    "development_key":str(Path(args.development_key).resolve()) if args.development_key else None,
                    "offline": str(Path(args.offline).resolve()) if args.offline else None,

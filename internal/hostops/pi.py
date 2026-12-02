@@ -44,13 +44,19 @@ def pi_worker_settings(cfg, catalog, keypath, repository):
     return builder["harness"]
 
 
-def enable_pi(repository):
+def enable_pi(repository, cli_version):
     with (STATE / "operation.lock").open("a+b") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         if (STATE/"maintenance").exists():
             raise ValueError("finish the host maintenance operation before enabling Pi")
         dist = ACTIVE.resolve(strict=True)
         bundle = read(dist/"bundle.json")
+        # Only the helper of the installed release names that release's guest
+        # in pi-linux@<release>, which pi import approves for good. A
+        # development build is not a release: the developer chooses.
+        if re.fullmatch(VERSION, cli_version) and cli_version != bundle["version"]:
+            raise ValueError(f"this CLI is {cli_version} and the host runs {bundle['version']}: "
+                             f"run agentcapsule self update --to {bundle['version']}, then host pi enable again")
         file = dist/"config/pi-catalog.json"
         if not file.is_file() or bundle["sha256"].get("config/pi-catalog.json") != sha(file):
             raise ValueError("the installed release needs a signed Pi catalog")
@@ -90,8 +96,7 @@ def enable_pi(repository):
             if old != new:
                 replace(new)
             try:
-                run("systemctl", "restart", "agentcapsule-worker.service")
-                run("systemctl", "is-active", "--quiet", "agentcapsule-worker.service")
+                restart_worker()
                 save(stamp, digest)
             except Exception:
                 if old != new:
@@ -99,4 +104,5 @@ def enable_pi(repository):
                     run("systemctl", "restart", "agentcapsule-worker.service")
                 raise
         return {"schema":"agentcapsule.pi-host/v1","release":catalog["release"],"packages":catalog["packages"],
-                "system_image":image, "signer":signer, "builder":builder, "corpus_repository":repository}
+                "system_image":image, "signer":signer, "builder":builder, "corpus_repository":repository,
+                "cli_release":cli_version}

@@ -83,12 +83,13 @@ class BinaryRollbackTests(unittest.TestCase):
         subprocess.run(["openssl","genpkey","-algorithm","ed25519","-out",key],check=True)
         subprocess.run(["openssl","pkey","-pubout","-in",key,"-out",pub],check=True)
 
-    def media(self, version, **changes):
+    def media(self, version, extra=None, **changes):
         assets = self.root / version
         assets.mkdir(exist_ok=True)
         files = {name: name.encode() for name in ("firecracker","jailer","vmlinux","product.initrd",
                                                   "host-packages.json","offline-images.json","agentcapsule-worker")}
         files["agentcapsule-api"] = version.encode()
+        files.update(extra or {})
         if hasattr(self, "binaries"):
             files["agentcapsule-admin"] = self.binaries[version].read_bytes()
             files["agentcapsule-api"] = self.apis[version].read_bytes()
@@ -113,8 +114,8 @@ class BinaryRollbackTests(unittest.TestCase):
                         "-out",assets/"SHA256SUMS.dev.sig"],check=True)
         return assets
 
-    def install_new(self):
-        path = self.media(NEW)
+    def install_new(self, extra=None):
+        path = self.media(NEW, extra)
         request = dict(action="install", version=NEW, offline=str(path), development_key=str(self.pub))
         dist = self.api["stage"](request)
         self.api["prepare_release"](self.releases / NEW, dist, NEW)
@@ -188,6 +189,27 @@ class BinaryRollbackTests(unittest.TestCase):
         pinned.unlink()
         with self.assertRaisesRegex(ValueError, "lacks a verified activation receipt"):
             self.plan()
+
+    def test_each_release_may_ship_its_own_pi_catalog(self):
+        # The release workflow puts config/pi-catalog.json in every bundle. It
+        # names its release and that release's packages, so it always
+        # differs; only host pi enable reads it, from the active release.
+        def catalog(version, digest_char):
+            return json.dumps({"schema": "agentcapsule.pi/v1", "release": version, "publisher_key": "key",
+                               "packages": {"pi-agent": "ghcr.io/x@sha256:" + digest_char * 64}}).encode()
+        self.install_new({"config/pi-catalog.json": catalog(NEW, "b"), "config/worker.json": b"{}"})
+        self.media(OLD, {"config/pi-catalog.json": catalog(OLD, "a"), "config/worker.json": b"{}"})
+        plan = self.plan()
+        self.assertTrue(plan["binary_rollback_compatible"])
+        result = self.apply(plan)
+        self.assertEqual(result["state"], "succeeded")
+        self.assertEqual(result["completed"], self.api["phases"]("rollback"))
+        self.assertEqual(json.loads((self.active / "config/pi-catalog.json").read_bytes())["release"], OLD)
+        # Any other configuration of the bundle must still be the same.
+        version = "v0.0.1-dev.20"
+        self.media(version, {"config/pi-catalog.json": catalog(version, "c"), "config/worker.json": b'{"other":1}'})
+        with self.assertRaisesRegex(ValueError, "dependencies.*Writes after"):
+            self.plan(version)
 
     def test_stale_plan_and_implicit_downgrade_refused(self):
         self.install_new()

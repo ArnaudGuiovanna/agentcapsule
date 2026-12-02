@@ -90,9 +90,10 @@ outcome and available token counts. Summary text remains in the Pi session.
 ## Conversations
 
 A control part can name a conversation: 1 to 64 characters among letters,
-digits, `_` and `-`. Each conversation has its own Pi session and its own
-compaction, separately for each provider and alias. Without a conversation,
-the sessions above continue unchanged. The four profile fields are given
+digits, `_` and `-`. Each conversation has its own Pi session for each
+provider and alias. It has one compaction record, whatever the provider and
+alias: `status` with the conversation reads the latest compaction of any of
+its sessions. Without a conversation, the sessions above continue unchanged. The four profile fields are given
 together or not at all; without them, the default profile applies.
 
 ```json
@@ -106,8 +107,19 @@ conversation for its requester on every device
 the control selects Pi's session. The session lives in the agent's volume,
 under a directory named by a SHA-256 digest of the provider, alias and
 conversation. Anyone who may invoke the agent and gives the same value
-continues that session. Use an unguessable value, such as the SDK's
-`newConversationId()`, on an agent that several people invoke.
+continues that session. A random value, such as the SDK's
+`newConversationId()`, keeps one conversation from continuing another by
+chance.
+
+Conversations are separate histories, not a privacy boundary between
+people. Every conversation's session is a file in the agent's volume, under
+`~/pi-conversations`, and Pi's `read` and `bash` tools can read any file
+there. Anyone who may invoke the agent can ask it for another
+conversation's prompts and answers, without knowing its value. Only a
+personal agent, which one person alone may invoke, keeps that person's
+conversations from others. On a shared agent, every person who may invoke
+it can reach what it remembers
+([ADR 002](../../docs/adr/002-assignment-revocation.md)).
 
 ### History on another device
 
@@ -130,7 +142,9 @@ conversation's text. It starts no Pi process and makes no model call.
   earlier page.
 - Like `status`, it serves direct invocations only and needs `invoke` and
   `read_content`. Anyone who may invoke the agent and gives the same
-  conversation value reads its history.
+  conversation value reads its history; on a shared agent, anyone who may
+  invoke it can also have Pi read the session files
+  ([above](#conversations)).
 - The adapter runs one job at a time, so a read waits for a running
   invocation of the agent to end. A stopped agent first wakes its VM: 2 to
   5 s for a small guest in the
