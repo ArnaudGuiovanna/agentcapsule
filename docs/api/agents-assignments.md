@@ -646,8 +646,9 @@ GET  /v1/downloads/dl_...      (no Authorization header; Range allowed)
   link: `Content-Disposition` and `X-Content-SHA256` are exposed.
 - **Storage.** The organization's files count against
   `max_produced_file_bytes` (`POST /v1/queue/limits`, scope `quota:manage`,
-  default 10 GiB, 1 MiB to 1 TiB), shown by `GET /v1/queue`. A file past it
-  is not returned, and the answer says so.
+  default 10 GiB, 1 MiB to 1 TiB), shown by `GET /v1/queue`. A purged file
+  counts until the worker erased its segments, usually within minutes. A
+  file past it is not returned, and the answer says so.
 - **CLI and SDK.** `agentcapsule invocation files ID`, `agentcapsule
   invocation download ID FILE_ID --output-file PATH` ([cli.md](../cli.md));
   `listInvocationFiles` and `createFileLink` in the TypeScript SDK.

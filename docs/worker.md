@@ -378,7 +378,11 @@ same pass purges, at most `min(dispatch_batch * 4, 1000)` at a time, the files
 nobody may read any more: 7 days after their invocation completed, with their
 result, as soon as their invocation ended without naming them, or with their
 agent. It then deletes the stored segments of purged files, at most 256
-(128 MiB) per pass. A finished invocation's record waits for them.
+(128 MiB) per pass: about 25 MiB/s with the shipped `poll_interval` of 5 s,
+more when notified work starts extra passes. A purged file counts against its
+organization's `max_produced_file_bytes` until its segments are gone, so the
+backlog stays within the organizations' quotas. A finished invocation's record
+waits for them.
 
 **Finished records** (since the v0.1.0 audit, P-04). Once its content is gone,
 a finished invocation, wake, sleep or request between agents, and what hangs on

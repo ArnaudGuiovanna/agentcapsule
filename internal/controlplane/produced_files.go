@@ -219,8 +219,12 @@ func (t *Transit) DeclareProducedFileFromVM(ctx context.Context, caller VMCaller
 	if err != nil {
 		return out, err
 	}
+	// A purged file counts until a purge pass erased its segments (review
+	// R1 #5): the quota bounds what the organization holds on the host's
+	// disk, however fast its files are purged.
 	var used int64
-	if err = tx.QueryRow(ctx, `SELECT coalesce(sum(size_bytes),0) FROM produced_files WHERE tenant_id=$1 AND status<>'purged'`, tenant).Scan(&used); err != nil {
+	if err = tx.QueryRow(ctx, `SELECT (SELECT coalesce(sum(size_bytes),0) FROM produced_files WHERE tenant_id=$1 AND status<>'purged')
+            + (SELECT coalesce(sum(size_bytes),0) FROM produced_files WHERE tenant_id=$1 AND status='purged' AND NOT erased)`, tenant).Scan(&used); err != nil {
 		return out, err
 	}
 	if used+in.Size > limit {

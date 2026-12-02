@@ -212,7 +212,9 @@ share. External object storage stays P1.
 - **Quota.** A declaration reserves its size under the organization's
   advisory lock: the sizes of its files not purged, plus this one, must fit
   in `max_produced_file_bytes`, otherwise `quota_exceeded`. A purged file
-  stops counting at once.
+  counts until the purge pass erased its segments: the quota bounds what
+  the organization holds on the host's disk, however fast its files are
+  purged (review R1 #5).
 - **Retention and purge.** The worker's purge pass, after the transit
   purge, marks `purged`: a `ready` file past its expiry or whose invocation's
   result was purged, or of an earlier attempt whose rerun ended without a

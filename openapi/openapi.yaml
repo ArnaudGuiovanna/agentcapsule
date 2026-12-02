@@ -5678,7 +5678,7 @@ components:
         max_pending_tenant: {type: integer, minimum: 1, maximum: 1000000, description: "At least equal to the per-agent limit."}
         max_attachment_bytes: {type: integer, minimum: 0, maximum: 68719476736, description: "Bytes of unpurged files the organization may hold (1 MiB to 64 GiB; 0 or absent = 512 MiB)."}
         max_peer_wakes_per_hour: {type: integer, minimum: 0, maximum: 100000, description: "Sleeping agents the organization's agents may wake through requests in a rolling hour (0 or absent = 60). Replies, statuses, invocations by people and explicit wakes are not counted."}
-        max_produced_file_bytes: {type: integer, format: int64, minimum: 0, maximum: 1099511627776, example: 10737418240, description: "Since v0.1.22. Bytes of the files its agents returned (ADR 025) the organization may hold, purged files aside (1 MiB to 1 TiB; 0 or absent = 10 GiB). An agent's file past it is not returned, and its answer says so. An older server ignores the field."}
+        max_produced_file_bytes: {type: integer, format: int64, minimum: 0, maximum: 1099511627776, example: 10737418240, description: "Since v0.1.22. Bytes of the files its agents returned (ADR 025) the organization may hold, purged files aside once their segments are erased (1 MiB to 1 TiB; 0 or absent = 10 GiB). An agent's file past it is not returned, and its answer says so. An older server ignores the field."}
         default: {type: boolean, description: "True while the organization has configured nothing (100 per agent, 1000 in total)."}
     OrganizationQuotas:
       type: object
