@@ -333,7 +333,12 @@ func setupCorpusBuilder(t *testing.T, fixtures []gitHubCorpusFixture, tokenPath 
 	}
 	image := controlplane.SystemImage{ID: "corpus@1", ImageDigests: controlplane.ImageDigests{Kernel: "sha256:" + digest(t, config(t).Kernel), Initrd: "sha256:" + digest(t, config(t).Initrd)}, Features: []string{controlplane.FeatureCorpusMount, controlplane.FeatureCorpusExtensions}}
 	lab.request(platform, "POST", "/v1/system-images", "image", image, 201, nil)
-	builder := controlplane.HarnessReference{Name: "agentcapsule-corpus-builder", Version: "1.0.0"}
+	// The release the import recorded: a release candidate carries its own
+	// version, not 1.0.0.
+	builder := packageRelease(t, os.Getenv("AGENTCAPSULE_KVM_CORPUS_BUILDER"))
+	if builder.Name != "agentcapsule-corpus-builder" {
+		t.Fatal("AGENTCAPSULE_KVM_CORPUS_BUILDER is not the corpus builder package", builder.Name)
+	}
 	staging := filepath.Join(lab.root, "corpus-staging")
 	cache := filepath.Join(lab.root, "corpora")
 	if err = lab.worker.EnableCorpusCache(cache); err != nil {

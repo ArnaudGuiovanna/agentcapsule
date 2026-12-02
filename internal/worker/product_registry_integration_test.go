@@ -112,6 +112,22 @@ func (l *registryLab) importPackage(pkg, repository, version string) ociregistry
 	return ref
 }
 
+// packageRelease is the harness name and version a package directory
+// declares in its harness.yaml: the release an import of it records. A
+// release candidate carries its release version (0.1.22-dev.1), not 1.0.0.
+func packageRelease(t *testing.T, pkg string) controlplane.HarnessReference {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(pkg, harnesspkg.ManifestFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := harnesspkg.ParseManifest(raw)
+	if err != nil {
+		t.Fatal(pkg, err)
+	}
+	return controlplane.HarnessReference{Name: m.Name, Version: m.Version}
+}
+
 // create makes a tenant agent on echo-oci:version, assigns it to bob and wakes it.
 func (l *registryLab) create(name, version string) controlplane.AgentCreation {
 	l.t.Helper()

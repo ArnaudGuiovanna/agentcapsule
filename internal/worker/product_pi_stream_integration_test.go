@@ -122,8 +122,9 @@ func TestProductPiStreamsBeforeTheProviderFinishes(t *testing.T) {
 	var provider controlplane.LLMProvider
 	l.request(l.owner(), "POST", "/v1/llm/providers", "provider", controlplane.CreateLLMProviderInput{Name: "observed-stream", Kind: "openai_compatible", BaseURL: upstream.URL, AuthMode: "none"}, 201, &provider)
 	l.request(l.owner(), "POST", "/v1/llm/aliases", "alias", controlplane.CreateLLMAliasInput{Alias: "pi-model", ProviderID: provider.ID, UpstreamModel: model}, 201, nil)
-	ref := l.importPackage(pkg, "acme/pi-agent", "1.0.0")
-	agent := l.createWith("pi-stream", "pi-agent", "1.0.0", 1024).AgentID
+	pi := packageRelease(t, pkg)
+	ref := l.importPackage(pkg, "acme/"+pi.Name, pi.Version)
+	agent := l.createWith("pi-stream", pi.Name, pi.Version, 1024).AgentID
 	l.bootsFrom(agent, ref, 1)
 	var inv controlplane.Invocation
 	l.request(l.user(), "POST", "/v1/agents/"+agent+"/invocations", "pi-stream", map[string]any{"content": []map[string]string{{"type": "text", "text": "In one sentence, describe a bicycle. Use no tools."}}}, 202, &inv)
