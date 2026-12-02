@@ -56,7 +56,7 @@ func (w *Placements) purgeFinished(ctx context.Context, o DispatchOptions, timeo
 	purge, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	n, err := w.store.PurgeFinished(purge, w.hostID, nil, retention, limit)
-	if err == nil && n.Requests < int64(limit) && n.Lifecycle < int64(limit) && n.Invocations < int64(limit) {
+	if err == nil && n.Requests < int64(limit) && n.Lifecycle < int64(limit) && n.Invocations < int64(limit) && n.Activities < int64(limit) {
 		w.finishedPurgedAt.Store(time.Now().UnixNano())
 	}
 	return err

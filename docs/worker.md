@@ -396,7 +396,10 @@ a full batch. A record stays while something needs it:
   invocation; nor is one whose input is still held;
 - a delivery still queued, or a closure still fencing;
 - an audit event that names it (an invocation's replay, a request's
-  decision): it goes once the audit's retention removed the event;
+  decision, a share of a request's brief): it goes once the audit's
+  retention removed the event. The steps and the journal of a request kept
+  this way still go past the retention: they hold paths in clear
+  ([ADR 026](adr/026-request-visibility.md));
 - a restore's record of a loss, a rerun or a redelivery, or an owner's message
   bound to a request: these are permanent;
 - a corpus build or extension that ran it; for an invocation, a request it

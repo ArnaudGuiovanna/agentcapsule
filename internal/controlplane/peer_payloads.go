@@ -171,6 +171,15 @@ func (t *Transit) resolveDelivery(ctx context.Context, attempt DeliveryAttempt) 
 // content's own lock (Transit.senderReply), and to have separately authorized
 // its role (owner read, current dispatch permission, or the sender's read).
 func (t *Transit) readPeerContent(ctx context.Context, tx pgx.Tx, r requestRow, agents map[string]agent, kind string) (peerContent, error) {
+	return t.peerContent(ctx, tx, r, agents, kind, true)
+}
+
+// peerContent is readPeerContent, with the payload's row locked or not
+// (Transit.readPayload). Without the lock, it is a display read, which needs
+// neither lock: the deletion of a party purges the content in the
+// transaction that ends its LIVE phase, so a read whose statement starts
+// after that commit finds no content.
+func (t *Transit) peerContent(ctx context.Context, tx pgx.Tx, r requestRow, agents map[string]agent, kind string, lock bool) (peerContent, error) {
 	if kind != "request" && kind != "reply" {
 		return peerContent{}, ErrInput
 	}
@@ -203,7 +212,7 @@ func (t *Transit) readPeerContent(ctx context.Context, tx pgx.Tx, r requestRow, 
 	if parties[0].Agent > parties[1].Agent {
 		parties[0], parties[1] = parties[1], parties[0]
 	}
-	body, err := t.read(ctx, tx, ref, parties)
+	body, err := t.readPayload(ctx, tx, ref, parties, lock)
 	if err != nil {
 		return peerContent{}, err
 	}

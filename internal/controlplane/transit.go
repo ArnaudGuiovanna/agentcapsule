@@ -426,10 +426,22 @@ func payloadParties(ctx context.Context, tx pgx.Tx, id string) ([]transitParty, 
 }
 
 func (t *Transit) read(ctx context.Context, tx pgx.Tx, id string, parties []transitParty) ([]byte, error) {
+	return t.readPayload(ctx, tx, id, parties, true)
+}
+
+// readPayload is read, with its payload's row locked FOR UPDATE or not. A
+// read without the lock, for display only (review R3 #4), reads the
+// statement's snapshot: a purge that commits meanwhile hides the content from
+// the next read.
+func (t *Transit) readPayload(ctx context.Context, tx pgx.Tx, id string, parties []transitParty, lock bool) ([]byte, error) {
 	binding := transitBinding{Version: 1, ID: id, Parties: parties}
 	var encrypted []byte
-	err := tx.QueryRow(ctx, `SELECT kind,ref_id,key_id,content_hash,ciphertext FROM transit_payloads WHERE id=$1
-        AND purged_at IS NULL AND (purge_after IS NULL OR purge_after>clock_timestamp()) FOR UPDATE`, id).
+	query := `SELECT kind,ref_id,key_id,content_hash,ciphertext FROM transit_payloads WHERE id=$1
+        AND purged_at IS NULL AND (purge_after IS NULL OR purge_after>clock_timestamp())`
+	if lock {
+		query += ` FOR UPDATE`
+	}
+	err := tx.QueryRow(ctx, query, id).
 		Scan(&binding.Kind, &binding.Reference, &binding.KeyID, &binding.Hash, &encrypted)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound

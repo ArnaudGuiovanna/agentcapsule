@@ -33,6 +33,18 @@ const (
 	MaxRequestStepPage = 1000
 )
 
+// The host's bounds on what a guest reports (review R3 #5): one journal per
+// run, written at most maxJournalWrites times (a retried call, a snapshot
+// taken again); and the activity calls of one request at the rate of
+// activityCallRate, in bursts of up to 20 (activityCallTolerance). The
+// adapter sends at most one call a second; a call past the rate is refused,
+// before the agent's lock, and the adapter calls again later.
+const (
+	maxJournalWrites      = 4
+	activityCallRate      = "500 milliseconds"
+	activityCallTolerance = "9500 milliseconds"
+)
+
 // briefStatusSQL is a request's brief status; it reads r (agent_requests)
 // and b (request_briefs, left-joined).
 const briefStatusSQL = `CASE WHEN b.request_id IS NULL THEN 'none'
@@ -129,8 +141,10 @@ type InvocationBriefShare struct {
 // the request the calling VM's agent works on. Only the request's recipient
 // reports, while the request is delivered to it, being processed or just
 // replied, and not closing. A step stored before (same run and number in its
-// run) is not stored again; past MaxRequestSteps, steps are refused and the
-// activity says so. A journal replaces one of an earlier run.
+// run) is not stored again; past MaxRequestSteps, new steps are refused and
+// the activity says so. A journal replaces one of an earlier run, and one of
+// the same run up to maxJournalWrites writes; a journal past them changes
+// nothing. A call past the request's rate is ErrRateLimited.
 func (s *Store) ReportRequestActivityFromVM(ctx context.Context, caller VMCaller, requestID string, in wire.RequestActivity) error {
 	if !validOrganizationText(requestID, 100) || in.Validate() != nil {
 		return ErrInput
@@ -140,6 +154,17 @@ func (s *Store) ReportRequestActivityFromVM(ctx context.Context, caller VMCaller
 		return err
 	}
 	defer rollback(tx)
+	// A call past the rate waits for nothing: not the agent's lock, which
+	// submissions and deliveries to the agent take.
+	var limited bool
+	if err = tx.QueryRow(ctx, `SELECT coalesce(x.call_tat>clock_timestamp()+$3::interval,false) FROM request_activity x
+        JOIN agent_requests r ON r.id=x.request_id WHERE x.request_id=$1 AND r.recipient_agent_id=$2`,
+		requestID, caller.AgentID, activityCallTolerance).Scan(&limited); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return err
+	}
+	if limited {
+		return ErrRateLimited
+	}
 	agents, err := lockAgents(ctx, tx, caller.AgentID)
 	if err != nil {
 		return err
@@ -164,7 +189,13 @@ func (s *Store) ReportRequestActivityFromVM(ctx context.Context, caller VMCaller
 		return err
 	}
 	var stored int
-	if err = tx.QueryRow(ctx, `SELECT steps FROM request_activity WHERE request_id=$1 FOR UPDATE`, requestID).Scan(&stored); err != nil {
+	err = tx.QueryRow(ctx, `UPDATE request_activity SET call_tat=greatest(coalesce(call_tat,clock_timestamp()),clock_timestamp())+$2::interval
+        WHERE request_id=$1 AND coalesce(call_tat,'-infinity'::timestamptz)<=clock_timestamp()+$3::interval RETURNING steps`,
+		requestID, activityCallRate, activityCallTolerance).Scan(&stored)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrRateLimited
+	}
+	if err != nil {
 		return err
 	}
 	if in.Journal != nil {
@@ -172,8 +203,10 @@ func (s *Store) ReportRequestActivityFromVM(ctx context.Context, caller VMCaller
 		if err != nil {
 			return err
 		}
-		_, err = tx.Exec(ctx, `UPDATE request_activity SET journal=$2,journal_run=$3,journal_at=clock_timestamp()
-            WHERE request_id=$1 AND (journal_run IS NULL OR journal_run<=$3)`, requestID, journal, in.Journal.Run)
+		_, err = tx.Exec(ctx, `UPDATE request_activity SET journal=$2,journal_run=$3,journal_at=clock_timestamp(),
+                journal_writes=CASE WHEN journal_run=$3 THEN journal_writes+1 ELSE 1 END
+            WHERE request_id=$1 AND (journal_run IS NULL OR journal_run<$3 OR journal_run=$3 AND journal_writes<$4)`,
+			requestID, journal, in.Journal.Run, maxJournalWrites)
 		if err != nil {
 			return err
 		}
@@ -182,6 +215,16 @@ func (s *Store) ReportRequestActivityFromVM(ctx context.Context, caller VMCaller
 	added, truncated := 0, false
 	for _, step := range in.Steps {
 		if stored+added >= MaxRequestSteps {
+			// A step stored before, from a retried batch, is no truncation
+			// (review R3 #11).
+			var known bool
+			if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM request_activity_steps WHERE request_id=$1 AND run=$2 AND run_seq=$3)`,
+				requestID, step.Run, step.Seq).Scan(&known); err != nil {
+				return err
+			}
+			if known {
+				continue
+			}
 			truncated = true
 			break
 		}
@@ -287,7 +330,10 @@ func requestForRead(ctx context.Context, tx pgx.Tx, id string) (requestRow, map[
 	return r, agents, rows.Err()
 }
 
-// readBrief returns a request's brief while its content is kept, or "".
+// readBrief returns a request's brief while its content is kept, or "". It
+// locks no row of the content (review R3 #4): the lists read up to 100
+// briefs, in their own orders, and must neither wait for a delivery nor
+// deadlock with each other.
 func (c *AgentCatalog) readBrief(ctx context.Context, tx pgx.Tx, requestID string) (string, error) {
 	if c.transit == nil {
 		return "", nil
@@ -296,7 +342,7 @@ func (c *AgentCatalog) readBrief(ctx context.Context, tx pgx.Tx, requestID strin
 	if err != nil {
 		return "", err
 	}
-	content, err := c.transit.readPeerContent(ctx, tx, r, agents, "request")
+	content, err := c.transit.peerContent(ctx, tx, r, agents, "request", false)
 	if errors.Is(err, ErrNotFound) || errors.Is(err, ErrTransitPayload) {
 		return "", nil // purged, revoked, or a party no longer live
 	}
@@ -465,13 +511,15 @@ func readRequestActivity(ctx context.Context, tx pgx.Tx, v *RequestActivity, aft
 }
 
 // sentRequestSelect reads the requests whose mandate an invocation of $2
-// granted, in organization $1.
+// granted, in organization $1. Their steps count only while the recipient
+// agent is live (ADR 026 §5, review R3 #3).
 const sentRequestSelect = `SELECT r.id,r.sender_agent_id,r.recipient_agent_id,o.id,r.state,r.created_at,r.expires_at,r.decided_at,
-        ` + briefStatusSQL + `,coalesce(x.steps,0),x.last_step_at
+        ` + briefStatusSQL + `,CASE WHEN ra.phase='LIVE' THEN coalesce(x.steps,0) ELSE 0 END,CASE WHEN ra.phase='LIVE' THEN x.last_step_at END
     FROM agent_requests r
     JOIN owner_instructions i ON i.mandate_id=r.mandate_id
     JOIN platform_operations o ON o.id=i.operation_id
     JOIN agents a ON a.id=r.sender_agent_id
+    LEFT JOIN agents ra ON ra.id=r.recipient_agent_id
     LEFT JOIN request_briefs b ON b.request_id=r.id
     LEFT JOIN request_activity x ON x.request_id=r.id
     WHERE a.tenant_id=$1 AND o.requested_by_principal_id=$2 AND o.kind='instruction' `
@@ -535,8 +583,11 @@ func (c *AgentCatalog) SentRequests(ctx context.Context, p Principal, agentID, a
 			return nil, err
 		}
 	}
+	// The cursor is one of the caller's listed requests: another gives an
+	// empty page, and nothing of its place (review R3 #10).
 	rows, err = tx.Query(ctx, sentRequestSelect+`AND r.sender_agent_id=ANY($3)
-        AND ($4='' OR (r.created_at,r.id)<(SELECT created_at,id FROM agent_requests WHERE id=$4))
+        AND ($4='' OR (r.created_at,r.id)<(SELECT c.created_at,c.id FROM agent_requests c JOIN owner_instructions ci ON ci.mandate_id=c.mandate_id
+            JOIN platform_operations co ON co.id=ci.operation_id WHERE c.id=$4 AND c.sender_agent_id=ANY($3) AND co.requested_by_principal_id=$2))
         ORDER BY r.created_at DESC,r.id DESC LIMIT $5`, p.TenantID, p.ID, visible, after, limit)
 	if err != nil {
 		return nil, err
@@ -627,7 +678,16 @@ func (c *AgentCatalog) SentRequestActivity(ctx context.Context, p Principal, req
 	if err != nil {
 		return RequestActivity{}, err
 	}
-	v := RequestActivity{RequestID: requestID, State: sent.State}
+	v := RequestActivity{RequestID: requestID, State: sent.State, Steps: []RequestStep{}}
+	// The steps are readable only while the recipient agent is live (ADR 026
+	// §5, review R3 #3).
+	var live bool
+	if err = tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM agents WHERE id=$1 AND phase='LIVE')", sent.RecipientAgentID).Scan(&live); err != nil {
+		return RequestActivity{}, err
+	}
+	if !live {
+		return v, commit(ctx, tx)
+	}
 	if err = readRequestActivity(ctx, tx, &v, after, limit, false); err != nil {
 		return RequestActivity{}, err
 	}
@@ -668,6 +728,18 @@ func (c *AgentCatalog) ShareRequestBrief(ctx context.Context, p Principal, reque
 	return result, commit(ctx, tx)
 }
 
+// shareInvocationBriefs records p's share of the briefs of the requests the
+// invocation's mandate sends, and audits it once.
+func shareInvocationBriefs(ctx context.Context, tx pgx.Tx, p Principal, agentID, invocationID string) error {
+	tag, err := tx.Exec(ctx, `INSERT INTO invocation_brief_shares(operation_id,shared_by) VALUES($1,$2) ON CONFLICT (operation_id) DO NOTHING`, invocationID, p.ID)
+	if err != nil || tag.RowsAffected() == 0 {
+		return err
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO tenant_agent_audit(id,tenant_id,actor_principal_id,agent_id,action,operation_id)
+        VALUES($1,$2,$3,$4,'agent.request_briefs_shared',$5)`, newID("audit"), p.TenantID, p.ID, agentID, invocationID)
+	return err
+}
+
 // ShareInvocationBriefs shares, on the requester's explicit decision, the
 // briefs of every request the invocation's mandate sends, already sent or
 // later. It cannot be withdrawn.
@@ -698,15 +770,8 @@ func (c *AgentCatalog) ShareInvocationBriefs(ctx context.Context, p Principal, i
 		return APIReceipt{}, ErrNotFound
 	}
 	result, err := c.accounts.withTenantReceipt(ctx, tx, p, "invocation.request_briefs/"+invocationID, key, struct{}{}, func() (int, any, error) {
-		tag, err := tx.Exec(ctx, `INSERT INTO invocation_brief_shares(operation_id,shared_by) VALUES($1,$2) ON CONFLICT (operation_id) DO NOTHING`, invocationID, p.ID)
-		if err != nil {
+		if err := shareInvocationBriefs(ctx, tx, p, agentID, invocationID); err != nil {
 			return 0, nil, err
-		}
-		if tag.RowsAffected() == 1 {
-			if _, err = tx.Exec(ctx, `INSERT INTO tenant_agent_audit(id,tenant_id,actor_principal_id,agent_id,action,operation_id)
-                VALUES($1,$2,$3,$4,'agent.request_briefs_shared',$5)`, newID("audit"), p.TenantID, p.ID, agentID, invocationID); err != nil {
-				return 0, nil, err
-			}
 		}
 		return 200, InvocationBriefShare{InvocationID: invocationID, ShareRequestBriefs: true}, nil
 	})

@@ -109,7 +109,8 @@ func platformError(err error) error {
 		// A model budget, or the organization's storage of produced files
 		// (ADR 025).
 		code = "quota_exceeded"
-	case errors.Is(err, llmgateway.ErrRateLimited):
+	case errors.Is(err, llmgateway.ErrRateLimited), errors.Is(err, controlplane.ErrRateLimited):
+		// A model's rate, or a request's activity calls (ADR 026 §7).
 		code = "rate_limited"
 	case errors.Is(err, llmgateway.ErrRejected):
 		code = "rejected"

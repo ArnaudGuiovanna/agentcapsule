@@ -42,6 +42,9 @@ var (
 	ErrAttachment     = errors.New("attachment is not usable for this invocation")
 	ErrCommitUnknown  = errors.New("commit outcome unknown; retry the same idempotency key")
 	ErrUnsafeDatabase = errors.New("database durability settings are unsafe")
+	// ErrRateLimited: a guest's calls for one request came faster than the
+	// host accepts them (ADR 026 §7); it may call again later.
+	ErrRateLimited = errors.New("too many calls; call again later")
 )
 
 type State string
