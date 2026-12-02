@@ -147,9 +147,15 @@ function argument(message: string): AgentCapsuleError {
 
 /**
  * A new conversation label: `conv_` and 128 random bits in hex. Give it as
- * `conversation_id` to each invocation of the conversation. It cannot be
- * guessed, so a person who shares the agent cannot continue a conversation
- * of another one that keeps its history in the agent (the Pi agent does).
+ * `conversation_id` to each invocation of the conversation. Being random, it
+ * keeps one conversation from continuing another by chance in an agent that
+ * keeps one history per conversation (the Pi agent does).
+ *
+ * A label separates histories, not people. An agent's tools may read all it
+ * remembers (Pi's read and bash tools can read every conversation's
+ * session), so every person who may invoke a shared agent can reach every
+ * conversation it holds. Only a personal agent keeps a person's
+ * conversations from others.
  */
 export function newConversationId(): string {
   const bytes = webCrypto().getRandomValues(new Uint8Array(16));

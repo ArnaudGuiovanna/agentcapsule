@@ -354,6 +354,12 @@ invocation the person may read, such as the first one's result, and keep it.
 The agent does not receive the label: an agent that keeps one history per
 conversation reads it from the content, as the Pi agent does
 ([Pi conversations](../../examples/pi-agent/README.md#conversations)).
+Conversations are separate histories, not a privacy boundary between
+people: the platform shows a label to its requester alone, but an agent's
+tools may read all it remembers. Pi's can read every conversation's
+session, so every person who may invoke a shared Pi agent can reach all its
+conversations. Only a personal agent keeps a person's conversations from
+others.
 On an older installation, a label, the `conversationId` filter and the
 conversation list raise `FeatureUnavailableError` before sending anything.
 

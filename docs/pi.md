@@ -250,7 +250,9 @@ Pi compacts older history automatically. The status command waits for the harnes
 
 ## Keep separate conversations
 
-Each conversation with a Pi agent has its own session and its own compaction. `--conversation` labels the invocation for the platform's conversation list and names the same conversation in the Pi control part. Use it with `--pi-profile`. Without `--conversation`, invocations continue the agent's single session for that provider and alias, as before. A label is 1 to 64 ASCII letters, digits, `_` and `-`. Choose an unguessable one on an agent that several people invoke: anyone who may invoke the agent and gives the same label continues that session.
+Each conversation with a Pi agent has its own session and its own compaction. `--conversation` labels the invocation for the platform's conversation list and names the same conversation in the Pi control part. Use it with `--pi-profile`. Without `--conversation`, invocations continue the agent's single session for that provider and alias, as before. A label is 1 to 64 ASCII letters, digits, `_` and `-`. Anyone who may invoke the agent and gives the same label continues that session; a random label, as below, keeps one conversation from continuing another by chance.
+
+Conversations are separate histories, not a privacy boundary between people. Every conversation's session is a file in the agent's volume, and Pi's `read` and `bash` tools can read them all: anyone who may invoke the agent can have it print another person's prompts and answers, without knowing the label. Only a personal agent, which one person alone may invoke, keeps that person's conversations from others. On a shared agent, every person who may invoke it can reach what it remembers ([ADR 002](adr/002-assignment-revocation.md)).
 
 ```sh
 conversation=conv_$(openssl rand -hex 16)

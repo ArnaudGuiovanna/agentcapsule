@@ -235,6 +235,10 @@ conversations, for example the chats of an application, on every device.
 - **The agent does not receive it.** An agent that keeps a history per
   conversation needs the value in the content too: the Pi agent reads it from
   its control part ([Pi conversations](../../examples/pi-agent/README.md#conversations)).
+  Such histories are separate, not private from one another: an agent's
+  tools may read all it remembers, so every person who may invoke a shared
+  agent can reach all its conversations. Only a personal agent keeps a
+  person's conversations from others ([ADR 002](../adr/002-assignment-revocation.md)).
 - **Filter.** `GET /v1/agents/{id}/invocations?conversation_id=...` lists
   the caller's own invocations with that label, newest first, whatever its
   role. It combines with `state`, `after` and `limit`. A server older than
