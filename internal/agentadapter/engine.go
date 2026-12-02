@@ -599,13 +599,17 @@ func safeName(name, fallback string) string {
 	return s
 }
 
+// finish ends a work; the record of its run's files goes with it.
 func (h *Engine) finish(ctx context.Context, id, reason string) error {
 	err := h.store.Local(ctx, []string{"agent/" + h.agent}, func(tx harnessstore.SQL) error {
 		state := "done"
 		if reason != "" {
 			state = "stopped"
 		}
-		_, err := tx.ExecContext(ctx, `UPDATE adapter_work SET state=?,reason=? WHERE id=? AND state='pending'`, state, reason, id)
+		if _, err := tx.ExecContext(ctx, `UPDATE adapter_work SET state=?,reason=? WHERE id=? AND state='pending'`, state, reason, id); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, `DELETE FROM adapter_files WHERE work=?`, id)
 		return err
 	})
 	if errors.Is(err, harnessstore.ErrFenced) {

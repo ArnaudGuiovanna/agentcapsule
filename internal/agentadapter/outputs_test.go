@@ -576,3 +576,48 @@ func TestAFIFOSwappedForAnOutputDoesNotHoldTheAdapter(t *testing.T) {
 		t.Fatal(done)
 	}
 }
+
+// The entries a run leaves that are not returned are recorded within a
+// bound: the first names the answer lists, then a count. The records go
+// once the work ends.
+func TestSkippedOutputsAreBoundedAndForgotten(t *testing.T) {
+	p := newProducing()
+	p.stop = true
+	var seen []Job
+	l := newProducingLab(t, p, writing(t, &seen, map[string][]byte{"z.txt": []byte("z")}, func(dir string) {
+		for i := range 200 {
+			if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf("empty-%03d", i)), nil, 0o600); err != nil {
+				t.Error(err)
+			}
+		}
+	}))
+	rows := func() int {
+		var n int
+		if err := l.store.Local(t.Context(), []string{"agent/a"}, func(tx harnessstore.SQL) error {
+			return tx.QueryRowContext(t.Context(), `SELECT count(*) FROM adapter_files`).Scan(&n)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	l.deliver(invocation(t, "e1", "x"))
+	if worked, err := l.engine.Step(t.Context()); !worked || err != nil || len(p.completions) != 0 {
+		t.Fatal("the first step should stop at the platform", worked, err)
+	}
+	if n := rows(); n > maxNotedNames+2 {
+		t.Fatal("recorded entries", n)
+	}
+	p.mu.Lock()
+	p.stop = false
+	p.mu.Unlock()
+	l.drain()
+	done := p.completions[0]
+	note := done.Content[len(done.Content)-1].Text
+	if len(done.Files) != 1 || !strings.Contains(note, "- empty-000: empty") || !strings.Contains(note, "- empty-009: empty\n- and 190 more") ||
+		strings.Contains(note, "empty-010") {
+		t.Fatal(done.Files, note)
+	}
+	if n := rows(); n != 0 {
+		t.Fatal("entries kept after the work ended", n)
+	}
+}
