@@ -98,17 +98,9 @@ func (cli console) downloadProducedFile(ctx context.Context, api *client, token 
 	if err != nil {
 		return err
 	}
-	defer func() {
-		if result == nil {
-			result = out.Sync()
-		}
-		if err := out.Close(); result == nil {
-			result = err
-		}
-		if result != nil {
-			os.Remove(dest)
-		}
-	}()
+	// A download may last hours: its partial file is removed only while
+	// dest still names it (review R1 #8).
+	defer func() { result = finishOwnedOutput(out, result, "download") }()
 	streams := &http.Client{Transport: api.http.Transport, CheckRedirect: api.http.CheckRedirect}
 	sum := sha256.New()
 	var written int64
