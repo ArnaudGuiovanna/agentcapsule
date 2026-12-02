@@ -15,6 +15,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/ArnaudGuiovanna/agentcapsule/internal/capsuleprotocol"
 	"github.com/ArnaudGuiovanna/agentcapsule/internal/harnessstore"
@@ -500,5 +501,78 @@ func TestOutputsWithDeceptiveNamesAreReported(t *testing.T) {
 	}
 	if strings.ContainsFunc(strings.ReplaceAll(note, "\n", ""), capsuleprotocol.DeceptiveRune) {
 		t.Fatalf("the note shows a deceptive character: %q", note)
+	}
+}
+
+// A FIFO put in place of a recorded file never blocks the adapter: opening
+// it does not wait for a writer, and the file is reported as changed.
+func TestAFIFOSwappedForAnOutputDoesNotHoldTheAdapter(t *testing.T) {
+	fifo := filepath.Join(t.TempDir(), "a.bin")
+	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// Whatever happens, a writer releases a blocked open at the end.
+	t.Cleanup(func() {
+		if f, err := os.OpenFile(fifo, os.O_WRONLY|syscall.O_NONBLOCK, 0); err == nil {
+			f.Close()
+		}
+	})
+	opened := make(chan error, 1)
+	go func() {
+		f, _, err := openRegular(fifo)
+		if err == nil {
+			f.Close()
+		}
+		opened <- err
+	}()
+	select {
+	case err := <-opened:
+		if err == nil {
+			t.Fatal("a FIFO opened as a regular file")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("opening a FIFO waited for a writer")
+	}
+
+	p := newProducing()
+	p.stop = true
+	var seen []Job
+	l := newProducingLab(t, p, writing(t, &seen, map[string][]byte{"a.bin": []byte("data"), "b.txt": []byte("b")}, nil))
+	l.deliver(invocation(t, "e1", "x"))
+	if worked, err := l.engine.Step(t.Context()); !worked || err != nil || len(p.completions) != 0 {
+		t.Fatal("the first step should stop at the platform", worked, err)
+	}
+	swapped := filepath.Join(seen[0].Outputs, "a.bin")
+	if err := os.Remove(swapped); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Mkfifo(swapped, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if f, err := os.OpenFile(swapped, os.O_WRONLY|syscall.O_NONBLOCK, 0); err == nil {
+			f.Close()
+		}
+	})
+	p.mu.Lock()
+	p.stop = false
+	p.mu.Unlock()
+	drained := make(chan struct{})
+	go func() {
+		defer close(drained)
+		l.drain()
+	}()
+	select {
+	case <-drained:
+	case <-time.After(5 * time.Second):
+		if f, err := os.OpenFile(swapped, os.O_WRONLY|syscall.O_NONBLOCK, 0); err == nil {
+			f.Close()
+		}
+		<-drained
+		t.Fatal("the adapter waited on a FIFO")
+	}
+	done := p.completions[0]
+	if len(done.Files) != 1 || !strings.Contains(done.Content[1].Text, "- a.bin: changed while it was sent") {
+		t.Fatal(done)
 	}
 }

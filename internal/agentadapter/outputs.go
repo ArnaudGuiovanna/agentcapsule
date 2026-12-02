@@ -147,9 +147,12 @@ func collectOutputs(dir string) ([]producedEntry, error) {
 	return out, nil
 }
 
-// openRegular opens a regular file without following a link.
+// openRegular opens a regular file without following a link. The open does
+// not block: a FIFO put in the file's place would otherwise wait for a
+// writer, holding the adapter. The file is checked as regular before any
+// read, then made blocking again.
 func openRegular(path string) (*os.File, os.FileInfo, error) {
-	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0)
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_CLOEXEC|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -157,6 +160,16 @@ func openRegular(path string) (*os.File, os.FileInfo, error) {
 	if err != nil || !info.Mode().IsRegular() {
 		f.Close()
 		return nil, nil, errors.Join(err, fs.ErrInvalid)
+	}
+	raw, err := f.SyscallConn()
+	if err == nil {
+		if cerr := raw.Control(func(fd uintptr) { err = syscall.SetNonblock(int(fd), false) }); cerr != nil {
+			err = cerr
+		}
+	}
+	if err != nil {
+		f.Close()
+		return nil, nil, err
 	}
 	return f, info, nil
 }
