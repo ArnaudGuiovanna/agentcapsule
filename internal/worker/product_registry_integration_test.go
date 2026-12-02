@@ -44,8 +44,9 @@ func newRegistryLab(t *testing.T) *registryLab {
 	reg := registrytest.New()
 	t.Cleanup(reg.Close)
 	rule := ociregistry.Rule{Host: reg.Host(), Repositories: []string{"acme/"}, Local: true}
-	// Room for an adapted Node.js agent (Pi): its image is about 640 MiB.
-	fetcher, err := ociregistry.NewFetcher(ociregistry.Policy{Rules: []ociregistry.Rule{rule}}, 1<<30)
+	// Room for the tooled Pi, whose image is 1,920 MiB: the 2 GiB limit of
+	// official packages (releaseFetchers).
+	fetcher, err := ociregistry.NewFetcher(ociregistry.Policy{Rules: []ociregistry.Rule{rule}}, 2048<<20)
 	if err != nil {
 		t.Fatal(err)
 	}
