@@ -125,8 +125,8 @@ const hostCapacityHelp = `Usage: agentcapsule host capacity show [--vm-vcpus N] 
 
 Change an existing installation's capacity, as root (sudo) or over SSH,
 without an update. Show prints the installation's max_active and
-storage_mib, the vCPUs and memory the worker gives VMs, and how many VMs of
-a size fit.
+storage_mib, the vCPUs and memory set checks against (budget), and how many
+VMs of a size fit in them.
 
   --max-active N     VMs that may run at once on this host (1 to 1000).
                      Each slot must hold a VM of --vm-vcpus and
@@ -134,7 +134,8 @@ a size fit.
                      with 256 MiB for its VMM, within the host's vCPUs and
                      its available memory less 10 % of the host's memory,
                      or the provisioning budgets of worker.json. The change
-                     restarts the worker, which reads the value at start.
+                     restarts the worker, which reads the value at start,
+                     and waits for it to log that it started.
   --storage-mib N    Disk the agents' volumes may reserve on this host, in
                      MiB, at most the size of the file system that holds
                      them and at least what they reserve now.

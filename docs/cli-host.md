@@ -149,9 +149,14 @@ sudo agentcapsule host capacity set --max-active 3
 sudo agentcapsule host capacity set --storage-mib 40960
 ```
 
-`show` prints `max_active`, `storage_mib`, the vCPUs and memory the worker
-gives VMs, and how many VMs of a size fit: 2 vCPUs and 2,048 MiB by default,
-the Pi template's, or `--vm-vcpus` and `--vm-memory-mib`.
+`show` prints `max_active`, `storage_mib`, the budget `set` checks against
+(`budget`), and how many VMs of a size fit in it: 2 vCPUs and 2,048 MiB by
+default, the Pi template's, or `--vm-vcpus` and `--vm-memory-mib`. The
+budget is the `provisioning.deployment_vcpus` and `deployment_memory_mib` of
+`worker.json` when they are set. Otherwise it is the CPUs the worker may use
+and the memory available now less 10 % of the host's memory
+(`available_mib`, `reserve_mib`). Without a configured budget, the worker
+itself gives VMs the whole memory available when it starts.
 
 `set` checks each new value, then runs as a host operation, like an update:
 
