@@ -18,8 +18,9 @@ const (
 	// outputFrameInterval is the shortest time between two delta frames.
 	// Text written meanwhile goes in the next frame. A model that streams
 	// token by token then sends at most 20 frames a second, so that the
-	// 4,096 frames of an attempt (ADR 022 §5.7) last minutes of text, not
-	// one long answer. The first text after a pause goes at once.
+	// frames of an attempt (32,768 by default, output_streams.max_frames,
+	// ADR 022 §5.7) last minutes of text, not one long answer. The first
+	// text after a pause goes at once.
 	outputFrameInterval = 50 * time.Millisecond
 	// maxOutputFrameText bounds a frame's text, cut between two characters,
 	// so that a frame stays under 64 KiB even with every character escaped.
@@ -33,10 +34,13 @@ const (
 	maxOutputFailures = 6
 	// outputOpenTimeout bounds one opening of the stream.
 	outputOpenTimeout = 20 * time.Second
-	// maxStepFrames bounds the step frames of one run (ADR 026): an eighth
-	// of the 4,096 frames of an attempt, so that steps never take the
-	// text's budget. A step that ends before its start was sent replaces
-	// it: a quick tool costs one frame.
+	// maxStepFrames bounds the step frames of one run (ADR 026): 1/64 of
+	// the 32,768 frames an attempt keeps by default, so that steps never
+	// take the text's budget. An installation that lowers
+	// output_streams.max_frames toward its minimum of 64 gives the steps a
+	// larger share. A step that ends before its start was sent replaces
+	// it: a quick tool costs one frame. Room for the end of every start
+	// sent is kept: past the budget, starts stop first.
 	maxStepFrames = 512
 	// stepFrameBytes is what a step counts in the backlog.
 	stepFrameBytes = 320
@@ -64,14 +68,20 @@ type liveOutput struct {
 
 	mu      sync.Mutex
 	written []outItem // text and steps written, in order, not yet taken by the sender
-	steps   int       // step frames taken in, at most maxStepFrames
-	ended   bool      // the agent ended: send the rest, then close
-	over    bool      // the backlog passed its bound: drop the text
-	wake    chan struct{}
-	done    chan struct{}
+	steps   int       // step frames taken in; steps+reserved is at most maxStepFrames
+	// open counts, per call, the starts taken in whose end has not come;
+	// reserved is their sum: the room kept for their ends.
+	open     map[int]int
+	reserved int
+	ended    bool // the agent ended: send the rest, then close
+	over     bool // the backlog passed its bound: drop the text
+	wake     chan struct{}
+	done     chan struct{}
 
 	// The sender's own state.
-	w        *capsuleprotocol.OutputStreamWriter
+	w *capsuleprotocol.OutputStreamWriter
+	// unwatch stops aborting w when the sender's context ends.
+	unwatch  func() bool
 	attempt  int // the attempt the stream is bound to, 0 before it opened
 	opened   int64
 	unacked  []sentFrame
@@ -88,7 +98,12 @@ type outItem struct {
 	step *stepFrame
 }
 
-type stepFrame struct{ name, state, label string }
+// stepFrame is a step frame's name, state and label, and the call it is
+// of, which is not sent.
+type stepFrame struct {
+	name, state, label string
+	call               int
+}
 
 func (i outItem) size() int {
 	if i.step != nil {
@@ -147,11 +162,13 @@ func (o *liveOutput) write(text string) {
 }
 
 // step takes a step of the run (ADR 026) as a step frame, after the text
-// written before it. It never blocks on the platform. Past maxStepFrames,
-// steps are dropped; the end of a step whose start is still queued
-// replaces that start.
+// written before it. It never blocks on the platform. The end of a step
+// whose start is still queued replaces that start. Within maxStepFrames, a
+// start is taken only with room left for its end and for the ends of the
+// starts taken before, so the end of a start taken always has room; only
+// the backlog's bound, which stops the stream, drops it.
 func (o *liveOutput) step(s Step) {
-	f := stepFrame{name: "tool." + s.Tool, state: capsuleprotocol.StepStarted, label: s.Path}
+	f := stepFrame{name: "tool." + s.Tool, state: capsuleprotocol.StepStarted, label: s.Path, call: s.Call}
 	if s.Phase == "end" {
 		f.state = capsuleprotocol.StepDone
 		if s.Status != "ok" {
@@ -160,22 +177,40 @@ func (o *liveOutput) step(s Step) {
 	}
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	if n := len(o.written); f.state != capsuleprotocol.StepStarted && n > 0 && o.written[n-1].step != nil &&
-		*o.written[n-1].step == (stepFrame{f.name, capsuleprotocol.StepStarted, f.label}) {
-		o.written[n-1].step = &f
-		notify(o.wake)
+	started := f.state == capsuleprotocol.StepStarted
+	switch {
+	case !started && o.open[f.call] > 0:
+		// The end of a start taken in: its room was kept.
+		o.open[f.call]--
+		o.reserved--
+		if n := len(o.written); n > 0 && o.written[n-1].step != nil && o.written[n-1].step.state == capsuleprotocol.StepStarted &&
+			o.written[n-1].step.call == f.call {
+			o.written[n-1].step = &f
+			notify(o.wake)
+			return
+		}
+	case started && o.steps+o.reserved+2 > maxStepFrames, !started && o.steps+o.reserved+1 > maxStepFrames:
 		return
 	}
-	if o.over || o.steps >= maxStepFrames || queueSize(o.written)+stepFrameBytes > maxOutputBacklog {
+	if o.over || queueSize(o.written)+stepFrameBytes > maxOutputBacklog {
 		return
 	}
 	o.steps++
+	if started {
+		if o.open == nil {
+			o.open = map[int]int{}
+		}
+		o.open[f.call]++
+		o.reserved++
+	}
 	o.written = append(o.written, outItem{step: &f})
 	notify(o.wake)
 }
 
 // close sends what remains and closes the stream, within ctx, before the
-// outcome is filed: no frame is then dropped by the outcome.
+// outcome is filed: no frame is then dropped by the outcome. Past ctx, the
+// sender stops: its writer is aborted, even in the middle of a frame that
+// the connection no longer takes.
 func (o *liveOutput) close(ctx context.Context) {
 	o.mu.Lock()
 	o.ended = true
@@ -200,6 +235,7 @@ func (o *liveOutput) run(ctx context.Context) {
 	defer close(o.done)
 	defer func() {
 		if o.w != nil {
+			o.unwatch()
 			o.w.Abort()
 		}
 	}()
@@ -207,7 +243,7 @@ func (o *liveOutput) run(ctx context.Context) {
 	timer.Stop()
 	defer timer.Stop()
 	var queue []outItem
-	for {
+	for ctx.Err() == nil {
 		o.mu.Lock()
 		for _, item := range o.written {
 			queue = queued(queue, item)
@@ -247,7 +283,6 @@ func (o *liveOutput) run(ctx context.Context) {
 		}
 		select {
 		case <-ctx.Done():
-			return
 		case <-o.wake:
 		case <-due:
 		case <-closed:
@@ -345,6 +380,10 @@ func (o *liveOutput) connect(ctx context.Context) bool {
 		return false
 	}
 	o.w, o.attempt, o.opened = w, w.Attempt(), w.Seq()
+	// A frame or a close that the connection no longer takes blocks on the
+	// writer's pipe; ending the sender's context aborts the writer, which
+	// ends that write at once.
+	o.unwatch = context.AfterFunc(ctx, w.Abort)
 	go func() {
 		select {
 		case <-w.Canceled():
@@ -392,6 +431,7 @@ func (o *liveOutput) acknowledged() {
 // ends it for the job.
 func (o *liveOutput) lost() {
 	w := o.w
+	o.unwatch()
 	w.Abort()
 	<-w.Done()
 	o.acknowledged()
@@ -429,6 +469,7 @@ func (o *liveOutput) finish(ctx context.Context) bool {
 	reason, _ := w.Close(ctx)
 	o.acknowledged()
 	o.w = nil
+	o.unwatch()
 	w.Abort()
 	if reason == capsuleprotocol.StreamDone || len(o.unacked) == 0 || o.stopped || o.closings > 1 {
 		return false

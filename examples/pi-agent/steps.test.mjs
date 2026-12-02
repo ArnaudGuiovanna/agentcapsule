@@ -50,6 +50,11 @@ test("a step's path stays inside the workspace", () => {
   for (const outside of ["/etc/passwd", "../up", "/ws", ".", "", "a\nb", "x".repeat(300), 42, undefined]) {
     assert.equal(workspacePath("/ws", outside), undefined, String(outside));
   }
+  // A path that would show other than it is (a bidi override, a zero-width
+  // or C1 character, a line separator) is not shown.
+  for (const deceptive of ["report\u202etxt.exe", "a\u200bb.md", "x\u2066y\u2069.md", "\u2028file", "csi\u009b.md", "bom\ufeff.md", "mark\u061c.md"]) {
+    assert.equal(workspacePath("/ws", deceptive), undefined, JSON.stringify(deceptive));
+  }
 });
 
 // The locked Pi executable, with a loopback model that calls write, bash and

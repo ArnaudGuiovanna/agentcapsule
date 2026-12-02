@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -31,6 +32,8 @@ type streamHost struct {
 	openDelay time.Duration
 	failNext  int // chunks refused, as a database failure
 	current   *hostStream
+	// wrap, when set, wraps each connection the guest opens.
+	wrap func(net.Conn) net.Conn
 }
 
 type hostFrame struct {
@@ -178,7 +181,11 @@ func newStreamPlatform(t *testing.T, h *streamHost) *streamPlatform {
 	go func() { served <- capsuleprotocol.ServeAuthenticated(ctx, l, *host.Platform, handler) }()
 	t.Cleanup(func() { cancel(); <-served })
 	client, err := capsuleprotocol.NewPlatformClient(*guest.Platform, func(ctx context.Context) (net.Conn, error) {
-		return (&net.Dialer{}).DialContext(ctx, "tcp", l.Addr().String())
+		conn, err := (&net.Dialer{}).DialContext(ctx, "tcp", l.Addr().String())
+		if err == nil && h.wrap != nil {
+			conn = h.wrap(conn)
+		}
+		return conn, err
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -378,5 +385,80 @@ func TestInvocationOutputSendsOnlyValidText(t *testing.T) {
 	out.close(closing)
 	if h.text() != "ab� c" || !slices.Equal(h.closed(), []string{capsuleprotocol.StreamDone}) {
 		t.Fatal("streamed", h.text(), h.closed())
+	}
+}
+
+// stallConn stops writing while stalled, as a connection whose peer no
+// longer reads once the buffers are full; closing it ends a stalled write.
+type stallConn struct {
+	net.Conn
+	stalled *atomic.Bool
+	closed  chan struct{}
+	once    sync.Once
+}
+
+func (c *stallConn) Write(b []byte) (int, error) {
+	if c.stalled.Load() {
+		<-c.closed
+		return 0, net.ErrClosed
+	}
+	return c.Conn.Write(b)
+}
+
+func (c *stallConn) Close() error {
+	c.once.Do(func() { close(c.closed) })
+	return c.Conn.Close()
+}
+
+// A frame stuck on a connection the worker no longer reads does not hold
+// the outcome: closing the stream gives up within its bound, not after the
+// stream's silence of minutes.
+func TestInvocationOutputCloseEndsAStuckFrame(t *testing.T) {
+	var stalled atomic.Bool
+	var mu sync.Mutex
+	var conns []*stallConn
+	h := &streamHost{wrap: func(c net.Conn) net.Conn {
+		s := &stallConn{Conn: c, stalled: &stalled, closed: make(chan struct{})}
+		mu.Lock()
+		conns = append(conns, s)
+		mu.Unlock()
+		return s
+	}}
+	t.Cleanup(func() {
+		mu.Lock()
+		defer mu.Unlock()
+		for _, c := range conns {
+			c.Close()
+		}
+	})
+	p := newStreamPlatform(t, h)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	out := startLiveOutput(ctx, p, "op-stuck", cancel)
+	out.write("a")
+	waitUntil(t, "a stored", func() bool { return h.text() == "a" })
+	stalled.Store(true)
+	out.write("b")
+	closed := make(chan struct{})
+	start := time.Now()
+	go func() {
+		defer close(closed)
+		closing, stop := context.WithTimeout(ctx, 300*time.Millisecond)
+		defer stop()
+		out.close(closing)
+	}()
+	select {
+	case <-closed:
+	case <-time.After(3 * time.Second):
+		mu.Lock()
+		for _, c := range conns {
+			c.Close()
+		}
+		mu.Unlock()
+		<-closed
+		t.Fatal("closing the stream waited for a stuck frame for", time.Since(start))
+	}
+	if h.text() != "a" {
+		t.Fatal("streamed", h.text())
 	}
 }

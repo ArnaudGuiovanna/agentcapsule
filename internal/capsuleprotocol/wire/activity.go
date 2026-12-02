@@ -3,7 +3,6 @@ package wire
 import (
 	"slices"
 	"strings"
-	"unicode"
 	"unicode/utf8"
 )
 
@@ -40,19 +39,20 @@ var StepTools = []string{"read", "write", "edit", "bash", "grep", "find", "ls", 
 var FileTools = []string{"read", "write", "edit"}
 
 // ValidBrief accepts 1 to MaxBriefRunes characters of valid UTF-8 that are not
-// all blank, without control characters other than the line feed.
+// all blank, without a deceptive character (DeceptiveRune) other than the
+// line feed.
 func ValidBrief(s string) bool {
 	if s == "" || len(s) > MaxBriefBytes || !utf8.ValidString(s) || utf8.RuneCountInString(s) > MaxBriefRunes || strings.TrimSpace(s) == "" {
 		return false
 	}
-	return strings.IndexFunc(s, func(r rune) bool { return r != '\n' && unicode.IsControl(r) }) < 0
+	return strings.IndexFunc(s, func(r rune) bool { return r != '\n' && DeceptiveRune(r) }) < 0
 }
 
 // ValidStepPath accepts a path relative to the workspace: 1 to
-// MaxStepPathBytes bytes of valid UTF-8 without control characters, whose
-// components are neither empty, "." nor "..".
+// MaxStepPathBytes bytes of valid UTF-8 without a deceptive character
+// (DeceptiveRune), whose components are neither empty, "." nor "..".
 func ValidStepPath(p string) bool {
-	if p == "" || len(p) > MaxStepPathBytes || !utf8.ValidString(p) || strings.IndexFunc(p, unicode.IsControl) >= 0 {
+	if p == "" || len(p) > MaxStepPathBytes || !utf8.ValidString(p) || strings.IndexFunc(p, DeceptiveRune) >= 0 {
 		return false
 	}
 	for _, part := range strings.Split(p, "/") {

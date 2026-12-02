@@ -6,11 +6,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -415,7 +417,7 @@ printf ' done'`, nil)
 
 // A run's step frames are bounded, so that they never take the text's
 // budget; a quick tool whose end comes before its start was sent costs one
-// frame.
+// frame. Each start taken keeps room for its end.
 func TestAnInvocationsStepFramesAreBounded(t *testing.T) {
 	o := &liveOutput{wake: make(chan struct{}, 1)}
 	o.step(Step{Call: 1, Tool: "read", Phase: "start", Path: "a"})
@@ -433,7 +435,198 @@ func TestAnInvocationsStepFramesAreBounded(t *testing.T) {
 			steps++
 		}
 	}
-	if steps != maxStepFrames || o.steps != maxStepFrames {
-		t.Fatal(steps, o.steps)
+	// The first step and 255 starts, with room for their 255 ends.
+	if steps != 1+(maxStepFrames-1)/2 || o.steps != steps || o.reserved != steps-1 || o.steps+o.reserved > maxStepFrames {
+		t.Fatal(steps, o.steps, o.reserved)
+	}
+}
+
+// unavailableActivity answers every activity call with a transient error,
+// as a host whose worker restarts.
+type unavailableActivity struct{ calls atomic.Int64 }
+
+func (u *unavailableActivity) ReportRequestActivity(context.Context, string, capsuleprotocol.RequestActivity) error {
+	u.calls.Add(1)
+	return &capsuleprotocol.PlatformError{Code: "unavailable"}
+}
+
+// A platform that fails for a while is not called in a loop, even once the
+// run ended: the sender spaces its calls, and it stops with the run's close.
+func TestActivityBacksOffAndEndsWithItsRun(t *testing.T) {
+	api := &unavailableActivity{}
+	a := startActivity(t.Context(), api, "arq_1", 1)
+	a.step(Step{Call: 1, Tool: "bash", Phase: "start"})
+	time.Sleep(300 * time.Millisecond)
+	closing, stop := context.WithTimeout(t.Context(), 500*time.Millisecond)
+	a.close(closing)
+	stop()
+	select {
+	case <-a.done:
+	default:
+		t.Fatal("the sender outlived its run's close")
+	}
+	calls := api.calls.Load()
+	if calls < 1 || calls > 3 {
+		t.Fatal("calls during the run and its close", calls)
+	}
+	time.Sleep(300 * time.Millisecond)
+	if after := api.calls.Load(); after != calls {
+		t.Fatal("calls after the close", after-calls)
+	}
+}
+
+// A path that would show other than it is (a bidi override, a zero-width
+// character, a line separator) never reaches the owner: a step keeps its
+// tool without the path, and the journal counts the change without listing
+// it.
+func TestDeceptivePathsAreCountedNotShown(t *testing.T) {
+	for _, line := range []string{`{"call":1,"tool":"write","phase":"start","path":"report\u202etxt.exe"}`,
+		`{"call":1,"tool":"read","phase":"end","status":"ok","path":"a\u200bb.md"}`, `{"call":1,"tool":"edit","phase":"start","path":"\u2028x"}`} {
+		s, ok := parseStep([]byte(line))
+		if !ok || s.Path != "" || s.Tool == "other" {
+			t.Fatalf("%s: %+v %v", line, s, ok)
+		}
+	}
+	root := t.TempDir()
+	before := takeSnapshot(root, "")
+	for _, name := range []string{"ok.md", "invoice\u202efdp.exe", "zero\u200bwidth.md", "line\u2028sep.md"} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	j := compareSnapshots(before, takeSnapshot(root, ""))
+	if j.Created != 4 || j.Complete || !slices.Equal(j.Changes, []wire.JournalChange{{Change: "created", Path: "ok.md", SizeBytes: 1}}) {
+		t.Fatalf("%+v", j)
+	}
+}
+
+// A directory wider than the snapshot's bound is not read past the bound:
+// the snapshot stops at it, keeps what came before, and is not complete;
+// the journal compares only what both snapshots visited. A root that wide
+// gives nothing to compare.
+func TestASnapshotStopsAtAWideDirectory(t *testing.T) {
+	fill := func(dir string, n int) {
+		t.Helper()
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		for i := range n {
+			if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf("f%05d", i)), nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	root := t.TempDir()
+	for _, name := range []string{"a.md", "z.md"} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fill(filepath.Join(root, "wide"), maxSnapshotEntries+50)
+	// The entries read are counted: the bound, and the one entry that tells
+	// a directory is wider than it.
+	read := 0
+	chunk := readDirChunk
+	t.Cleanup(func() { readDirChunk = chunk })
+	readDirChunk = func(f *os.File, n int) ([]fs.DirEntry, error) {
+		if n > snapshotChunk {
+			t.Errorf("a chunk of %d entries", n)
+		}
+		entries, err := chunk(f, n)
+		read += len(entries)
+		return entries, err
+	}
+	before := takeSnapshot(root, "")
+	if read > maxSnapshotEntries+1 {
+		t.Fatal("entries read", read)
+	}
+	if before.Complete || before.Last != "wide" || len(before.Files) != 1 || before.Files["a.md"].Size != 1 {
+		t.Fatalf("complete %v, last %q, %d files", before.Complete, before.Last, len(before.Files))
+	}
+	for _, name := range []string{"a.md", "z.md", "wide/new"} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte("changed"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	j := compareSnapshots(before, takeSnapshot(root, ""))
+	if j.Complete || j.Created != 0 || j.Modified != 1 || !slices.Equal(j.Changes, []wire.JournalChange{{Change: "modified", Path: "a.md", SizeBytes: 7}}) {
+		t.Fatalf("%+v", j)
+	}
+
+	wide := t.TempDir()
+	fill(wide, maxSnapshotEntries+50)
+	read = 0
+	s := takeSnapshot(wide, "")
+	if read > maxSnapshotEntries+1 {
+		t.Fatal("entries read", read)
+	}
+	if s.Complete || s.Last != "" || len(s.Files) != 0 {
+		t.Fatalf("complete %v, last %q, %d files", s.Complete, s.Last, len(s.Files))
+	}
+	if j := compareSnapshots(s, workspaceSnapshot{Files: map[string]fileState{"f00000": {1, 1}}, Complete: true}); j.Created+j.Modified+j.Deleted != 0 || j.Complete {
+		t.Fatalf("%+v", j)
+	}
+}
+
+// Past its step budget, a run stops sending starts while it still has room
+// for the end of each start it sent: no step stays "started" after its end.
+// A start's end replaces it only when both are of the same call.
+func TestAStepsEndIsNeverDroppedOnceItsStartWent(t *testing.T) {
+	o := &liveOutput{wake: make(chan struct{}, 1)}
+	for i := range maxStepFrames * 2 {
+		o.step(Step{Call: i + 1, Tool: "bash", Phase: "start"})
+		o.write("x") // text between: no start is replaced by its end
+	}
+	for i := range maxStepFrames * 2 {
+		o.step(Step{Call: i + 1, Tool: "bash", Phase: "end", Status: "ok"})
+		o.write("x")
+	}
+	states := map[string]int{}
+	for _, item := range o.written {
+		if item.step != nil {
+			states[item.step.state]++
+		}
+	}
+	if states[capsuleprotocol.StepStarted] == 0 || states[capsuleprotocol.StepStarted] != states[capsuleprotocol.StepDone] ||
+		states[capsuleprotocol.StepStarted]+states[capsuleprotocol.StepDone] > maxStepFrames {
+		t.Fatal(states)
+	}
+
+	o = &liveOutput{wake: make(chan struct{}, 1)}
+	o.step(Step{Call: 1, Tool: "read", Phase: "start", Path: "a"})
+	o.step(Step{Call: 2, Tool: "read", Phase: "start", Path: "a"})
+	o.step(Step{Call: 1, Tool: "read", Phase: "end", Status: "ok", Path: "a"})
+	var got []string
+	for _, item := range o.written {
+		got = append(got, item.step.state)
+	}
+	if !slices.Equal(got, []string{capsuleprotocol.StepStarted, capsuleprotocol.StepStarted, capsuleprotocol.StepDone}) {
+		t.Fatal(got)
+	}
+}
+
+// openFDs counts the process's open descriptors.
+func openFDs(t *testing.T) int {
+	t.Helper()
+	entries, err := os.ReadDir("/proc/self/fd")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return len(entries)
+}
+
+// A run whose input cannot be encoded never starts; its steps descriptor
+// is still closed, and its reader ends.
+func TestARunThatCannotStartClosesItsStepsDescriptor(t *testing.T) {
+	cfg := Config{TimeoutSeconds: 5, Command: []string{"/bin/true"}, Input: "job-json"}
+	run := CommandRunner(cfg, t.TempDir())
+	job := Job{Kind: "invocation", ID: "op-1", Content: []capsuleprotocol.ContentPart{{Type: "json", JSON: "{not json"}}, Step: func(Step) {}}
+	openFDs(t)
+	before := openFDs(t)
+	if out := run(t.Context(), job); out.Completed {
+		t.Fatal(out)
+	}
+	if after := openFDs(t); after != before {
+		t.Fatal("open descriptors", before, "then", after)
 	}
 }

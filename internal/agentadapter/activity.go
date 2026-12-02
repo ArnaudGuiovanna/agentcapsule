@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"math/rand/v2"
 	"sync"
 	"time"
 
@@ -20,6 +21,9 @@ import (
 const (
 	// activityInterval is the shortest time between two activity calls.
 	activityInterval = time.Second
+	// maxActivityBackoff bounds the wait after consecutive failed calls,
+	// which doubles from activityInterval, with jitter.
+	maxActivityBackoff = 30 * time.Second
 	// maxActivityBacklog bounds the steps not yet sent.
 	maxActivityBacklog = 1000
 	// activityCloseTimeout bounds the last steps' sending; journalTimeout
@@ -66,10 +70,13 @@ type activitySender struct {
 	stopped bool // refused for good
 	wake    chan struct{}
 	done    chan struct{}
+	// cancel ends the sender's calls: its life is the run's and its close's.
+	cancel context.CancelFunc
 }
 
 func startActivity(ctx context.Context, api requestActivityAPI, request string, run int) *activitySender {
-	a := &activitySender{api: api, request: request, run: run, wake: make(chan struct{}, 1), done: make(chan struct{})}
+	ctx, cancel := context.WithCancel(ctx)
+	a := &activitySender{api: api, request: request, run: run, wake: make(chan struct{}, 1), done: make(chan struct{}), cancel: cancel}
 	go a.loop(ctx)
 	return a
 }
@@ -88,9 +95,13 @@ func (a *activitySender) step(s Step) {
 	notify(a.wake)
 }
 
+// loop sends the pending steps at most once per activityInterval, and at
+// once when the run ended. After a failed call it waits longer each time,
+// even once the run ended, up to maxActivityBackoff.
 func (a *activitySender) loop(ctx context.Context) {
 	defer close(a.done)
-	var last time.Time
+	var next time.Time // no call before
+	failures := 0
 	timer := time.NewTimer(time.Hour)
 	defer timer.Stop()
 	for {
@@ -101,8 +112,8 @@ func (a *activitySender) loop(ctx context.Context) {
 		if stopped || ended && len(batch) == 0 {
 			return
 		}
-		if wait := time.Until(last.Add(activityInterval)); len(batch) > 0 && (wait <= 0 || ended) {
-			last = time.Now()
+		if len(batch) > 0 && (!time.Now().Before(next) || ended && failures == 0) {
+			start := time.Now()
 			err := a.api.ReportRequestActivity(ctx, a.request, capsuleprotocol.RequestActivity{Steps: batch})
 			a.mu.Lock()
 			switch {
@@ -115,11 +126,17 @@ func (a *activitySender) loop(ctx context.Context) {
 			if err != nil && ctx.Err() != nil {
 				return
 			}
+			if err == nil || refused(err) {
+				failures, next = 0, start.Add(activityInterval)
+			} else {
+				failures++
+				next = time.Now().Add(activityBackoff(failures))
+			}
 			continue
 		}
 		var due <-chan time.Time
 		if len(batch) > 0 {
-			timer.Reset(time.Until(last.Add(activityInterval)))
+			timer.Reset(time.Until(next))
 			due = timer.C
 		}
 		select {
@@ -132,7 +149,16 @@ func (a *activitySender) loop(ctx context.Context) {
 	}
 }
 
-// close sends the steps left, within ctx.
+// activityBackoff is the wait after the failures-th failed call in a row:
+// activityInterval doubled each time, at most maxActivityBackoff, of which
+// a random half, so that guests do not call again together.
+func activityBackoff(failures int) time.Duration {
+	d := min(activityInterval<<min(failures-1, 5), maxActivityBackoff)
+	return d/2 + rand.N(d/2)
+}
+
+// close sends the steps left, within ctx; then the sender stops, its call
+// in progress included.
 func (a *activitySender) close(ctx context.Context) {
 	a.mu.Lock()
 	a.ended = true
@@ -142,6 +168,8 @@ func (a *activitySender) close(ctx context.Context) {
 	case <-a.done:
 	case <-ctx.Done():
 	}
+	a.cancel()
+	<-a.done
 }
 
 // journal posts the run's journal, trying again a few times while the
