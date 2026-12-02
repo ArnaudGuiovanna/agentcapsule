@@ -161,7 +161,10 @@ the Pi template's, or `--vm-vcpus` and `--vm-memory-mib`.
   `deployment_memory_mib` of `worker.json` when they are set. The operation
   writes `max_active` in `worker.json` and restarts the worker, which reads
   it when it starts and gives it to the planner. Running VMs keep running.
-  If the worker does not start again, the previous `worker.json` is put back.
+  The operation waits up to 2 minutes for that start of the worker to log
+  `maintenance_started`, which it does once it is set up. If the worker
+  exits before, or does not log it in time, the previous `worker.json` is
+  put back.
   The worker measures the available memory when it starts: change
   `max_active` while the agents sleep, or set the provisioning budgets.
 - `--storage-mib N`: at most the size of the file system that holds the

@@ -21,7 +21,19 @@ class PiHostTests(unittest.TestCase):
         for directory in (env["STATE"], env["ACTIVE"]/"config", env["ETC"]):
             directory.mkdir(parents=True)
         self.calls = []
-        env["run"] = lambda *args: self.calls.append(tuple(args))
+        # systemd and the journal: the worker restarted reports its start,
+        # unless it exits during its start, after looking active (Type=exec).
+        self.exits, self.shown = False, 0
+        def run(*args):
+            self.calls.append(tuple(args))
+            if args[:2] == ("systemctl", "restart"):
+                self.shown = 0
+        def output(*argv, **_):
+            if argv[:2] == ("systemctl", "show"):
+                self.shown += 1
+                return "ActiveState=" + ("activating" if self.exits and self.shown > 1 else "active") + "\nInvocationID=" + "a"*32
+            return "" if self.exits else '{"time":"2026-12-02T10:00:00Z","event":"maintenance_started"}'
+        env.update(run=run, output=output)
         self.env = env
         self.catalog = {"schema":"agentcapsule.pi/v1","release":"v0.1.6",
                         "publisher_key":"-----BEGIN PUBLIC KEY-----\n"+base64.b64encode(b"test").decode()+"\n-----END PUBLIC KEY-----\n",
@@ -95,3 +107,15 @@ class PiHostTests(unittest.TestCase):
         self.file.write_text("{}")
         with self.assertRaisesRegex(ValueError,"signed Pi catalog"):
             self.env["enable_pi"]("acme/other")
+
+    def test_a_worker_that_exits_during_its_start_gets_its_settings_back(self):
+        original = self.config.read_bytes()
+        self.exits = True
+        with self.assertRaisesRegex(ValueError,"stopped during its start"):
+            self.env["enable_pi"]("acme/course")
+        self.assertEqual(self.config.read_bytes(), original)
+        self.assertFalse((self.env["STATE"]/"pi-worker-settings.json").exists())
+        self.assertEqual(self.calls.count(("systemctl","restart","agentcapsule-worker.service")), 2)
+        self.exits = False
+        self.env["enable_pi"]("acme/course")
+        self.assertTrue((self.env["STATE"]/"pi-worker-settings.json").exists())

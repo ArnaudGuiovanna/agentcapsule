@@ -844,6 +844,51 @@ def start_services(p):
             **({"oidc_bootstrap_admin":bootstrap_admin} if bootstrap_admin else {})}
 
 
+WORKER_UNIT="agentcapsule-worker.service"
+WORKER_START_SECONDS=120
+
+
+def worker_unit_state():
+    # The unit's ActiveState and the ID of its current start.
+    shown=output("systemctl","show","-p","ActiveState","-p","InvocationID",WORKER_UNIT,timeout=10)
+    values=dict(line.split("=",1) for line in shown.splitlines() if "=" in line)
+    return values.get("ActiveState"),values.get("InvocationID","")
+
+
+def worker_reported_start(invocation):
+    # The worker writes maintenance_started on its standard output once its
+    # configuration, database, authorities and listeners are set up, just
+    # before its maintenance loop (cmd/agentcapsule-worker).
+    lines=output("journalctl","-q","--no-pager","--output=cat","_SYSTEMD_INVOCATION_ID="+invocation,timeout=10)
+    for line in lines.splitlines():
+        try:
+            if json.loads(line).get("event")=="maintenance_started":
+                return True
+        except (ValueError,AttributeError):
+            continue
+    return False
+
+
+def restart_worker():
+    """Restart the worker and wait until this start of it reports that it
+    started. systemctl returns once the binary runs (Type=exec), so a worker
+    that exits during its start still looked active then; systemd restarts it
+    5 s later as another start."""
+    run("systemctl","restart",WORKER_UNIT)
+    _,invocation=worker_unit_state()
+    deadline=time.monotonic()+WORKER_START_SECONDS
+    while True:
+        active,current_start=worker_unit_state()
+        if active!="active" or current_start!=invocation or not re.fullmatch("[0-9a-f]{32}",invocation):
+            raise ValueError("the worker stopped during its start: see journalctl -u agentcapsule-worker")
+        if worker_reported_start(invocation):
+            return
+        if time.monotonic()>=deadline:
+            raise ValueError(f"the worker did not report its start within {WORKER_START_SECONDS} s: "
+                             "see journalctl -u agentcapsule-worker")
+        time.sleep(1)
+
+
 def worker_exclusive(args, profile, checkpoint):
     # The worker's operator modes acquire the host listeners. Preserve a
     # maintenance service that was already stopped, also on operation replay.

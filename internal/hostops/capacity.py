@@ -163,8 +163,7 @@ def apply_capacity(request):
         # platform's planner then (ReportDeploymentHost). Running VMs are
         # adopted again, as on any restart of the worker.
         try:
-            run("systemctl", "restart", "agentcapsule-worker.service")
-            run("systemctl", "is-active", "--quiet", "agentcapsule-worker.service")
+            restart_worker()
         except Exception:
             replace(old)
             run("systemctl", "restart", "agentcapsule-worker.service")

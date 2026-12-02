@@ -90,8 +90,7 @@ def enable_pi(repository):
             if old != new:
                 replace(new)
             try:
-                run("systemctl", "restart", "agentcapsule-worker.service")
-                run("systemctl", "is-active", "--quiet", "agentcapsule-worker.service")
+                restart_worker()
                 save(stamp, digest)
             except Exception:
                 if old != new:
