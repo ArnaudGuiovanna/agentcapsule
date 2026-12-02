@@ -3773,6 +3773,8 @@ export interface components {
             work_timeout_seconds?: number;
             /** @description Since v0.1.22. A label that groups the requester's invocations into a conversation (GET /v1/agents/{id}/conversations). Metadata, not content: only the requester sees it, and the agent does not receive it. Part of the request for idempotency: another label with the same key answers 422. An older server refuses the field (400). */
             conversation_id?: string;
+            /** @description Since v0.1.22. true shares, with the invocation's creation, the brief of every request its agent sends to another agent with each recipient's owner (ADR 026), as POST /v1/invocations/{id}/share-request-briefs does: one admission, never a task without its share. Needs agent:content:read and read_content on the agent (else 403, and no task starts). Audited agent.request_briefs_shared. Part of the request for idempotency. An older server refuses the field (400). */
+            share_request_briefs?: boolean;
         };
         QueueLimits: {
             max_pending_per_agent: number;

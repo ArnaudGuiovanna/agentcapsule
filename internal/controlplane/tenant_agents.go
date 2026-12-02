@@ -640,6 +640,8 @@ type invocationAdmission struct {
 	resource    bool
 	// conversation is the invocation's label; empty for none.
 	conversation string
+	// shareBriefs shares the briefs of the requests the invocation sends.
+	shareBriefs bool
 }
 
 // admitTenantInvocation is shared by the historical messages route and the
@@ -676,6 +678,17 @@ func (c *AgentCatalog) admitTenantInvocation(ctx context.Context, p Principal, i
 		}
 		return APIReceipt{}, ErrNotFound
 	}
+	if opt.shareBriefs {
+		// The share's own rule (ShareInvocationBriefs): the caller reads the
+		// agent's content now.
+		reads, err := canReadContent(ctx, tx, p, id)
+		if err != nil {
+			return APIReceipt{}, err
+		}
+		if !reads {
+			return APIReceipt{}, ErrForbidden
+		}
+	}
 	operation := "agent.invoke/" + id
 	if opt.resource {
 		operation = "invocation.create/" + id
@@ -706,6 +719,11 @@ func (c *AgentCatalog) admitTenantInvocation(ctx context.Context, p Principal, i
 		}
 		if opt.work > 0 {
 			if _, err = tx.Exec(ctx, "UPDATE owner_instructions SET work_timeout_seconds=$2 WHERE operation_id=$1", created.OperationID, int(opt.work/time.Second)); err != nil {
+				return 0, nil, err
+			}
+		}
+		if opt.shareBriefs {
+			if err = shareInvocationBriefs(ctx, tx, p, id, created.OperationID); err != nil {
 				return 0, nil, err
 			}
 		}

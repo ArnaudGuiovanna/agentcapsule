@@ -36,7 +36,10 @@ server has no row.
 - **A request's content belongs to its requester** (ADR 026). Its brief
   reaches the recipient's owner (`read_content` on the recipient) only once
   the requester shares it. The recipient's owner reads the recipient's steps
-  and workspace journal; the requester reads the steps without paths.
+  and workspace journal; the requester reads the steps without paths, while
+  the recipient is live. An invocation created with
+  `"share_request_briefs": true` needs what the share needs as well
+  (`read_content` on the agent, `agent:content:read`), else 403.
 - **A caller that cannot see an agent learns nothing about it.** It gets 404
   on the agent and on everything under it, as if it did not exist. A caller
   that sees the agent but lacks the right gets 403.

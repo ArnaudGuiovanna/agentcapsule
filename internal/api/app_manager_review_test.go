@@ -40,7 +40,9 @@ func TestManagerAreaActionsAfterTheReview(t *testing.T) {
 	}
 	for i, c := range refusals {
 		answered := make(chan int, 1)
-		go func() { answered <- call(t, f.server, "POST", c.path, c.token, fmt.Sprint("locked-", i), transfer(2, m.b)).Code }()
+		go func() {
+			answered <- call(t, f.server, "POST", c.path, c.token, fmt.Sprint("locked-", i), transfer(2, m.b)).Code
+		}()
 		select {
 		case code := <-answered:
 			if code != c.want {

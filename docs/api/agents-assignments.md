@@ -899,6 +899,7 @@ the requests their invocations sent.
 | `GET /v1/sent-requests/{id}/activity` | the same | the request's state and the recipient's steps **without paths**; never the journal |
 | `POST /v1/sent-requests/{id}/share-brief` | the same | shares the brief with the recipient's owner; 409 `invalid_transition` without a brief. Audited `agent.request_brief_shared` |
 | `POST /v1/invocations/{id}/share-request-briefs` | the invocation's requester with `read_content` on its agent now | shares the briefs of every request the invocation's mandate sends, before or after. Audited `agent.request_briefs_shared` |
+| `POST /v1/agents/{id}/invocations` with `"share_request_briefs": true` | an invoker with `read_content` on the agent now and `agent:content:read` (else 403, and no task starts) | creates the invocation and shares its requests' briefs in one admission, under one idempotency key. Audited `agent.request_briefs_shared` |
 
 - **Sharing** is the requester's explicit decision and cannot be withdrawn.
   Both share routes take an empty body and an idempotency key. Nobody else
@@ -920,9 +921,18 @@ the requests their invocations sent.
   again with the last `seq` as `after`, at most once a second. The steps of
   an invocation's own run are on its event stream (`step` events).
 - **Retention.** The brief goes with the request's content
-  ([ADR 007](../adr/007-delivery-closure-and-priority.md)); shares, steps
-  and the journal with the request's record. They are readable only while
-  the recipient agent is live.
+  ([ADR 007](../adr/007-delivery-closure-and-priority.md)); shares with the
+  request's record. Steps and the journal go 90 days after the request's
+  deadline (the finished-record retention), even when an audit event keeps
+  the request's record. They are readable only while the recipient agent is
+  live, on both sides: once it is deleted, `steps` is 0 on the sent views
+  and the sent activity has no step.
+- **Bounds on the host.** A recipient's VM reports a request's activity at
+  most once every 500 ms, in bursts of 20; past it the call is refused
+  (`rate_limited`) and the adapter calls again later. A run's journal is
+  written at most 4 times. An invocation's `tool.<tool>` step frames name a
+  tool of the list above, and carry a label only for a file tool, with the
+  path rule; another frame is refused (`invalid`).
 - **Others.** A role or an assignee that sees the agent without
   `read_content` gets 403 on the received routes; anyone who cannot see it,
   404. Any request the caller's invocations did not send is 404 on the sent

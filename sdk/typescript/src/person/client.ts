@@ -831,13 +831,19 @@ export class AgentCapsule extends BaseClient {
 
   /**
    * Starts a task whose requests to other agents show their brief to each
-   * recipient's owner: invoke, then shareRequestBriefs. A brief is shared
+   * recipient's owner: POST /v1/agents/{id}/invocations with
+   * `share_request_briefs: true` (v0.1.22 and later). The task and its share
+   * are admitted together, or neither, under one idempotency key: a retry
+   * never starts a second task, and no task runs unshared. A brief is shared
    * only with the person's consent; this is it, given when the task starts.
+   * Needs `agent:content:read` and `read_content` on the agent (else 403, and
+   * no task starts). On an older release it throws FeatureUnavailableError
+   * before sending anything.
    */
   async invokeSharingRequestBriefs(agentId: string, input: string | InvocationInput, control?: MutationControl): Promise<Invocation> {
-    const invocation = await this.invoke(agentId, input, control);
-    await this.shareRequestBriefs(invocation.id, { signal: control?.signal, timeoutMs: control?.timeoutMs });
-    return invocation;
+    const path = apiPath`/v1/agents/${agentId}/invocations`;
+    const body = { ...invocationBody(input), share_request_briefs: true };
+    return this.#json({ ...mutationOf(control), method: "POST", path, body, since: REQUESTS_SINCE });
   }
 
   #requests<T extends { id: string }>(path: string, filters: Query, options: ListOptions | undefined): AsyncIterableIterator<T> {

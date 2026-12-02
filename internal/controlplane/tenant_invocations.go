@@ -76,6 +76,12 @@ type InvocationInput struct {
 	// list (validConversationID). It is part of the idempotent request. The
 	// agent does not receive it.
 	ConversationID string `json:"conversation_id,omitempty"`
+	// ShareRequestBriefs shares, with the invocation's creation, the briefs
+	// of every request its mandate sends (ADR 026, as ShareInvocationBriefs
+	// does): one admission, so a retry never starts a task without its share
+	// (review R3 #8). It needs what the share needs: agent:content:read and
+	// read_content on the agent. Part of the idempotent request.
+	ShareRequestBriefs bool `json:"share_request_briefs,omitempty"`
 }
 
 // validConversationID is the form of a conversation label: 1 to 64 ASCII
@@ -144,7 +150,8 @@ func (c *AgentCatalog) CreateInvocation(ctx context.Context, p Principal, id, ke
 		return APIReceipt{}, ErrTransitKey
 	}
 	return c.admitTenantInvocation(ctx, p, id, key, in.OwnerInstruction, invocationAdmission{
-		ttl: ttl, runAt: in.RunAt, attachments: in.Attachments, work: work, request: in, resource: true, conversation: in.ConversationID})
+		ttl: ttl, runAt: in.RunAt, attachments: in.Attachments, work: work, request: in, resource: true, conversation: in.ConversationID,
+		shareBriefs: in.ShareRequestBriefs})
 }
 
 // invocationSelect reads an invocation. While it is lost, its error_code is
