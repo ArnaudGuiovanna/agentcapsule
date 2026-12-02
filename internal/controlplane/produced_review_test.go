@@ -1,8 +1,14 @@
 package controlplane
 
 import (
+	"bytes"
+	"context"
 	"errors"
+	"io"
 	"testing"
+
+	"github.com/ArnaudGuiovanna/agentcapsule/internal/capsuleprotocol/wire"
+	"github.com/jackc/pgx/v5"
 )
 
 // Review R1 #5: a purged file's segments stay on the host's disk until a
@@ -51,5 +57,54 @@ func TestPurgedFilesCountAgainstTheQuotaUntilErased(t *testing.T) {
 	}
 	if _, err = il.tr.DeclareProducedFileFromVM(t.Context(), vm, again); err != nil {
 		t.Fatal("erased files still count", err)
+	}
+}
+
+// Review R1 #6: a read whose commit fails is read again, and the running
+// hash still covers each segment once: the whole-file digest is checked.
+func TestAFailedReadCommitKeepsTheDigestCheck(t *testing.T) {
+	il := newInvocationLab(t)
+	alice := il.invoker(t, "alice")
+	vm := il.vm(t)
+	op := il.working(t, alice, "w")
+	data := randomBytes(t, 2*wire.ProducedSegmentBytes+777)
+	r := il.sendProduced(t, vm, producedDecl(op, 0, "a.bin", data), data)
+	done := answer(op, "here")
+	done.Files = []string{r.FileID}
+	if _, err := il.tr.CompleteInvocationFromVM(t.Context(), vm, "done", done); err != nil {
+		t.Fatal(err)
+	}
+	reader, err := il.c.OpenProducedFile(t.Context(), alice, r.FileID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	failed := 0
+	reader.commitRead = func(ctx context.Context, tx pgx.Tx) error {
+		if failed++; failed == 2 {
+			return ErrCommitUnknown // the second segment's read
+		}
+		return commit(ctx, tx)
+	}
+	got := make([]byte, 0, len(data))
+	buf := make([]byte, 64<<10)
+	for {
+		n, err := reader.Read(buf)
+		got = append(got, buf[:n]...)
+		if errors.Is(err, ErrCommitUnknown) {
+			continue // the caller reads again
+		}
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if failed < 2 || !bytes.Equal(got, data) {
+		t.Fatal("read", failed, len(got))
+	}
+	if reader.hash == nil || reader.hashed != 3 {
+		t.Fatal("the whole-file digest was not checked after a failed commit", reader.hashed)
 	}
 }
