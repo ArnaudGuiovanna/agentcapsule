@@ -138,9 +138,10 @@ func TestProductPiAgentsShowARequestsBriefStepsAndJournal(t *testing.T) {
 	l.request(l.owner(), "POST", "/v1/llm/providers", "provider", controlplane.CreateLLMProviderInput{Name: "scripted", Kind: "openai_compatible", BaseURL: upstream.URL, AuthMode: "none"}, 201, &provider)
 	l.request(l.owner(), "POST", "/v1/llm/aliases", "alias", controlplane.CreateLLMAliasInput{Alias: "pi-model", ProviderID: provider.ID, UpstreamModel: "scripted"}, 201, nil)
 
-	ref := l.importPackage(pkg, "acme/pi-agent", "1.0.0")
-	a := l.createWith("pi-a", "pi-agent", "1.0.0", 1024).AgentID
-	b := l.createWith("pi-b", "pi-agent", "1.0.0", 1024).AgentID
+	pi := packageRelease(t, pkg)
+	ref := l.importPackage(pkg, "acme/"+pi.Name, pi.Version)
+	a := l.createWith("pi-a", pi.Name, pi.Version, 1024).AgentID
+	b := l.createWith("pi-b", pi.Name, pi.Version, 1024).AgentID
 	l.bootsFrom(a, ref, 2)
 	l.bootsFrom(b, ref, 2)
 	l.request(l.owner(), "PUT", "/v1/agents/"+b+"/directory", "b-visible", map[string]any{"visible": true, "description": "Finance reviews.", "skills": []int{10301}}, 200, nil)
