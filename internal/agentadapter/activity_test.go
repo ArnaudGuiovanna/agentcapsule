@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -494,6 +495,74 @@ func TestDeceptivePathsAreCountedNotShown(t *testing.T) {
 	}
 	j := compareSnapshots(before, takeSnapshot(root, ""))
 	if j.Created != 4 || j.Complete || !slices.Equal(j.Changes, []wire.JournalChange{{Change: "created", Path: "ok.md", SizeBytes: 1}}) {
+		t.Fatalf("%+v", j)
+	}
+}
+
+// A directory wider than the snapshot's bound is not read past the bound:
+// the snapshot stops at it, keeps what came before, and is not complete;
+// the journal compares only what both snapshots visited. A root that wide
+// gives nothing to compare.
+func TestASnapshotStopsAtAWideDirectory(t *testing.T) {
+	fill := func(dir string, n int) {
+		t.Helper()
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		for i := range n {
+			if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf("f%05d", i)), nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	root := t.TempDir()
+	for _, name := range []string{"a.md", "z.md"} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fill(filepath.Join(root, "wide"), maxSnapshotEntries+50)
+	// The entries read are counted: the bound, and the one entry that tells
+	// a directory is wider than it.
+	read := 0
+	chunk := readDirChunk
+	t.Cleanup(func() { readDirChunk = chunk })
+	readDirChunk = func(f *os.File, n int) ([]fs.DirEntry, error) {
+		if n > snapshotChunk {
+			t.Errorf("a chunk of %d entries", n)
+		}
+		entries, err := chunk(f, n)
+		read += len(entries)
+		return entries, err
+	}
+	before := takeSnapshot(root, "")
+	if read > maxSnapshotEntries+1 {
+		t.Fatal("entries read", read)
+	}
+	if before.Complete || before.Last != "wide" || len(before.Files) != 1 || before.Files["a.md"].Size != 1 {
+		t.Fatalf("complete %v, last %q, %d files", before.Complete, before.Last, len(before.Files))
+	}
+	for _, name := range []string{"a.md", "z.md", "wide/new"} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte("changed"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	j := compareSnapshots(before, takeSnapshot(root, ""))
+	if j.Complete || j.Created != 0 || j.Modified != 1 || !slices.Equal(j.Changes, []wire.JournalChange{{Change: "modified", Path: "a.md", SizeBytes: 7}}) {
+		t.Fatalf("%+v", j)
+	}
+
+	wide := t.TempDir()
+	fill(wide, maxSnapshotEntries+50)
+	read = 0
+	s := takeSnapshot(wide, "")
+	if read > maxSnapshotEntries+1 {
+		t.Fatal("entries read", read)
+	}
+	if s.Complete || s.Last != "" || len(s.Files) != 0 {
+		t.Fatalf("complete %v, last %q, %d files", s.Complete, s.Last, len(s.Files))
+	}
+	if j := compareSnapshots(s, workspaceSnapshot{Files: map[string]fileState{"f00000": {1, 1}}, Complete: true}); j.Created+j.Modified+j.Deleted != 0 || j.Complete {
 		t.Fatalf("%+v", j)
 	}
 }
