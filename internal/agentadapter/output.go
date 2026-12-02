@@ -18,8 +18,9 @@ const (
 	// outputFrameInterval is the shortest time between two delta frames.
 	// Text written meanwhile goes in the next frame. A model that streams
 	// token by token then sends at most 20 frames a second, so that the
-	// 4,096 frames of an attempt (ADR 022 §5.7) last minutes of text, not
-	// one long answer. The first text after a pause goes at once.
+	// frames of an attempt (32,768 by default, output_streams.max_frames,
+	// ADR 022 §5.7) last minutes of text, not one long answer. The first
+	// text after a pause goes at once.
 	outputFrameInterval = 50 * time.Millisecond
 	// maxOutputFrameText bounds a frame's text, cut between two characters,
 	// so that a frame stays under 64 KiB even with every character escaped.
@@ -33,10 +34,13 @@ const (
 	maxOutputFailures = 6
 	// outputOpenTimeout bounds one opening of the stream.
 	outputOpenTimeout = 20 * time.Second
-	// maxStepFrames bounds the step frames of one run (ADR 026): an eighth
-	// of the 4,096 frames of an attempt, so that steps never take the
-	// text's budget. A step that ends before its start was sent replaces
-	// it: a quick tool costs one frame.
+	// maxStepFrames bounds the step frames of one run (ADR 026): 1/64 of
+	// the 32,768 frames an attempt keeps by default, so that steps never
+	// take the text's budget. An installation that lowers
+	// output_streams.max_frames toward its minimum of 64 gives the steps a
+	// larger share. A step that ends before its start was sent replaces
+	// it: a quick tool costs one frame. Room for the end of every start
+	// sent is kept: past the budget, starts stop first.
 	maxStepFrames = 512
 	// stepFrameBytes is what a step counts in the backlog.
 	stepFrameBytes = 320
@@ -64,11 +68,15 @@ type liveOutput struct {
 
 	mu      sync.Mutex
 	written []outItem // text and steps written, in order, not yet taken by the sender
-	steps   int       // step frames taken in, at most maxStepFrames
-	ended   bool      // the agent ended: send the rest, then close
-	over    bool      // the backlog passed its bound: drop the text
-	wake    chan struct{}
-	done    chan struct{}
+	steps   int       // step frames taken in; steps+reserved is at most maxStepFrames
+	// open counts, per call, the starts taken in whose end has not come;
+	// reserved is their sum: the room kept for their ends.
+	open     map[int]int
+	reserved int
+	ended    bool // the agent ended: send the rest, then close
+	over     bool // the backlog passed its bound: drop the text
+	wake     chan struct{}
+	done     chan struct{}
 
 	// The sender's own state.
 	w *capsuleprotocol.OutputStreamWriter
@@ -90,7 +98,12 @@ type outItem struct {
 	step *stepFrame
 }
 
-type stepFrame struct{ name, state, label string }
+// stepFrame is a step frame's name, state and label, and the call it is
+// of, which is not sent.
+type stepFrame struct {
+	name, state, label string
+	call               int
+}
 
 func (i outItem) size() int {
 	if i.step != nil {
@@ -149,11 +162,13 @@ func (o *liveOutput) write(text string) {
 }
 
 // step takes a step of the run (ADR 026) as a step frame, after the text
-// written before it. It never blocks on the platform. Past maxStepFrames,
-// steps are dropped; the end of a step whose start is still queued
-// replaces that start.
+// written before it. It never blocks on the platform. The end of a step
+// whose start is still queued replaces that start. Within maxStepFrames, a
+// start is taken only with room left for its end and for the ends of the
+// starts taken before; the end of a start taken is always taken, past the
+// stream's own bounds.
 func (o *liveOutput) step(s Step) {
-	f := stepFrame{name: "tool." + s.Tool, state: capsuleprotocol.StepStarted, label: s.Path}
+	f := stepFrame{name: "tool." + s.Tool, state: capsuleprotocol.StepStarted, label: s.Path, call: s.Call}
 	if s.Phase == "end" {
 		f.state = capsuleprotocol.StepDone
 		if s.Status != "ok" {
@@ -162,16 +177,32 @@ func (o *liveOutput) step(s Step) {
 	}
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	if n := len(o.written); f.state != capsuleprotocol.StepStarted && n > 0 && o.written[n-1].step != nil &&
-		*o.written[n-1].step == (stepFrame{f.name, capsuleprotocol.StepStarted, f.label}) {
-		o.written[n-1].step = &f
-		notify(o.wake)
+	started := f.state == capsuleprotocol.StepStarted
+	switch {
+	case !started && o.open[f.call] > 0:
+		// The end of a start taken in: its room was kept.
+		o.open[f.call]--
+		o.reserved--
+		if n := len(o.written); n > 0 && o.written[n-1].step != nil && o.written[n-1].step.state == capsuleprotocol.StepStarted &&
+			o.written[n-1].step.call == f.call {
+			o.written[n-1].step = &f
+			notify(o.wake)
+			return
+		}
+	case started && o.steps+o.reserved+2 > maxStepFrames, !started && o.steps+o.reserved+1 > maxStepFrames:
 		return
 	}
-	if o.over || o.steps >= maxStepFrames || queueSize(o.written)+stepFrameBytes > maxOutputBacklog {
+	if o.over || queueSize(o.written)+stepFrameBytes > maxOutputBacklog {
 		return
 	}
 	o.steps++
+	if started {
+		if o.open == nil {
+			o.open = map[int]int{}
+		}
+		o.open[f.call]++
+		o.reserved++
+	}
 	o.written = append(o.written, outItem{step: &f})
 	notify(o.wake)
 }

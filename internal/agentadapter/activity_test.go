@@ -417,7 +417,7 @@ printf ' done'`, nil)
 
 // A run's step frames are bounded, so that they never take the text's
 // budget; a quick tool whose end comes before its start was sent costs one
-// frame.
+// frame. Each start taken keeps room for its end.
 func TestAnInvocationsStepFramesAreBounded(t *testing.T) {
 	o := &liveOutput{wake: make(chan struct{}, 1)}
 	o.step(Step{Call: 1, Tool: "read", Phase: "start", Path: "a"})
@@ -435,8 +435,9 @@ func TestAnInvocationsStepFramesAreBounded(t *testing.T) {
 			steps++
 		}
 	}
-	if steps != maxStepFrames || o.steps != maxStepFrames {
-		t.Fatal(steps, o.steps)
+	// The first step and 255 starts, with room for their 255 ends.
+	if steps != 1+(maxStepFrames-1)/2 || o.steps != steps || o.reserved != steps-1 || o.steps+o.reserved > maxStepFrames {
+		t.Fatal(steps, o.steps, o.reserved)
 	}
 }
 
@@ -564,5 +565,42 @@ func TestASnapshotStopsAtAWideDirectory(t *testing.T) {
 	}
 	if j := compareSnapshots(s, workspaceSnapshot{Files: map[string]fileState{"f00000": {1, 1}}, Complete: true}); j.Created+j.Modified+j.Deleted != 0 || j.Complete {
 		t.Fatalf("%+v", j)
+	}
+}
+
+// Past its step budget, a run stops sending starts while it still has room
+// for the end of each start it sent: no step stays "started" after its end.
+// A start's end replaces it only when both are of the same call.
+func TestAStepsEndIsNeverDroppedOnceItsStartWent(t *testing.T) {
+	o := &liveOutput{wake: make(chan struct{}, 1)}
+	for i := range maxStepFrames * 2 {
+		o.step(Step{Call: i + 1, Tool: "bash", Phase: "start"})
+		o.write("x") // text between: no start is replaced by its end
+	}
+	for i := range maxStepFrames * 2 {
+		o.step(Step{Call: i + 1, Tool: "bash", Phase: "end", Status: "ok"})
+		o.write("x")
+	}
+	states := map[string]int{}
+	for _, item := range o.written {
+		if item.step != nil {
+			states[item.step.state]++
+		}
+	}
+	if states[capsuleprotocol.StepStarted] == 0 || states[capsuleprotocol.StepStarted] != states[capsuleprotocol.StepDone] ||
+		states[capsuleprotocol.StepStarted]+states[capsuleprotocol.StepDone] > maxStepFrames {
+		t.Fatal(states)
+	}
+
+	o = &liveOutput{wake: make(chan struct{}, 1)}
+	o.step(Step{Call: 1, Tool: "read", Phase: "start", Path: "a"})
+	o.step(Step{Call: 2, Tool: "read", Phase: "start", Path: "a"})
+	o.step(Step{Call: 1, Tool: "read", Phase: "end", Status: "ok", Path: "a"})
+	var got []string
+	for _, item := range o.written {
+		got = append(got, item.step.state)
+	}
+	if !slices.Equal(got, []string{capsuleprotocol.StepStarted, capsuleprotocol.StepStarted, capsuleprotocol.StepDone}) {
+		t.Fatal(got)
 	}
 }
