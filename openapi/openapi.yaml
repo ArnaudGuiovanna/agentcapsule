@@ -3436,7 +3436,7 @@ paths:
       x-agentcapsule-clients: [person]
       parameters:
         - {$ref: '#/components/parameters/ResourceID'}
-        - {name: after, in: query, schema: {type: string, pattern: '^[A-Za-z0-9_-]{1,64}$'}, description: "The previous page's last conversation_id. The page then holds the conversations last active before that one; a label the caller has not used gives an empty page."}
+        - {name: after, in: query, schema: {type: string, pattern: '^([A-Za-z0-9_-]{1,64}|c\.[A-Za-z0-9_-]{1,198})$'}, description: "The previous page's last cursor. The page then holds the conversations last active before that position, even if that conversation got new activity since. A conversation_id is still accepted, for the position of its current last invocation; a label the caller has not used gives an empty page."}
         - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 200, default: 100}}
       responses:
         '200':
@@ -6618,7 +6618,7 @@ components:
         share_request_briefs: {type: boolean, enum: [true]}
     Conversation:
       type: object
-      required: [conversation_id, agent_id, invocation_count, first_invocation_id, first_invocation_at, last_invocation_id, last_invocation_at, last_state]
+      required: [conversation_id, agent_id, invocation_count, first_invocation_id, first_invocation_at, last_invocation_id, last_invocation_at, last_state, cursor]
       description: The caller's own invocations of an agent with one conversation label. Metadata only.
       properties:
         conversation_id: {type: string, pattern: '^[A-Za-z0-9_-]{1,64}$'}
@@ -6629,10 +6629,11 @@ components:
         last_invocation_id: {type: string}
         last_invocation_at: {type: string, format: date-time}
         last_state: {$ref: '#/components/schemas/InvocationState'}
+        cursor: {type: string, pattern: '^c\.[A-Za-z0-9_-]{1,198}$', description: "The position after this conversation in the list, opaque: pass it as after for the next page."}
     ConversationPage:
       type: object
       required: [items]
-      description: "A page; the next one starts after the last item's conversation_id."
+      description: "A page; the next one starts after the last item's cursor."
       properties:
         items: {type: array, items: {$ref: '#/components/schemas/Conversation'}}
     HeldRequestPage:

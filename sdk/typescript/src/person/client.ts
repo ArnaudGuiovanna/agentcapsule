@@ -147,6 +147,8 @@ const PROOF = /^[!-~]{1,512}$/;
 const REQUESTS_SINCE = "v0.1.22";
 /** A conversation label (`conversation_id`): 1 to 64 ASCII letters, digits, _ and -. */
 const CONVERSATION = /^[A-Za-z0-9_-]{1,64}$/;
+/** A position in the conversation list (a conversation's `cursor`): opaque. */
+const CONVERSATION_CURSOR = /^c\.[A-Za-z0-9_-]{1,198}$/;
 /** The release that first serves conversation labels and lists (`x-since` of listAgentConversations). */
 const CONVERSATIONS_SINCE = "v0.1.22";
 const DIGEST = /^[0-9a-fA-F]{64}$/;
@@ -177,6 +179,12 @@ export function newConversationId(): string {
 function checkConversation(value: unknown, name: string): string {
   if (typeof value !== "string" || !CONVERSATION.test(value)) throw argument(`${name} is 1 to 64 ASCII letters, digits, _ and -`);
   return value;
+}
+
+/** The conversation list's `after`: a conversation's `cursor`, or a label as before. */
+function checkConversationAfter(value: unknown): string {
+  if (typeof value === "string" && CONVERSATION_CURSOR.test(value)) return value;
+  return checkConversation(value, "after");
 }
 
 /** Only what a caller may set on a request: never its method or path. */
@@ -383,13 +391,17 @@ export class AgentCapsule extends BaseClient {
    * only: derive a title from an invocation the person may read.
    */
   listConversations(agentId: string, options?: ListOptions): AsyncIterableIterator<Conversation> {
-    if (options?.after !== undefined) checkConversation(options.after, "after");
+    if (options?.after !== undefined) checkConversationAfter(options.after);
     return this.#list<Conversation>(apiPath`/v1/agents/${agentId}/conversations`, {}, options, conversationCursor, CONVERSATIONS_SINCE);
   }
 
-  /** GET /v1/agents/{id}/conversations: one page; `nextCursor` is the last item's `conversation_id`. */
+  /**
+   * GET /v1/agents/{id}/conversations: one page; `nextCursor` is the last
+   * item's `cursor`, a position that stays valid when that conversation gets
+   * new activity. A `conversation_id` is still accepted as `after`.
+   */
   async listConversationsPage(agentId: string, page?: PageOptions, control?: RequestControl): Promise<Page<Conversation>> {
-    if (page?.after !== undefined) checkConversation(page.after, "after");
+    if (page?.after !== undefined) checkConversationAfter(page.after);
     return this.#page<Conversation>(apiPath`/v1/agents/${agentId}/conversations`, {}, page, control, conversationCursor, CONVERSATIONS_SINCE);
   }
 
@@ -952,8 +964,13 @@ function invocationFilter(options: InvocationFilter | undefined): { query: Query
   return { query: { state: options.state, conversation_id: conversation }, since: CONVERSATIONS_SINCE };
 }
 
-/** The keyset cursor of the conversation list: the last item's label. */
+/**
+ * The keyset cursor of the conversation list: the last item's `cursor`, a
+ * position (review R2 #8); its label only from an answer without one.
+ */
 function conversationCursor(item: Conversation): string {
+  const cursor = (item as { cursor?: unknown } | null)?.cursor;
+  if (typeof cursor === "string" && CONVERSATION_CURSOR.test(cursor)) return cursor;
   const id = (item as { conversation_id?: unknown } | null)?.conversation_id;
   if (typeof id !== "string" || !CONVERSATION.test(id)) {
     throw new InvalidResponseError("invalid_response", "a conversation has no conversation_id to continue after", 200);

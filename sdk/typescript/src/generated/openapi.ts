@@ -4596,8 +4596,10 @@ export interface components {
             /** Format: date-time */
             last_invocation_at: string;
             last_state: components["schemas"]["InvocationState"];
+            /** @description The position after this conversation in the list, opaque: pass it as after for the next page. */
+            cursor: string;
         };
-        /** @description A page; the next one starts after the last item's conversation_id. */
+        /** @description A page; the next one starts after the last item's cursor. */
         ConversationPage: {
             items: components["schemas"]["Conversation"][];
         };
@@ -8966,7 +8968,7 @@ export interface operations {
     listAgentConversations: {
         parameters: {
             query?: {
-                /** @description The previous page's last conversation_id. The page then holds the conversations last active before that one; a label the caller has not used gives an empty page. */
+                /** @description The previous page's last cursor. The page then holds the conversations last active before that position, even if that conversation got new activity since. A conversation_id is still accepted, for the position of its current last invocation; a label the caller has not used gives an empty page. */
                 after?: string;
                 limit?: number;
             };

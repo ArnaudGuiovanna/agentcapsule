@@ -255,12 +255,16 @@ conversations, for example the chats of an application, on every device.
     "invocation_count":3,
     "first_invocation_id":"op_...","first_invocation_at":"2026-12-01T09:12:03Z",
     "last_invocation_id":"op_...","last_invocation_at":"2026-12-01T09:20:41Z",
-    "last_state":"completed"}]}
+    "last_state":"completed","cursor":"c.MTc2NDU4MDg0MTAwMDAwMDpjb252XzdkMWYz..."}]}
   ```
 
-  Pass the last item's `conversation_id` as `after` for the next page: it
-  holds the conversations last active before that one. A label the caller has
-  not used gives an empty page. `limit` is 1 to 200 (100 by default).
+  Pass the last item's `cursor` as `after` for the next page: it holds the
+  conversations last active before that position, even when that
+  conversation got new activity in between. The cursor is opaque. A
+  `conversation_id` is still accepted as `after`, for the position of that
+  conversation's current last invocation, so a page after a conversation
+  that got new activity repeats conversations; a label the caller has not
+  used gives an empty page. `limit` is 1 to 200 (100 by default).
 - **No title.** A title is content, so the platform stores none. An
   application derives one from an invocation it may read, such as the first
   one's result, and keeps it.
