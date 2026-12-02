@@ -440,7 +440,9 @@ by Python) **does not change**: a harness discovers its corpora by listing
 - One per organization, `agents.kind = 'corpus_builder'` (a new column,
   default `'agent'`). The worker creates it when it claims the
   organization's first build, from `corpus.builder` (harness release,
-  resources), with a system image declaring `corpus.mount`.
+  resources), with a system image declaring `corpus.mount`: the newest
+  approved one that the host offers (since v0.1.22, review R2 #3; before,
+  the one whose ID sorted first).
 - Hidden: never listed by `GET /v1/agents`, never in the Directory, never
   assignable, never a recipient of requests from other agents. Its routes
   under `/v1/agents/{id}` answer 404 to every caller.
