@@ -36,6 +36,11 @@ server has no row.
 - **A caller that cannot see an agent learns nothing about it.** It gets 404
   on the agent and on everything under it, as if it did not exist. A caller
   that sees the agent but lacks the right gets 403.
+- **An application administers nothing but its managers' teams.** An
+  application's token reaches no role, permission, assignment, team or
+  policy route. A manager's token reaches the manager area only: the teams
+  an applied policy names them to manage, read at each request
+  ([ADR 027](../adr/027-manager-area.md)).
 
 ## Callers
 
@@ -51,7 +56,7 @@ server has no row.
 | revoked | A member who was assigned to the agent, then revoked |
 | revoked-token | A revoked token of the technical account |
 | platform | The platform operator |
-| app-member | A member activated through an application ([applications.md](applications.md)), with that application's OIDC access token and its six scopes; the application's policy gives the agent to its team with `read_metadata`, `invoke` and `read_content` |
+| app-member | A member activated through an application ([applications.md](applications.md)), with that application's OIDC access token and its six person scopes; the application's policy gives the agent to its team with `read_metadata`, `invoke` and `read_content`. On the manager area's rows, a manager named by an application's policy, with that application's token adding the three manager scopes ([ADR 027](../adr/027-manager-area.md)) |
 | app-backend | The application's backend, with its provisioning token (`application:sync`) |
 
 The agent is the same for every caller. Routes marked "the caller's own,
@@ -272,6 +277,11 @@ only its own.
 | `PUT /v1/applications/{id}/activations/{activation_id}` (the application columns are its member and backend) | yes | yes | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 404 | 401 | 401 | 403 | 403 | yes |
 | `GET /v1/applications/{id}/activations` (the application's activations only; the application columns are its member and backend) | filtered | filtered | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 404 | 401 | 401 | 403 | 403 | filtered |
 | `GET /v1/access/explain` | yes | yes | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 404 | 401 | 401 | 403 | 403 | 403 |
+| `GET /v1/applications/{id}/managed-teams` (the application member is a manager of the application, with the manager scopes) | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 401 | 401 | 403 | yes | 403 |
+| `GET /v1/applications/{id}/managed-teams/{team_id}/members` (a team the application member manages) | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 401 | 401 | 403 | yes | 403 |
+| `GET /v1/applications/{id}/managed-teams/{team_id}/agents` (a team the application member manages) | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 401 | 401 | 403 | yes | 403 |
+| `POST /v1/applications/{id}/activations/{activation_id}/transfer` (a disposable member of a team the application member manages, to another one) | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 401 | 401 | 403 | yes | 403 |
+| `POST /v1/applications/{id}/activations/{activation_id}/disable` (a disposable member of a team the application member manages) | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 401 | 401 | 403 | yes | 403 |
 <!-- rbac-matrix:end -->
 
 ## What the matrix does not show

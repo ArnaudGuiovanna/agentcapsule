@@ -35,9 +35,11 @@ type registration struct {
 	VerificationKeys []appKey    `json:"verification_keys"`
 }
 
-// appScopes are the scopes a signed-in member's client requests: the
-// identity, then the six an application token can carry.
-var appScopes = []string{"openid", "email", "org:read", "agent:read", "agent:invoke", "agent:content:read", "member:accept", "member:invite"}
+// appScopes are the scopes a signed-in member's client may request: the
+// identity, then the nine an application token can carry, the last three
+// for a manager's area only (ADR 027).
+var appScopes = []string{"openid", "email", "org:read", "agent:read", "agent:invoke", "agent:content:read", "member:accept", "member:invite",
+	"managed-team:read", "managed-member:read", "managed-member:manage"}
 
 func (a registration) discoveryURL() string {
 	return strings.TrimRight(a.Issuer, "/") + "/.well-known/openid-configuration"

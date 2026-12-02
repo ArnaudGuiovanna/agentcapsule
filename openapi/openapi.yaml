@@ -1185,6 +1185,115 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/AppActivationPage'}
         default: {$ref: '#/components/responses/Problem'}
+  /v1/applications/{id}/managed-teams:
+    get:
+      operationId: listManagedTeams
+      x-since: "v0.1.22"
+      x-agentcapsule-clients: [person]
+      description: "The teams the signed-in person manages through this application (ADR 027): the active allowed teams of the applied policies that name them in manager_ids, read at each request. Requires this application's access token with managed-team:read. A person who manages no team, and any other credential, gets 403; another application's ID 404."
+      security: [{memberOIDC: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        '200':
+          description: Success
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ManagedTeamList'}
+        default: {$ref: '#/components/responses/Problem'}
+  /v1/applications/{id}/managed-teams/{team_id}/members:
+    get:
+      operationId: listManagedMembers
+      x-since: "v0.1.22"
+      x-agentcapsule-clients: [person]
+      description: "The activations of this application in a team the person manages, in ID order, whatever policy created them: who each member is (e-mail of the accepted invitation, display name, membership status, whether they manage too) and the activation's version and state. Never what they asked their agents. Requires managed-member:read. A team the person does not manage answers 404. A page ends the list when it has fewer than limit items; the next page starts after its last activation_id."
+      security: [{memberOIDC: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - {name: team_id, in: path, required: true, schema: {type: string}}
+        - {name: after, in: query, required: false, description: "The last activation ID of the previous page.", schema: {type: string, maxLength: 100}}
+        - {name: limit, in: query, required: false, schema: {type: integer, minimum: 1, maximum: 100, default: 100}}
+      responses:
+        '200':
+          description: Success
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ManagedMemberPage'}
+        default: {$ref: '#/components/responses/Problem'}
+  /v1/applications/{id}/managed-teams/{team_id}/agents:
+    get:
+      operationId: listManagedAgents
+      x-since: "v0.1.22"
+      x-agentcapsule-clients: [person]
+      description: "The agents of a team the person manages and of its members (as listManagedMembers lists them), in ID order, with their active assignments to that team or to those members. An assignment to anyone else is not shown. Metadata only. Requires managed-team:read. A team the person does not manage answers 404. A page ends the list when it has fewer than limit items; the next page starts after its last id."
+      security: [{memberOIDC: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - {name: team_id, in: path, required: true, schema: {type: string}}
+        - {name: after, in: query, required: false, description: "The last agent ID of the previous page.", schema: {type: string, maxLength: 100}}
+        - {name: limit, in: query, required: false, schema: {type: integer, minimum: 1, maximum: 100, default: 100}}
+      responses:
+        '200':
+          description: Success
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ManagedAgentPage'}
+        default: {$ref: '#/components/responses/Problem'}
+  /v1/applications/{id}/activations/{activation_id}/transfer:
+    post:
+      operationId: transferManagedMember
+      x-since: "v0.1.22"
+      x-agentcapsule-clients: [person]
+      description: "A manager moves a member of a managed team to another team they manage, which the activation's policy allows: the backend's versioned team event, audited as application.member_transferred. Requires managed-member:manage. Send the activation's next version (listManagedMembers gives it); a stale version answers 409. The member must not be the caller nor a manager of the application (403). An activation outside the managed teams answers 404; a destination outside them 403."
+      security: [{memberOIDC: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - {name: activation_id, in: path, required: true, schema: {type: string}}
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ManagedTransferInput'}
+      responses:
+        '200':
+          description: Success
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}
+            Idempotency-Replayed: {$ref: '#/components/headers/Idempotency-Replayed'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AppActivation'}
+        default: {$ref: '#/components/responses/Problem'}
+  /v1/applications/{id}/activations/{activation_id}/disable:
+    post:
+      operationId: disableManagedMember
+      x-since: "v0.1.22"
+      x-agentcapsule-clients: [person]
+      description: "A manager records the departure of a member of a managed team: the backend's departure event, audited as application.member_disabled. The member's organization membership and team memberships end, their tokens get 401, and they cannot be activated again; admitted work continues under its admission contract. Requires managed-member:manage. Send the activation's next version; a stale version answers 409. The member must not be the caller nor a manager of the application (403). An activation outside the managed teams answers 404."
+      security: [{memberOIDC: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - {name: activation_id, in: path, required: true, schema: {type: string}}
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ManagedDepartureInput'}
+      responses:
+        '200':
+          description: Success
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}
+            Idempotency-Replayed: {$ref: '#/components/headers/Idempotency-Replayed'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AppActivation'}
+        default: {$ref: '#/components/responses/Problem'}
   /v1/access/explain:
     get:
       operationId: explainMemberAccess
@@ -5009,6 +5118,80 @@ components:
       description: A page; the next one starts after the last item's id (README, pages).
       properties:
         items: {type: array, items: {$ref: '#/components/schemas/AppActivation'}}
+    ManagedTeam:
+      type: object
+      required: [id, name, status, created_at, policy_ids]
+      properties:
+        id: {type: string}
+        name: {type: string}
+        status: {type: string, enum: [active]}
+        created_at: {type: string, format: date-time}
+        policy_ids: {type: array, items: {type: string}, description: "The applied policies that name the person in manager_ids and this team in allowed_teams."}
+    ManagedTeamList:
+      type: object
+      required: [items]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/ManagedTeam'}}
+    ManagedMember:
+      type: object
+      required: [activation_id, principal_id, display_name, status, manager, policy_id, team_id, version, state, agents]
+      properties:
+        activation_id: {type: string}
+        principal_id: {type: string}
+        display_name: {type: string}
+        email: {type: string, description: "The address of the invitation the member accepted, which the identity provider verified at acceptance. Absent for an activation created before invitations were recorded on activations."}
+        status: {type: string, enum: [active, revoked], description: "The member's membership of the organization."}
+        manager: {type: boolean, description: "An applied policy of the application names the member in manager_ids: a manager cannot transfer or disable them."}
+        policy_id: {type: string}
+        team_id: {type: string}
+        version: {type: integer, minimum: 1, description: "The activation's event version: send the next one."}
+        state: {type: string, enum: [preparing, ready, waiting_capacity, failed, disabled]}
+        reason: {type: string}
+        retry_after_seconds: {type: integer}
+        agents: {type: object, additionalProperties: {type: string}, description: "The activation's slots: slot name to agent ID."}
+    ManagedMemberPage:
+      type: object
+      required: [items]
+      description: A page; the next one starts after the last item's activation_id (README, pages).
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/ManagedMember'}}
+    ManagedAccess:
+      type: object
+      required: [assignment_id, permissions]
+      description: An active assignment of the agent, to the managed team (team_id) or to one of its members (principal_id).
+      properties:
+        assignment_id: {type: string}
+        principal_id: {type: string}
+        team_id: {type: string}
+        permissions: {type: array, items: {type: string, enum: [read_metadata, invoke, read_content]}}
+        policy_id: {type: string, description: "The application policy that granted it, if one did."}
+    ManagedAgent:
+      type: object
+      required: [id, name, state, access]
+      properties:
+        id: {type: string}
+        name: {type: string}
+        state: {type: string, description: "As TenantAgent.state."}
+        access: {type: array, items: {$ref: '#/components/schemas/ManagedAccess'}}
+    ManagedAgentPage:
+      type: object
+      required: [items]
+      description: A page; the next one starts after the last item's id (README, pages).
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/ManagedAgent'}}
+    ManagedTransferInput:
+      type: object
+      required: [version, team_id]
+      additionalProperties: false
+      properties:
+        version: {type: integer, minimum: 1}
+        team_id: {type: string, maxLength: 100, description: "A team the manager manages, allowed by the activation's policy."}
+    ManagedDepartureInput:
+      type: object
+      required: [version]
+      additionalProperties: false
+      properties:
+        version: {type: integer, minimum: 1}
     AppAccessSource:
       type: object
       required: [assignment_id, permissions]

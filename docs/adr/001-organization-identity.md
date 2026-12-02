@@ -526,7 +526,9 @@ upgrade sequence is in [the host guide](../cli-host.md#rolling-postgresql-upgrad
 
 The TypeScript SDK's audit (`docs/plan-sdk.md`, lot 1) asked four changes of
 the application access this ADR describes. None widens what an
-application's token may do: its six scopes stay the ceiling.
+application's token may do: its six scopes stay the ceiling. On December 1,
+2026, [ADR 027](027-manager-area.md) raised the ceiling to nine for a
+manager's area: three scopes that only the manager routes accept.
 
 1. **Unactivated subjects** (SDK-10). A member's token whose subject has no
    active activation got the 401 of a bad credential, counted against its

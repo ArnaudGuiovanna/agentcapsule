@@ -68,7 +68,7 @@ Each personal slot reserves one distinct agent from its configured pool. A secon
 
 Discover the issuer's authorization and token endpoints under its `.well-known/openid-configuration`. Use a fresh random state, nonce and PKCE verifier per login. Send an authorization request with `response_type=code`, the registered callback, `code_challenge_method=S256`, and a base64url SHA-256 challenge. At the callback verify the exact redirect, issuer and state. Exchange the code, redirect and verifier at the trusted token endpoint. Use an OIDC client library to validate the ID token including nonce for the MonApp session. Send the **access token** as the API bearer credential. [OIDC Core](https://openid.net/specs/openid-connect-core-1_0.html) · [OAuth security guidance](https://www.rfc-editor.org/rfc/rfc9700.html)
 
-Request `openid email member:accept org:read agent:read agent:invoke agent:content:read` for the example journey. The access token must have `iss`, an audience containing the API, the registered `client_id` or `azp`, `sub`, `jti`, `iat`, and `exp` (up to one hour after issuance). Use RFC 9068 header `typ=at+jwt` or Keycloak's verified claim `typ=Bearer`. A Microsoft Entra ID v2 access token is refused: its header says `typ: JWT` and it has no `typ` claim, so nothing tells it from an ID token or another JWT of the same issuer. The scopes come from `scope`, a space-separated string; without it, from `scp`, a string or an array of strings as Okta and Microsoft Entra ID send it, under the same ceiling of six scopes. `iat` and `nbf` may be up to 30 seconds ahead of the API's clock, for an issuer whose clock runs a little ahead; `exp` has no leeway. The API rechecks credential time, the key generation, application, tenant, principal, membership and current rights for each protected transaction. A matching e-mail alone cannot bind or take over a previously registered principal.
+Request `openid email member:accept org:read agent:read agent:invoke agent:content:read` for the example journey; a manager adds `member:invite`, and the scopes of the manager area below. The access token must have `iss`, an audience containing the API, the registered `client_id` or `azp`, `sub`, `jti`, `iat`, and `exp` (up to one hour after issuance). Use RFC 9068 header `typ=at+jwt` or Keycloak's verified claim `typ=Bearer`. A Microsoft Entra ID v2 access token is refused: its header says `typ: JWT` and it has no `typ` claim, so nothing tells it from an ID token or another JWT of the same issuer. The scopes come from `scope`, a space-separated string; without it, from `scp`, a string or an array of strings as Okta and Microsoft Entra ID send it, under the same ceiling of nine scopes: `org:read`, `agent:read`, `agent:invoke`, `agent:content:read`, `member:accept`, `member:invite`, and the three of a [manager's area](#manage-a-team-from-the-application). The API ignores any other scope. `iat` and `nbf` may be up to 30 seconds ahead of the API's clock, for an issuer whose clock runs a little ahead; `exp` has no leeway. The API rechecks credential time, the key generation, application, tenant, principal, membership and current rights for each protected transaction. A matching e-mail alone cannot bind or take over a previously registered principal.
 
 ## Provision the member from MonApp
 
@@ -102,9 +102,65 @@ Request `openid email member:accept org:read agent:read agent:invoke agent:conte
 
 5. The MonApp backend owns the ordered membership events for its activations. Use the backend token or an authorized organization administrator for `PUT /v1/applications/{app}/activations/{id}`. Set `{"version":2,"team_id":"team_<Sales>"}` to transfer Alice. Omitting `team_id` takes her out of the team this application gave her, and so out of that team's shared agents; she keeps her personal agents and any team membership from another source. A subsequent `{"version":3,"disabled":true}` revokes her membership. The response’s `admitted_work` lists counts of pending and running invocations. Those operations continue under their admission contract, and her next authenticated request fails. Read the activation to reconcile state after a lost response. The API prevents stale events and reactivation of a departed member. Existing manual principals and members promoted to administrative roles are outside this backend's authority. Another registration's backend token gets 404 on these activations.
 
+   A manager named in a policy's `manager_ids` sends the same transfer and departure events from the application's pages, for the teams they manage ([below](#manage-a-team-from-the-application)). The backend and the managers share each activation's version.
+
    The backend lists its registration's activations with `GET /v1/applications/{app}/activations?after=<id>&limit=<n>` (`limit` 1–100, default 100), in the order of their IDs: `{"items":[…]}`, each item as `GET /v1/applications/{app}/activations/{id}` answers it. A page with fewer than `limit` items is the last; the next page starts `after` the last ID of the previous one. `?invitation_id=ivt_…` keeps the activation that invitation was accepted into, or none before its acceptance. A person who accepts several invitations of the registration keeps one activation, which each of them finds; its `invitation_id` stays the first. The backend token lists its own registration only, and another registration's list answers it 404. An administrator with `member:manage` lists any of the organization's.
 
 Reusing an idempotency key with a different authenticated request returns 422. An expired unused invitation returns 409. Unknown or wrongly addressed proofs and foreign resources return 404. Invalid or expired credentials and the OIDC tokens of a revoked integration, or of a client whose approval was withdrawn, return 401. A departed member's tokens return 401 too. A valid member token whose subject never accepted an invitation of the registration returns 403 `activation_required`; it says nothing of any other person, and it does not count against the source's failed authentications. A disallowed team/manager returns 403. A stale event returns 409. A revoking response can include `revocations`, showing the actual record status (pending or confirmed) when using the authority service. Poll `GET /v1/access-revocations/{id}` with an audit-authorized credential for changes.
+
+## Manage a team from the application
+
+Since v0.1.22 ([ADR 027](../adr/027-manager-area.md)). A manager sees the teams they manage and moves or removes their members from MonApp's pages, without the backend's token. This amends, for managers only, the SDK plan's decision of November 30, 2026 that administration stays in the CLI ([plan-sdk.md](../plan-sdk.md), "L'administration reste au CLI"). Roles, permissions, assignments, direct grants, teams, policies and every organization-wide read stay in the CLI.
+
+A person manages a team through MonApp when an applied policy of MonApp lists their activated principal in `manager_ids` and the team in `allowed_teams`, and the team is active. The API reads this at each request, never from the token. The members of a managed team are MonApp's activations in that team, whatever policy of MonApp created them. A member the team got from the CLI or from another application is not shown.
+
+The manager signs in with three more scopes: `managed-team:read managed-member:read managed-member:manage` (SDK: `startSignIn({ managerArea: true })`). They reach only these routes. A token without them is unchanged.
+
+| Route | Scope | Answer |
+|---|---|---|
+| `GET /v1/applications/{app}/managed-teams` | `managed-team:read` | 200 `{"items":[ManagedTeam]}`: the managed teams in ID order; 403 to a person who manages none |
+| `GET /v1/applications/{app}/managed-teams/{team}/members?after=&limit=` | `managed-member:read` | 200, a page of the team's members in activation ID order (`limit` 1–100, default 100) |
+| `GET /v1/applications/{app}/managed-teams/{team}/agents?after=&limit=` | `managed-team:read` | 200, a page of the agents of the team and of its members, with their access |
+| `POST /v1/applications/{app}/activations/{id}/transfer` | `managed-member:manage` | 200 activation: `{"version":n,"team_id":"team_…"}` moves the member to another managed team |
+| `POST /v1/applications/{app}/activations/{id}/disable` | `managed-member:manage` | 200 activation: `{"version":n}` records the member's departure |
+
+```http
+GET /v1/applications/{app}/managed-teams/team_<Support>/members
+Authorization: Bearer <manager access token>
+```
+
+```json
+{"items":[{"activation_id":"act_<Bob>","principal_id":"prn_<Bob>","display_name":"Member","email":"bob@acme.test",
+  "status":"active","manager":false,"policy_id":"pol_<arrival>","team_id":"team_<Support>","version":2,"state":"ready",
+  "agents":{"personal":"agt_<Bob's>","support":"agt_<shared>"}}]}
+```
+
+`email` is the address of the invitation the member accepted, which the identity provider verified at acceptance. `status` is the member's membership of the organization. `manager` says that a policy of MonApp names the member in `manager_ids`. `GET /v1/applications/{app}/managed-teams` answers `{"items":[{"id":"team_<Support>","name":"Support","status":"active","created_at":"…","policy_ids":["pol_<managers>"]}]}`, and the agents route:
+
+```json
+{"items":[{"id":"agt_<shared>","name":"support","state":"READY","access":[{"assignment_id":"asg_…","team_id":"team_<Support>",
+  "permissions":["read_metadata","invoke","read_content"],"policy_id":"pol_<arrival>"}]}]}
+```
+
+An agent's `access` lists its active assignments to the team or to a listed member; an assignment to anyone else is not shown. No route shows an invocation, a result, a file or a count of a member's work.
+
+```http
+POST /v1/applications/{app}/activations/act_<Bob>/transfer
+Authorization: Bearer <manager access token>
+Idempotency-Key: move-bob-sales
+Content-Type: application/json
+
+{"version":3,"team_id":"team_<Sales>"}
+```
+
+Each action is the backend's event ([above](#provision-the-member-from-monapp), step 5) and answers the same activation, with its `admitted_work` and `revocations`. Send the activation's next version; another event first answers 409, and the members route then gives the current version. A departure ends the member's organization membership and team memberships; their tokens get 401 and they cannot be activated again. A manager cannot act on themself or on another manager of MonApp (403), on a member whose membership is not active or whose role is not `agent_user` (403), or move a member to a team they do not manage or that the member's policy does not allow (403). A team or an activation outside the managed teams answers 404, like one that does not exist; so does another application's ID. Any other credential, the backend's included, gets 403. A transfer is audited as `application.member_transferred` and a departure as `application.member_disabled`, with the manager as actor; a refused attempt joins the trail with the same action.
+
+To name a manager:
+
+1. Activate them first: a policy can name only members already activated.
+2. Plan and apply a policy with their principal ID in `manager_ids` and the teams they manage in `allowed_teams`. A policy does not change once applied: a manager stops managing at their departure, their revocation from the organization, or the application's revocation, from their next request.
+3. With the bundled realm on an installation set up before v0.1.22, run `agentcapsule host oidc realm update`, then `agentcapsule host oidc client create NAME --redirect-uri URI --update` with the client's current redirect URIs. Another identity provider must offer the three scopes to MonApp's client.
+4. Export the connection again (`app connection`): its `scopes` list the three.
 
 ## Run the conformance client
 

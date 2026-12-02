@@ -94,6 +94,12 @@ func (c appClaims) scopes() []string {
 	return c.SCP
 }
 
+// applicationScopes are the scopes an application token may carry; the
+// verifier drops any other. The six of the SDK's plan, then the three of
+// the manager area (ADR 027), which only the manager routes accept.
+var applicationScopes = []string{"org:read", "agent:read", "agent:invoke", "agent:content:read", "member:accept", "member:invite",
+	scopeManagedTeamRead, scopeManagedMemberRead, scopeManagedMemberManage}
+
 // appTokenLeeway is how far ahead of the API's clock, and of PostgreSQL's,
 // an application token's iat and nbf may be: an identity provider whose
 // clock runs a little ahead does not refuse the tokens it just issued. exp
@@ -156,7 +162,7 @@ func verifyAppToken(v Application, raw string, now time.Time) (appClaims, appBin
 		b.NotBefore = c.NotBefore.Time
 	}
 	for _, scope := range c.scopes() {
-		if slices.Contains([]string{"org:read", "agent:read", "agent:invoke", "agent:content:read", "member:accept", "member:invite"}, scope) {
+		if slices.Contains(applicationScopes, scope) {
 			b.Scopes = append(b.Scopes, scope)
 		}
 	}

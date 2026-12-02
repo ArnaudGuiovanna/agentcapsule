@@ -182,11 +182,11 @@ needed to link an application.
 
 | Command | Effect |
 |---|---|
-| `host oidc client create NAME --redirect-uri URI [--redirect-uri URI ...] [--update]` | Creates a public application client with the bundled `monapp` client's settings: code flow with S256 PKCE only, no direct or implicit grant, the six application scopes on request, `email` by default, the `agentcapsule-api` audience and the subject in access tokens. Its web origins and post-logout redirect URIs are `+`: the origins of its exact HTTPS redirect URIs may call the token endpoint from a browser, and logout may return to a redirect URI. The answer gives the issuer and each signing key's `kid` and fingerprint for `app register --key-fingerprint`. |
+| `host oidc client create NAME --redirect-uri URI [--redirect-uri URI ...] [--update]` | Creates a public application client with the bundled `monapp` client's settings: code flow with S256 PKCE only, no direct or implicit grant, the nine application scopes on request (three of them for a manager's area, [ADR 027](adr/027-manager-area.md)), `email` by default, the `agentcapsule-api` audience and the subject in access tokens. Its web origins and post-logout redirect URIs are `+`: the origins of its exact HTTPS redirect URIs may call the token endpoint from a browser, and logout may return to a redirect URI. The answer gives the issuer and each signing key's `kid` and fingerprint for `app register --key-fingerprint`. |
 | `host oidc client list` | Lists the realm's clients; `application_profile` says whether a client has these settings. |
 | `host oidc user create USERNAME --email EMAIL --password-file FILE\|- [--temporary-password] [--first-name NAME --last-name NAME] [--update]` | Creates an enabled member with a verified email, which the PaaS checks when the member accepts an invitation. `--temporary-password` asks for a new password at first sign-in. Without names, Keycloak asks the member for them at first sign-in. |
 | `host oidc user disable USERNAME` | Disables the member and ends its Keycloak sessions. Revoke its PaaS access separately. |
-| `host oidc realm update` | Applies the realm's brute-force detection and single-use refresh tokens. |
+| `host oidc realm update` | Applies the realm's brute-force detection and single-use refresh tokens, and declares the application scopes the realm lacks (`client_scopes_added`). An application's client offers a new scope after `client create NAME --redirect-uri URI --update`. |
 | `host oidc retire-bootstrap-admin` | Deletes the bootstrap administrator once another administrator exists. |
 
 A command whose result already holds reports `unchanged`. A client or member
@@ -215,8 +215,11 @@ before these settings keeps reusable refresh tokens: after updating it, run
 `agentcapsule host oidc realm update --ssh admin@host` once. Its `monapp`
 client already answers its redirect origin, as Keycloak derived its web
 origins from its redirect URI; `host oidc client create monapp --redirect-uri
-URI --update` records the current profile. The realm and discovery URL are
-described in the identity provider guide. [OIDC provider](../deploy/oidc/README.md)
+URI --update` records the current profile. An installation set up before
+v0.1.22 lacks the manager area's scopes: run `realm update` once, then
+`client create NAME --redirect-uri URI --update` for each application client,
+with its current redirect URIs (`client list` shows them). The realm and
+discovery URL are described in the identity provider guide. [OIDC provider](../deploy/oidc/README.md)
 
 ## Verify and load offline assets
 

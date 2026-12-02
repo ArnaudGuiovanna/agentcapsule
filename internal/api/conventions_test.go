@@ -187,7 +187,7 @@ func TestEveryMutationNeedsAnIdempotencyKey(t *testing.T) {
 		}
 		path, body := f.resolve(t, route.Path, actor, fresh), f.resolve(t, route.body, actor, fresh)
 		send := func(path, key, body string) *httptest.ResponseRecorder {
-			return rbacRequest(t, f.server, route.Method, path, f.token(t, actor), key, body, route.upload)
+			return rbacRequest(t, f.server, route.Method, path, f.tokenFor(t, actor, fresh), key, body, route.upload)
 		}
 		if r := send(path, "", body); r.Code != 400 || problemCode(r) != "idempotency_key_required" {
 			t.Errorf("%s as %s without a key: %d %s", key, actor, r.Code, r.Body.String())
@@ -359,7 +359,7 @@ func TestIdentifiersAndCursorsAreOpaque(t *testing.T) {
 		if route.fresh != nil {
 			fresh = route.fresh(t, f)
 		}
-		r := f.call(t, actor, "GET", f.resolve(t, route.Path, actor, fresh), "", "")
+		r := call(t, f.server, "GET", f.resolve(t, route.Path, actor, fresh), f.tokenFor(t, actor, fresh), "", "")
 		var answer any
 		if r.Code != 200 || json.Unmarshal(r.Body.Bytes(), &answer) != nil {
 			t.Fatal(route.Path, r.Code, r.Body.String())

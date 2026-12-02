@@ -19,6 +19,7 @@ func (s *Server) applicationRoutes() {
 	s.handle("/v1/applications/{id}/activations/{activation_id}", s.activation)
 	s.handle("/v1/applications/{id}/activations", s.activations)
 	s.handle("/v1/access/explain", s.accessExplanation)
+	s.managerRoutes()
 }
 func (s *Server) applications(w http.ResponseWriter, r *http.Request) {
 	if !method(w, r, "GET", "POST") {

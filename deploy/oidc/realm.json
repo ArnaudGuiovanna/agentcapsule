@@ -59,6 +59,27 @@
       }
     },
     {
+      "name": "managed-team:read",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true"
+      }
+    },
+    {
+      "name": "managed-member:read",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true"
+      }
+    },
+    {
+      "name": "managed-member:manage",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true"
+      }
+    },
+    {
       "name": "email",
       "protocol": "openid-connect",
       "attributes": {
@@ -124,7 +145,10 @@
         "agent:invoke",
         "agent:content:read",
         "member:accept",
-        "member:invite"
+        "member:invite",
+        "managed-team:read",
+        "managed-member:read",
+        "managed-member:manage"
       ],
       "protocolMappers": [
         {

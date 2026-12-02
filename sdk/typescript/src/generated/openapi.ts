@@ -838,6 +838,91 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/applications/{id}/managed-teams": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The teams the signed-in person manages through this application (ADR 027): the active allowed teams of the applied policies that name them in manager_ids, read at each request. Requires this application's access token with managed-team:read. A person who manages no team, and any other credential, gets 403; another application's ID 404. */
+        get: operations["listManagedTeams"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/applications/{id}/managed-teams/{team_id}/members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The activations of this application in a team the person manages, in ID order, whatever policy created them: who each member is (e-mail of the accepted invitation, display name, membership status, whether they manage too) and the activation's version and state. Never what they asked their agents. Requires managed-member:read. A team the person does not manage answers 404. A page ends the list when it has fewer than limit items; the next page starts after its last activation_id. */
+        get: operations["listManagedMembers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/applications/{id}/managed-teams/{team_id}/agents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The agents of a team the person manages and of its members (as listManagedMembers lists them), in ID order, with their active assignments to that team or to those members. An assignment to anyone else is not shown. Metadata only. Requires managed-team:read. A team the person does not manage answers 404. A page ends the list when it has fewer than limit items; the next page starts after its last id. */
+        get: operations["listManagedAgents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/applications/{id}/activations/{activation_id}/transfer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description A manager moves a member of a managed team to another team they manage, which the activation's policy allows: the backend's versioned team event, audited as application.member_transferred. Requires managed-member:manage. Send the activation's next version (listManagedMembers gives it); a stale version answers 409. The member must not be the caller nor a manager of the application (403). An activation outside the managed teams answers 404; a destination outside them 403. */
+        post: operations["transferManagedMember"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/applications/{id}/activations/{activation_id}/disable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description A manager records the departure of a member of a managed team: the backend's departure event, audited as application.member_disabled. The member's organization membership and team memberships end, their tokens get 401, and they cannot be activated again; admitted work continues under its admission contract. Requires managed-member:manage. Send the activation's next version; a stale version answers 409. The member must not be the caller nor a manager of the application (403). An activation outside the managed teams answers 404. */
+        post: operations["disableManagedMember"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/access/explain": {
         parameters: {
             query?: never;
@@ -3210,6 +3295,77 @@ export interface components {
         /** @description A page; the next one starts after the last item's id (README, pages). */
         AppActivationPage: {
             items: components["schemas"]["AppActivation"][];
+        };
+        ManagedTeam: {
+            id: string;
+            name: string;
+            /** @enum {string} */
+            status: "active";
+            /** Format: date-time */
+            created_at: string;
+            /** @description The applied policies that name the person in manager_ids and this team in allowed_teams. */
+            policy_ids: string[];
+        };
+        ManagedTeamList: {
+            items: components["schemas"]["ManagedTeam"][];
+        };
+        ManagedMember: {
+            activation_id: string;
+            principal_id: string;
+            display_name: string;
+            /** @description The address of the invitation the member accepted, which the identity provider verified at acceptance. Absent for an activation created before invitations were recorded on activations. */
+            email?: string;
+            /**
+             * @description The member's membership of the organization.
+             * @enum {string}
+             */
+            status: "active" | "revoked";
+            /** @description An applied policy of the application names the member in manager_ids: a manager cannot transfer or disable them. */
+            manager: boolean;
+            policy_id: string;
+            team_id: string;
+            /** @description The activation's event version: send the next one. */
+            version: number;
+            /** @enum {string} */
+            state: "preparing" | "ready" | "waiting_capacity" | "failed" | "disabled";
+            reason?: string;
+            retry_after_seconds?: number;
+            /** @description The activation's slots: slot name to agent ID. */
+            agents: {
+                [key: string]: string;
+            };
+        };
+        /** @description A page; the next one starts after the last item's activation_id (README, pages). */
+        ManagedMemberPage: {
+            items: components["schemas"]["ManagedMember"][];
+        };
+        /** @description An active assignment of the agent, to the managed team (team_id) or to one of its members (principal_id). */
+        ManagedAccess: {
+            assignment_id: string;
+            principal_id?: string;
+            team_id?: string;
+            permissions: ("read_metadata" | "invoke" | "read_content")[];
+            /** @description The application policy that granted it, if one did. */
+            policy_id?: string;
+        };
+        ManagedAgent: {
+            id: string;
+            name: string;
+            /** @description As TenantAgent.state. */
+            state: string;
+            access: components["schemas"]["ManagedAccess"][];
+        };
+        /** @description A page; the next one starts after the last item's id (README, pages). */
+        ManagedAgentPage: {
+            items: components["schemas"]["ManagedAgent"][];
+        };
+        ManagedTransferInput: {
+            version: number;
+            /** @description A team the manager manages, allowed by the activation's policy. */
+            team_id: string;
+        };
+        ManagedDepartureInput: {
+            version: number;
         };
         AppAccessSource: {
             assignment_id: string;
@@ -5977,6 +6133,154 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AppActivationPage"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listManagedTeams: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ManagedTeamList"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listManagedMembers: {
+        parameters: {
+            query?: {
+                /** @description The last activation ID of the previous page. */
+                after?: string;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                id: string;
+                team_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ManagedMemberPage"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listManagedAgents: {
+        parameters: {
+            query?: {
+                /** @description The last agent ID of the previous page. */
+                after?: string;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                id: string;
+                team_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ManagedAgentPage"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    transferManagedMember: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The same identity, route, key and input replay the first response for 24 hours. With the authority service, each receipt is encrypted with the daily key of its day (ADR 006 §7): a request whose day's key the service does not give answers 503 authority_unavailable before it runs; a replay whose day's key is gone answers 409 idempotency_receipt_unreadable, and the request does not run again. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: string;
+                activation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ManagedTransferInput"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    "Idempotency-Replayed": components["headers"]["Idempotency-Replayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppActivation"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    disableManagedMember: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The same identity, route, key and input replay the first response for 24 hours. With the authority service, each receipt is encrypted with the daily key of its day (ADR 006 §7): a request whose day's key the service does not give answers 503 authority_unavailable before it runs; a replay whose day's key is gone answers 409 idempotency_receipt_unreadable, and the request does not run again. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: string;
+                activation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ManagedDepartureInput"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    "Idempotency-Replayed": components["headers"]["Idempotency-Replayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppActivation"];
                 };
             };
             default: components["responses"]["Problem"];

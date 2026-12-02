@@ -49,7 +49,9 @@ import (
 //     policy gives it the agent with read_metadata, invoke and read_content
 //     through a team. It acts on its own invocations and files. On a route
 //     whose disposable target is an application, it is that application's
-//     member (docs/api/applications.md);
+//     member (docs/api/applications.md). On the manager area's rows, it is
+//     a manager named by an application's policy, with that application's
+//     token adding the manager scopes (ADR 027);
 //   - app-backend: the application's backend, with its provisioning token
 //     (application:sync); on a route whose disposable target is an
 //     application, that application's.

@@ -25,6 +25,15 @@ export const PERSON_SCOPES: readonly string[] = Object.freeze(["openid", "email"
  */
 export const MANAGER_SCOPE = "member:invite";
 
+/**
+ * The scopes a manager's area adds (`startSignIn({ managerArea: true })`):
+ * the teams the person manages, their members, and the transfer and
+ * departure of those members (ADR 027). The API honours them only while an
+ * applied policy names the person in `manager_ids`. The identity provider
+ * must offer them to the application's client.
+ */
+export const MANAGER_AREA_SCOPES: readonly string[] = Object.freeze(["managed-team:read", "managed-member:read", "managed-member:manage"]);
+
 const SCOPE = /^[\x21\x23-\x5b\x5d-\x7e]+$/;
 const DEFAULT_TIMEOUT_MS = 30_000;
 const DEFAULT_LEEWAY_SECONDS = 30;
@@ -40,7 +49,9 @@ export interface OidcClientOptions {
   discoveryUrl?: string | undefined;
   /**
    * The scopes of every sign-in; must include `openid`. Default
-   * {@link PERSON_SCOPES}. A manager's sign-in adds {@link MANAGER_SCOPE}.
+   * {@link PERSON_SCOPES}. A manager's sign-in adds {@link MANAGER_SCOPE},
+   * a manager's area {@link MANAGER_AREA_SCOPES}: listed here, they are
+   * left for those sign-ins.
    */
   scopes?: readonly string[] | undefined;
   /** The fetch for the issuer, which may use another CA than the API. */
@@ -73,6 +84,8 @@ export interface IssuerMetadata {
 export interface StartSignInOptions extends RequestControl {
   /** Also asks for `member:invite`, for a person who invites members. */
   manager?: boolean | undefined;
+  /** Also asks for {@link MANAGER_AREA_SCOPES}, for a person who manages teams (v0.1.22 and later). */
+  managerArea?: boolean | undefined;
   /** Prefills the login form (`login_hint`). */
   loginHint?: string | undefined;
   /** `prompt`, such as "login" to ask for the password again. */
@@ -149,7 +162,7 @@ export class OidcClient {
   readonly clientId: string;
   readonly redirectUri: string;
   readonly discoveryUrl: string;
-  /** The scopes of every sign-in; a manager's adds {@link MANAGER_SCOPE}. */
+  /** The scopes of every sign-in; a manager's adds {@link MANAGER_SCOPE}, a manager's area {@link MANAGER_AREA_SCOPES}. */
   readonly scopes: readonly string[];
   readonly #http: IssuerHttp;
   readonly #leeway: number;
@@ -171,7 +184,7 @@ export class OidcClient {
     const discovery = checkHttpsUrl(options.discoveryUrl ?? `${issuer.replace(/\/+$/, "")}/.well-known/openid-configuration`, loopback, false);
     if (!discovery || new URL(discovery).origin !== new URL(issuer).origin) throw configuration("the discovery URL is an HTTPS URL on the issuer's origin");
     this.discoveryUrl = discovery;
-    this.scopes = Object.freeze(checkScopes(options.scopes ?? PERSON_SCOPES).filter((s) => s !== MANAGER_SCOPE));
+    this.scopes = Object.freeze(checkScopes(options.scopes ?? PERSON_SCOPES).filter((s) => s !== MANAGER_SCOPE && !MANAGER_AREA_SCOPES.includes(s)));
     const fetchFunction = options.fetch ?? (globalThis as { fetch?: FetchLike }).fetch;
     if (typeof fetchFunction !== "function") throw configuration("no fetch: use Node.js 20 or later, a browser, or pass one");
     const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
@@ -263,7 +276,7 @@ export class OidcClient {
   async startSignIn(options: StartSignInOptions = {}): Promise<{ url: string; transaction: SignInTransaction }> {
     const metadata = await this.discover(options);
     const pkce = await createPkcePair();
-    const scope = (options.manager ? [...this.scopes, MANAGER_SCOPE] : [...this.scopes]).join(" ");
+    const scope = [...this.scopes, ...(options.manager ? [MANAGER_SCOPE] : []), ...(options.managerArea ? MANAGER_AREA_SCOPES : [])].join(" ");
     const transaction: SignInTransaction = {
       issuer: this.issuer,
       clientId: this.clientId,
