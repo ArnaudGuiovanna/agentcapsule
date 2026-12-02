@@ -670,8 +670,10 @@ export class AgentCapsule extends BaseClient {
    * POST /v1/applications/{id}/activations/{aid}/transfer: moves a member of
    * a managed team to another team the person manages. Send the
    * activation's next `version`; 409 when another event came first: read
-   * the members again. Never the person themself or another manager (403).
-   * Needs `managed-member:manage`.
+   * the members again. A transfer to the member's current team is 409 too
+   * (since v0.1.22's review). Never the person themself or another manager
+   * (403). The answer has no `admitted_work`: only a departure counts the
+   * member's work. Needs `managed-member:manage`.
    */
   async transferMember(activationId: string, input: ManagedTransferInput, options?: AppMutationControl): Promise<Activation> {
     const version = checkVersion(input?.version);

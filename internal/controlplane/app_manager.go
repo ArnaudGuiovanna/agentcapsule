@@ -80,6 +80,14 @@ type ManagedDeparture struct {
 	Version int64 `json:"version"`
 }
 
+// managedTransferAnswer is the answer to a manager's transfer: the
+// activation without admitted_work, which a manager sees only at a
+// departure (review R2 #7). Its field hides the activation's.
+type managedTransferAnswer struct {
+	Activation
+	AdmittedWork *struct{} `json:"admitted_work,omitempty"`
+}
+
 // managerRights is what the caller manages through the application, read
 // in the request's transaction: never from the token.
 type managerRights struct {
@@ -105,6 +113,16 @@ func authorizeManager(ctx context.Context, tx pgx.Tx, p Principal, appID, scope 
 		return r, ErrForbidden
 	}
 	if lock {
+		// A token that never carried the scope, or of another application,
+		// cannot succeed: refuse it before the organization's exclusive
+		// lock, so that it does not queue there (review R2 #6). The checks
+		// after the lock stay the authority.
+		if !slices.Contains(tenantScopes(p), scope) {
+			return r, ErrForbidden
+		}
+		if p.app.App != appID {
+			return r, ErrNotFound
+		}
 		var id string
 		err := tx.QueryRow(ctx, "SELECT id FROM organizations WHERE id=$1 FOR UPDATE", p.TenantID).Scan(&id)
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -362,8 +380,10 @@ func (a *Accounts) DisableMember(ctx context.Context, p Principal, appID, id, ke
 // The caller's rights are checked before the receipt: they still manage a
 // team through the application, and the activation is the application's.
 // A new event also needs the member in a managed team, not the caller nor a
-// manager, and a transfer's destination managed: a replay of the caller's
-// own receipt answers after the member moved or left.
+// manager, and a transfer's destination managed and not the member's current
+// team: a replay of the caller's own receipt answers after the member moved
+// or left. An event with a new key once the member left the managed teams,
+// the same one included, answers ErrNotFound (review R2 #12).
 func (a *Accounts) managedEvent(ctx context.Context, p Principal, appID, id, key, operation string, input any, in MemberEvent, action string) (APIReceipt, error) {
 	tx, err := a.store.begin(ctx)
 	if err != nil {
@@ -389,7 +409,10 @@ func (a *Accounts) managedEvent(ctx context.Context, p Principal, appID, id, key
 		if !in.Disabled && !r.manages(in.TeamID) {
 			return 0, nil, ErrForbidden
 		}
-		return a.memberEvent(ctx, tx, p, appID, v, pol, in, action)
+		if !in.Disabled && in.TeamID == v.TeamID && in.Version > v.Version {
+			return 0, nil, ErrTransition
+		}
+		return a.memberEvent(ctx, tx, p, appID, v, pol, in, action, !in.Disabled)
 	})
 	if err != nil {
 		return APIReceipt{}, err

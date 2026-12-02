@@ -1247,7 +1247,7 @@ paths:
       operationId: transferManagedMember
       x-since: "v0.1.22"
       x-agentcapsule-clients: [person]
-      description: "A manager moves a member of a managed team to another team they manage, which the activation's policy allows: the backend's versioned team event, audited as application.member_transferred. Requires managed-member:manage. Send the activation's next version (listManagedMembers gives it); a stale version answers 409. The member must not be the caller nor a manager of the application (403). An activation outside the managed teams answers 404; a destination outside them 403."
+      description: "A manager moves a member of a managed team to another team they manage, which the activation's policy allows: the backend's versioned team event, audited as application.member_transferred. Requires managed-member:manage. Send the activation's next version (listManagedMembers gives it); a stale version, or the member's current team, answers 409. The member must not be the caller nor a manager of the application (403). An activation outside the managed teams answers 404, so does an event with a new key once the member left them; a destination outside them 403. The answer has no admitted_work."
       security: [{memberOIDC: []}]
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
@@ -1273,7 +1273,7 @@ paths:
       operationId: disableManagedMember
       x-since: "v0.1.22"
       x-agentcapsule-clients: [person]
-      description: "A manager records the departure of a member of a managed team: the backend's departure event, audited as application.member_disabled. The member's organization membership and team memberships end, their tokens get 401, and they cannot be activated again; admitted work continues under its admission contract. Requires managed-member:manage. Send the activation's next version; a stale version answers 409. The member must not be the caller nor a manager of the application (403). An activation outside the managed teams answers 404."
+      description: "A manager records the departure of a member of a managed team: the backend's departure event, audited as application.member_disabled. The member's organization membership and team memberships end, their tokens get 401, and they cannot be activated again; admitted work continues under its admission contract, and admitted_work counts it. Requires managed-member:manage. Send the activation's next version; a stale version answers 409. The member must not be the caller nor a manager of the application (403). An activation outside the managed teams answers 404, so does an event with a new key once the member left them."
       security: [{memberOIDC: []}]
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
@@ -5296,7 +5296,7 @@ components:
         disabled: {type: boolean}
     AppActivation:
       type: object
-      required: [id, application_id, policy_id, principal_id, version, disabled, state, agents, admitted_work]
+      required: [id, application_id, policy_id, principal_id, version, disabled, state, agents]
       properties:
         id: {type: string}
         application_id: {type: string}
@@ -5310,7 +5310,7 @@ components:
         reason: {type: string}
         retry_after_seconds: {type: integer}
         agents: {type: object, additionalProperties: {type: string}}
-        admitted_work: {type: object, required: [pending, running], properties: {pending: {type: integer}, running: {type: integer}}}
+        admitted_work: {type: object, required: [pending, running], description: "The member's pending and running invocations. Absent from a manager's transfer (v0.1.22); every other answer has it.", properties: {pending: {type: integer}, running: {type: integer}}}
         revocations: {$ref: '#/components/schemas/AccessRevocations'}
     AppActivationPage:
       type: object

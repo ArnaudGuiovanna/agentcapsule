@@ -898,7 +898,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description A manager moves a member of a managed team to another team they manage, which the activation's policy allows: the backend's versioned team event, audited as application.member_transferred. Requires managed-member:manage. Send the activation's next version (listManagedMembers gives it); a stale version answers 409. The member must not be the caller nor a manager of the application (403). An activation outside the managed teams answers 404; a destination outside them 403. */
+        /** @description A manager moves a member of a managed team to another team they manage, which the activation's policy allows: the backend's versioned team event, audited as application.member_transferred. Requires managed-member:manage. Send the activation's next version (listManagedMembers gives it); a stale version, or the member's current team, answers 409. The member must not be the caller nor a manager of the application (403). An activation outside the managed teams answers 404, so does an event with a new key once the member left them; a destination outside them 403. The answer has no admitted_work. */
         post: operations["transferManagedMember"];
         delete?: never;
         options?: never;
@@ -915,7 +915,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description A manager records the departure of a member of a managed team: the backend's departure event, audited as application.member_disabled. The member's organization membership and team memberships end, their tokens get 401, and they cannot be activated again; admitted work continues under its admission contract. Requires managed-member:manage. Send the activation's next version; a stale version answers 409. The member must not be the caller nor a manager of the application (403). An activation outside the managed teams answers 404. */
+        /** @description A manager records the departure of a member of a managed team: the backend's departure event, audited as application.member_disabled. The member's organization membership and team memberships end, their tokens get 401, and they cannot be activated again; admitted work continues under its admission contract, and admitted_work counts it. Requires managed-member:manage. Send the activation's next version; a stale version answers 409. The member must not be the caller nor a manager of the application (403). An activation outside the managed teams answers 404, so does an event with a new key once the member left them. */
         post: operations["disableManagedMember"];
         delete?: never;
         options?: never;
@@ -2813,7 +2813,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Serves what a temporary link opens, without an Authorization header. The link is sealed by the platform: it names one resource and carries the credential that minted it, narrowed to agent:content:read, and shows neither. Each download checks that credential, the membership, the assignment and the resource again, as a read with the bearer would; a revocation closes the link at once. An expired, changed or revoked link, or a resource no longer stored, is the same 404. The request log records the route pattern, never the link. Since v0.1.22, a file an agent returned (ADR 025) is streamed: one range per request (Range, If-Range with the ETag; several ranges are ignored and the file comes whole), Accept-Ranges bytes, an ETag from its digest, Content-Security-Policy default-src 'none'; sandbox, and active content (HTML, XHTML, SVG, XML, JavaScript, CSS) served as application/octet-stream. Its rights are checked again every 8 MiB and after each seek: a revoked credential, member or assignment ends the answer early, a body shorter than its Content-Length. The credential's own expiry does not end a download in progress; a download lasts at most 5 hours, and a client that reads nothing for 2 minutes is let go: resume with Range on a new link. */
+        /** @description Serves what a temporary link opens, without an Authorization header. The link is sealed by the platform: it names one resource and carries the credential that minted it, narrowed to agent:content:read, and shows neither. Each download checks that credential, the membership, the assignment and the resource again, as a read with the bearer would; a revocation closes the link at once. An expired, changed or revoked link, or a resource no longer stored, is the same 404. The request log records the route pattern, never the link. Since v0.1.22, a file an agent returned (ADR 025) is streamed: one range per request (Range, If-Range with the ETag; several ranges are ignored and the file comes whole), Accept-Ranges bytes, an ETag from its digest, Content-Security-Policy default-src 'none'; sandbox, and active content (HTML, XHTML, SVG, XML, JavaScript, CSS) served as application/octet-stream. Its rights are checked again every 8 MiB and after each seek: a revoked credential, member or assignment ends the answer early, a body shorter than its Content-Length. The credential's own expiry does not end a download in progress; a download lasts at most 5 hours, and a client that takes less than 64 KiB in a minute is let go: resume with Range on a new link. */
         get: operations["openDownload"];
         put?: never;
         post?: never;
@@ -3405,7 +3405,8 @@ export interface components {
             agents: {
                 [key: string]: string;
             };
-            admitted_work: {
+            /** @description The member's pending and running invocations. Absent from a manager's transfer (v0.1.22); every other answer has it. */
+            admitted_work?: {
                 pending: number;
                 running: number;
             };
@@ -3783,7 +3784,7 @@ export interface components {
             max_peer_wakes_per_hour?: number;
             /**
              * Format: int64
-             * @description Since v0.1.22. Bytes of the files its agents returned (ADR 025) the organization may hold, purged files aside (1 MiB to 1 TiB; 0 or absent = 10 GiB). An agent's file past it is not returned, and its answer says so. An older server ignores the field.
+             * @description Since v0.1.22. Bytes of the files its agents returned (ADR 025) the organization may hold, purged files aside once their segments are erased (1 MiB to 1 TiB; 0 or absent = 10 GiB). An agent's file past it is not returned, and its answer says so. An older server ignores the field.
              * @example 10737418240
              */
             max_produced_file_bytes?: number;

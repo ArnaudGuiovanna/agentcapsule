@@ -102,14 +102,15 @@ describe("manager area", () => {
 
   it("transfers and disables a member with the next version and a key", async () => {
     const { server, capsule } = await lab("v0.1.22", (req) =>
-      req.url.endsWith("/transfer") ? [200, activation({ team_id: OTHER_TEAM })] : [200, activation({ disabled: true, state: "disabled", version: 4 })],
+      req.url.endsWith("/transfer") ? [200, activation({ team_id: OTHER_TEAM, admitted_work: undefined })] : [200, activation({ disabled: true, state: "disabled", version: 4 })],
     );
     try {
       const moved = await capsule.transferMember(ACT, { version: 3, team_id: OTHER_TEAM }, { idempotencyKey: "move-melvin" });
       assert.equal(moved.team_id, OTHER_TEAM);
+      assert.equal(moved.admitted_work, undefined); // only a departure counts the member's work
       const left = await capsule.disableMember(ACT, { version: 4 });
       assert.equal(left.state, "disabled");
-      assert.equal(left.admitted_work.running, 1);
+      assert.equal(left.admitted_work?.running, 1);
       const [transfer, disable] = server.requests;
       assert.equal(`${transfer!.method} ${transfer!.url}`, `POST /v1/applications/${APP}/activations/${ACT}/transfer`);
       assert.deepEqual(JSON.parse(transfer!.body), { version: 3, team_id: OTHER_TEAM });

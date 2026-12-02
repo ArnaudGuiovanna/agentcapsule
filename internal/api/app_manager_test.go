@@ -247,8 +247,8 @@ func TestManagerAreaViews(t *testing.T) {
 	}
 
 	// No content: bob's invocation and its result appear in no view.
-	f.static["bob@manager"] = m.token(t, "bob", personScopes)
-	inv := f.invoke(t, "bob@manager")
+	f.static["bob-manager"] = m.token(t, "bob", personScopes)
+	inv := f.invoke(t, "bob-manager")
 	f.complete(t, inv)
 	for _, path := range []string{"/managed-teams", "/managed-teams/" + m.a + "/members", "/managed-teams/" + m.a + "/agents"} {
 		r := call(t, f.server, "GET", base+path, alice, "", "")
