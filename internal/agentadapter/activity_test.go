@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -435,5 +436,39 @@ func TestAnInvocationsStepFramesAreBounded(t *testing.T) {
 	}
 	if steps != maxStepFrames || o.steps != maxStepFrames {
 		t.Fatal(steps, o.steps)
+	}
+}
+
+// unavailableActivity answers every activity call with a transient error,
+// as a host whose worker restarts.
+type unavailableActivity struct{ calls atomic.Int64 }
+
+func (u *unavailableActivity) ReportRequestActivity(context.Context, string, capsuleprotocol.RequestActivity) error {
+	u.calls.Add(1)
+	return &capsuleprotocol.PlatformError{Code: "unavailable"}
+}
+
+// A platform that fails for a while is not called in a loop, even once the
+// run ended: the sender spaces its calls, and it stops with the run's close.
+func TestActivityBacksOffAndEndsWithItsRun(t *testing.T) {
+	api := &unavailableActivity{}
+	a := startActivity(t.Context(), api, "arq_1", 1)
+	a.step(Step{Call: 1, Tool: "bash", Phase: "start"})
+	time.Sleep(300 * time.Millisecond)
+	closing, stop := context.WithTimeout(t.Context(), 500*time.Millisecond)
+	a.close(closing)
+	stop()
+	select {
+	case <-a.done:
+	default:
+		t.Fatal("the sender outlived its run's close")
+	}
+	calls := api.calls.Load()
+	if calls < 1 || calls > 3 {
+		t.Fatal("calls during the run and its close", calls)
+	}
+	time.Sleep(300 * time.Millisecond)
+	if after := api.calls.Load(); after != calls {
+		t.Fatal("calls after the close", after-calls)
 	}
 }
