@@ -235,6 +235,35 @@ v0.1.22 lacks the manager area's scopes: run `realm update` once, then
 with its current redirect URIs (`client list` shows them). The realm and
 discovery URL are described in the identity provider guide. [OIDC provider](../deploy/oidc/README.md)
 
+### Keycloak does not start after an abrupt stop
+
+A power cut or a forced stop of the host can leave the `agentcapsule-oidc`
+container in Podman's database without its storage layer: `podman container
+inspect agentcapsule-oidc` then fails with `layer not known`, and the unit
+cannot start. The container is disposable: Keycloak keeps its data in
+PostgreSQL. From v0.1.22, the unit's helper reads the container's full ID
+from `podman ps` and removes the container by that ID when the unit's private
+ID file or the journal's Podman creation record from this unit shows that the
+platform created it. It keeps and reports any other container. The unit
+retries every 5 seconds until Keycloak starts.
+
+On v0.1.21, systemd stops retrying after five failed starts and sign-in stays
+down. On a portable installation, run the commands below in the private
+userspace: `L` is its init process, the parent of the API process. Remove the
+container only when inspect reports the missing layer and nothing else on the
+host uses the name `agentcapsule-oidc`.
+
+```sh
+L=$(ps -o ppid= -p "$(pgrep -o -f 'agentcapsule-api -listen')" | tr -d ' ')
+sudo nsenter -t "$L" -a -r -w podman container inspect agentcapsule-oidc
+sudo nsenter -t "$L" -a -r -w podman rm --force agentcapsule-oidc
+sudo nsenter -t "$L" -a -r -w systemctl reset-failed agentcapsule-oidc.service
+sudo nsenter -t "$L" -a -r -w systemctl restart agentcapsule-oidc.service
+```
+
+On a native installation, run the same `podman` and `systemctl` commands as
+root, without `nsenter`.
+
 ## Verify and load offline assets
 
 For a private release or an offline target, download the host assets on a
