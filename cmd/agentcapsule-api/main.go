@@ -67,7 +67,8 @@ func run(args []string) int {
 	maxUploads := f.Int("max-uploads", api.DefaultMaxUploads, "attachment bodies the process reads at once (1 to 1024)")
 	maxPrincipalUploads := f.Int("max-principal-uploads", api.DefaultMaxPrincipalUploads, "attachment bodies one principal may send at once (1 to -max-uploads)")
 	maxDownloads := f.Int("max-downloads", api.DefaultMaxDownloads, "files returned by agents the process serves at once (1 to 1024)")
-	maxPrincipalDownloads := f.Int("max-principal-downloads", api.DefaultMaxPrincipalDownloads, "files returned by agents one principal may download at once (1 to -max-downloads)")
+	maxOrganizationDownloads := f.Int("max-organization-downloads", api.DefaultMaxOrganizationDownloads, "files returned by agents one organization may download at once (1 to -max-downloads)")
+	maxPrincipalDownloads := f.Int("max-principal-downloads", api.DefaultMaxPrincipalDownloads, "files returned by agents one principal may download at once (1 to -max-organization-downloads)")
 	sourceKeyPath := f.String("source-pseudonym-key-file", "", "private 32-byte key of the sources' pseudonyms in authentication_failed events (a key drawn at start when empty)")
 	database := controlplane.APIConnections
 	f.Func("database-max-connections", fmt.Sprintf("PostgreSQL connections the process holds at most (1 to %d, default %d)", controlplane.MaxPoolConnections, database.MaxConns),
@@ -253,7 +254,7 @@ func run(args []string) int {
 	if handler.LimitUploads(*maxUploads, *maxPrincipalUploads) != nil {
 		return fail("invalid_upload_limit")
 	}
-	if handler.LimitDownloads(*maxDownloads, *maxPrincipalDownloads) != nil {
+	if handler.LimitDownloads(*maxDownloads, *maxOrganizationDownloads, *maxPrincipalDownloads) != nil {
 		return fail("invalid_download_limit")
 	}
 	if *sourceKeyPath != "" {

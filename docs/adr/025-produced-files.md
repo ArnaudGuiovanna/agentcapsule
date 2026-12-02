@@ -343,11 +343,13 @@ What §7 left to lot 2b, and the choices it made (December 1, 2026):
   is the database's and still ends it.
 - **Time and capacity.** The API's write timeout (15 s) and request
   deadline (10 s) are sized for short answers. A produced file's download
-  moves its write deadline as the body leaves: it ends after 2 minutes
-  without progress, and at 5 hours in all (1 GiB at about 70 KB/s). The
-  process serves 64 such downloads at once, 4 per principal
-  (`-max-downloads`, `-max-principal-downloads`): about 1 MiB of memory
-  and, per segment, one short transaction each. The API's shutdown ends
+  moves its write deadline as the body leaves: it ends when its client
+  takes less than 64 KiB in a minute, and at 5 hours in all (1 GiB at
+  about 70 KB/s). The process serves 64 such downloads at once, 16 per
+  organization, 4 per principal (`-max-downloads`,
+  `-max-organization-downloads`, `-max-principal-downloads`): about 1 MiB
+  of memory and, per segment, one short transaction each. One
+  organization cannot take every slot from the others (review R1 #1). The API's shutdown ends
   them at once rather than wait for them. The other links keep their
   in-memory path and their 10-second bound.
 - **Clients.** The TypeScript SDK's person client has `listInvocationFiles`

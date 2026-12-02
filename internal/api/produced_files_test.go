@@ -492,18 +492,21 @@ func TestHTTPProducedFileDownloadsAreBounded(t *testing.T) {
 	id := returnFiles(t, l.store, transit, vm, op, producedFile{"a.bin", data})[0]
 	carolOp := invokeAs(t, l.server, agent, carolToken, "carol-files")
 	carolID := returnFiles(t, l.store, transit, vm, carolOp, producedFile{"b.bin", data})[0]
-	if err := l.server.LimitDownloads(0, 1); err == nil {
+	if err := l.server.LimitDownloads(0, 1, 1); err == nil {
 		t.Fatal("a process bound of 0")
 	}
-	if err := l.server.LimitDownloads(1, 2); err == nil {
-		t.Fatal("a principal bound above the process's")
+	if err := l.server.LimitDownloads(2, 1, 2); err == nil {
+		t.Fatal("a principal bound above the organization's")
 	}
-	if err := l.server.LimitDownloads(2, 1); err != nil {
+	if err := l.server.LimitDownloads(2, 3, 1); err == nil {
+		t.Fatal("an organization bound above the process's")
+	}
+	if err := l.server.LimitDownloads(2, 2, 1); err != nil {
 		t.Fatal(err)
 	}
-	// A client that stops reading is let go after the stall bound.
-	producedDownloadStall = 2 * time.Second
-	defer func() { producedDownloadStall = 2 * time.Minute }()
+	// A client that stops reading is let go after the throughput window.
+	producedDownloadWindow = 2 * time.Second
+	defer func() { producedDownloadWindow = time.Minute }()
 	server, client := narrowServer(t, l.server, 0)
 	open := func(token, op, id string) *http.Response {
 		t.Helper()
@@ -513,29 +516,35 @@ func TestHTTPProducedFileDownloadsAreBounded(t *testing.T) {
 		}
 		return res
 	}
+	refused := func(res *http.Response, status int, code string) bool {
+		body, _ := io.ReadAll(res.Body)
+		res.Body.Close()
+		return res.StatusCode == status && res.Header.Get("Retry-After") == "5" && strings.Contains(string(body), `"`+code+`"`)
+	}
 	first := open(bob, op, id)
 	if _, err := io.ReadFull(first.Body, make([]byte, 1024)); err != nil || first.StatusCode != 200 {
 		t.Fatal(first.StatusCode, err)
 	}
-	second := open(bob, op, id)
-	second.Body.Close()
-	if second.StatusCode != 429 || second.Header.Get("Retry-After") != "5" {
+	if second := open(bob, op, id); !refused(second, 429, "too_many_downloads") {
 		t.Fatal("a second download of one principal", second.StatusCode)
 	}
 	other := open(carolToken, carolOp, carolID)
 	if _, err := io.ReadFull(other.Body, make([]byte, 1024)); err != nil || other.StatusCode != 200 {
 		t.Fatal("another principal's download", other.StatusCode, err)
 	}
-	if err := l.server.LimitDownloads(2, 2); err != nil {
+	if err := l.server.LimitDownloads(3, 2, 2); err != nil {
 		t.Fatal(err)
 	}
-	third := open(carolToken, carolOp, carolID)
-	third.Body.Close()
-	if third.StatusCode != 503 || third.Header.Get("Retry-After") != "5" {
-		t.Fatal("past the process's downloads", third.StatusCode)
+	// The organization holds its two slots; the process has a third.
+	if third := open(carolToken, carolOp, carolID); !refused(third, 429, "too_many_organization_downloads") {
+		t.Fatal("past the organization's downloads", third.StatusCode)
 	}
 	other.Body.Close()
-	// The first download's client stopped reading: the write deadline lets it go.
+	// The first download's client stopped reading: the throughput window
+	// lets it go, and its slot of the organization with it.
+	if err := l.server.LimitDownloads(3, 1, 1); err != nil {
+		t.Fatal(err)
+	}
 	deadline := time.Now().Add(15 * time.Second)
 	for {
 		again := open(carolToken, carolOp, carolID)

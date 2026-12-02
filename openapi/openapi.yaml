@@ -4355,8 +4355,8 @@ paths:
         and after each seek: a revoked credential, member or assignment ends
         the answer early, a body shorter than its Content-Length. The
         credential's own expiry does not end a download in progress; a
-        download lasts at most 5 hours, and a client that reads nothing for
-        2 minutes is let go: resume with Range on a new link.
+        download lasts at most 5 hours, and a client that takes less than
+        64 KiB in a minute is let go: resume with Range on a new link.
       security: []
       x-agentcapsule-clients: [person]
       parameters:
@@ -4391,7 +4391,7 @@ paths:
           headers:
             X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}
             Content-Range: {schema: {type: string, example: "bytes */482113000"}}
-        '429': {$ref: '#/components/responses/Problem'}  # too_many_downloads: -max-principal-downloads returned files of this principal at once, Retry-After
+        '429': {$ref: '#/components/responses/Problem'}  # too_many_downloads: -max-principal-downloads returned files of this principal at once; too_many_organization_downloads: -max-organization-downloads of its organization; Retry-After
         '503': {$ref: '#/components/responses/Problem'}  # download_capacity: -max-downloads returned files in the process at once, Retry-After
         default: {$ref: '#/components/responses/Problem'}
     head:
@@ -6475,6 +6475,7 @@ components:
         - too_many_organization_streams
         - too_many_principal_streams
         - too_many_downloads
+        - too_many_organization_downloads
         - too_many_streams
         - too_many_uploads
         - upload_capacity

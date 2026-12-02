@@ -627,14 +627,17 @@ GET  /v1/downloads/dl_...      (no Authorization header; Range allowed)
   credential's own expiry does not: a person's access token often lasts a
   few minutes, a large file longer. A service token's expiry, kept in the
   database, does end it.
-- **Bounds.** A download lasts at most 5 hours (1 GiB at about 70 KB/s),
-  one whose client reads nothing for 2 minutes is let go, and a restart of
-  the API ends the downloads in progress: resume with `Range` on a new
-  link. The API serves 64 downloads at once
-  (`-max-downloads`, `503 download_capacity`) and 4 per principal
-  (`-max-principal-downloads`, `429 too_many_downloads`), with
-  `Retry-After`. A download counts against the request limits of the
-  principal that minted its link, once per request.
+- **Bounds.** A download lasts at most 5 hours (1 GiB at about 70 KB/s).
+  Its client takes at least 64 KiB in each minute: one that reads less,
+  or nothing, is let go. A restart of the API ends the downloads in
+  progress. In each case, resume with `Range` on a new link. The API
+  serves 64 downloads at once (`-max-downloads`,
+  `503 download_capacity`), 16 per organization
+  (`-max-organization-downloads`, `429 too_many_organization_downloads`)
+  and 4 per principal (`-max-principal-downloads`,
+  `429 too_many_downloads`), with `Retry-After`. A download counts against
+  the request limits of the principal that minted its link, once per
+  request.
 - **In a browser.** Mint the link when the person clicks, then open its
   URL as a navigation: an `<a href download>` or `window.location`. The
   browser saves the file under its name and shows the progress; no token,
