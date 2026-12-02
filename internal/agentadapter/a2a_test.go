@@ -11,6 +11,7 @@ import (
 	"iter"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -651,5 +652,38 @@ func TestAServerAgentAsksAnotherAgentOverA2A(t *testing.T) {
 	}
 	if s := l.peers.submissions; len(s) != 1 || s[0].Payload.Content[0].Text != "what is the answer?" || s[0].MandateID != "grant" {
 		t.Fatal(s)
+	}
+}
+
+// A brief is optional and only shown to a person: line breaks become line
+// feeds and tabs spaces, characters that could deceive go, and a brief that
+// is still not 1 to 500 characters of text is dropped. It never fails its
+// request.
+func TestABriefNeverFailsItsRequest(t *testing.T) {
+	briefs := []any{"First line\r\nsecond\tpart\rthird\u2028fourth", "in\u202evoice\u200b total", strings.Repeat("x", 501), 42, " \t\r\n ", "\u202e"}
+	l := newA2ALab(t, func(ctx context.Context, l *a2aLab, j Job) string {
+		client, _, err := l.client(ctx, "b")
+		if err != nil {
+			t.Error(err)
+			return ""
+		}
+		for i, b := range briefs {
+			m := text(fmt.Sprintf("question %d", i))
+			m.Metadata = map[string]any{"agentcapsule": map[string]any{"brief": b}}
+			if _, err := client.SendMessage(ctx, &a2a.SendMessageRequest{Message: m, Config: &a2a.SendMessageConfig{ReturnImmediately: true}}); err != nil {
+				t.Errorf("brief %d failed its request: %v", i, err)
+			}
+		}
+		return "sent"
+	})
+	l.deliver(invocation(t, "e1", "x"))
+	l.drain()
+	var got []string
+	for _, s := range l.peers.submissions {
+		got = append(got, s.Brief)
+	}
+	want := []string{"First line\nsecond part\nthird\nfourth", "invoice total", "", "", "", ""}
+	if !slices.Equal(got, want) {
+		t.Fatalf("briefs %q", got)
 	}
 }

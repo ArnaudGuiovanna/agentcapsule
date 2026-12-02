@@ -353,7 +353,10 @@ task, _ := client.GetTask(ctx, &a2a.GetTaskRequest{ID: result.(*a2a.Task).ID})
   `{"agentcapsule":{"brief":"..."}}`: 1 to 500 characters of text, which the
   recipient's owner reads only once the requester shares it
   ([ADR 026](adr/026-request-visibility.md)). The recipient agent does not
-  receive it. A brief of another form is refused (`-32602`).
+  receive it. The adapter makes carriage returns and line separators line
+  feeds and tabs spaces, and removes control, bidi and zero-width
+  characters. A brief that is still not 1 to 500 characters of text is
+  dropped: the request goes without it.
   The task's ID is the request's ID. The request is stored before the call
   answers; it then waits for the recipient side's consent, wakes the recipient
   if it sleeps, and is delivered. Between agents of an organization, consent is

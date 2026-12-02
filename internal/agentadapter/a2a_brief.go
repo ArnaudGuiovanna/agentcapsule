@@ -3,27 +3,45 @@ package agentadapter
 import (
 	"context"
 	"errors"
+	"strings"
 
 	"github.com/ArnaudGuiovanna/agentcapsule/internal/capsuleprotocol"
 )
 
 // messageBrief is the brief an A2A message carries for a person (ADR 026),
-// in its metadata: {"agentcapsule":{"brief":"..."}}. A message without one
-// has none; a brief that is not 1 to 500 characters of text is refused.
-func messageBrief(metadata map[string]any) (string, error) {
+// in its metadata: {"agentcapsule":{"brief":"..."}}. A brief is optional and
+// only shown, so it never fails its request: it is cleaned (cleanBrief), and
+// one that is still not 1 to 500 characters of text is dropped.
+func messageBrief(metadata map[string]any) string {
 	ours, ok := metadata["agentcapsule"].(map[string]any)
 	if !ok {
-		return "", nil
+		return ""
 	}
-	raw, present := ours["brief"]
-	if !present {
-		return "", nil
+	brief, _ := ours["brief"].(string)
+	if brief = cleanBrief(brief); !capsuleprotocol.ValidBrief(brief) {
+		return ""
 	}
-	brief, ok := raw.(string)
-	if !ok || !capsuleprotocol.ValidBrief(brief) {
-		return "", invalid("metadata agentcapsule.brief is 1 to 500 characters of text, without control characters other than line feeds")
-	}
-	return brief, nil
+	return brief
+}
+
+// cleanBrief makes a model's text a brief: a carriage return, CRLF, NEL and
+// the Unicode line and paragraph separators become line feeds, a tab a
+// space, and other characters that could deceive (capsuleprotocol.
+// DeceptiveRune) are removed.
+func cleanBrief(s string) string {
+	s = strings.ReplaceAll(s, "\r\n", "\n")
+	return strings.Map(func(r rune) rune {
+		switch r {
+		case '\n', '\r', '\u0085', '\u2028', '\u2029':
+			return '\n'
+		case '\t':
+			return ' '
+		}
+		if capsuleprotocol.DeceptiveRune(r) {
+			return -1
+		}
+		return r
+	}, s)
 }
 
 // submitWithBrief submits a request. A guest older than the brief refuses
