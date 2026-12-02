@@ -15,6 +15,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/ArnaudGuiovanna/agentcapsule/internal/capsuleprotocol"
 	"github.com/ArnaudGuiovanna/agentcapsule/internal/harnessstore"
@@ -467,5 +468,156 @@ func TestAnUnreadableOutputsDirectoryIsReportedNotRunAgain(t *testing.T) {
 	if runs != 1 || len(p.completions) != 1 || len(p.completions[0].Files) != 0 ||
 		p.completions[0].Content[1].Text != "Files not returned:\n- outputs directory: unreadable" {
 		t.Fatal(runs, p.completions)
+	}
+}
+
+// A name that hides what the file is (a bidi override, a zero-width or C1
+// character, a trailing dot, a device name of Windows) is not returned: the
+// answer reports it, with what cannot be seen shown as "?".
+func TestOutputsWithDeceptiveNamesAreReported(t *testing.T) {
+	p := newProducing()
+	var seen []Job
+	l := newProducingLab(t, p, writing(t, &seen, map[string][]byte{
+		"invoice\u202efdp.exe": []byte("x"),
+		"zero\u200bwidth.md":   []byte("x"),
+		"csi\u009bname.txt":    []byte("x"),
+		"trailing.":            []byte("x"),
+		"CON.txt":              []byte("x"),
+		"ok.txt":               []byte("ok"),
+	}, nil))
+	l.deliver(invocation(t, "e1", "x"))
+	l.drain()
+	done := p.completions[0]
+	if len(done.Files) != 1 || string(p.stored("ok.txt")) != "ok" || p.declared != 1 {
+		t.Fatal("returned", done.Files, p.declared)
+	}
+	note := done.Content[len(done.Content)-1].Text
+	for _, want := range []string{"- CON.txt: a name the platform does not accept", "- csi?name.txt: a name the platform does not accept",
+		"- invoice?fdp.exe: a name the platform does not accept", "- trailing.: a name the platform does not accept",
+		"- zero?width.md: a name the platform does not accept"} {
+		if !strings.Contains(note, want) {
+			t.Fatal("the answer does not say", want, note)
+		}
+	}
+	if strings.ContainsFunc(strings.ReplaceAll(note, "\n", ""), capsuleprotocol.DeceptiveRune) {
+		t.Fatalf("the note shows a deceptive character: %q", note)
+	}
+}
+
+// A FIFO put in place of a recorded file never blocks the adapter: opening
+// it does not wait for a writer, and the file is reported as changed.
+func TestAFIFOSwappedForAnOutputDoesNotHoldTheAdapter(t *testing.T) {
+	fifo := filepath.Join(t.TempDir(), "a.bin")
+	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// Whatever happens, a writer releases a blocked open at the end.
+	t.Cleanup(func() {
+		if f, err := os.OpenFile(fifo, os.O_WRONLY|syscall.O_NONBLOCK, 0); err == nil {
+			f.Close()
+		}
+	})
+	opened := make(chan error, 1)
+	go func() {
+		f, _, err := openRegular(fifo)
+		if err == nil {
+			f.Close()
+		}
+		opened <- err
+	}()
+	select {
+	case err := <-opened:
+		if err == nil {
+			t.Fatal("a FIFO opened as a regular file")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("opening a FIFO waited for a writer")
+	}
+
+	p := newProducing()
+	p.stop = true
+	var seen []Job
+	l := newProducingLab(t, p, writing(t, &seen, map[string][]byte{"a.bin": []byte("data"), "b.txt": []byte("b")}, nil))
+	l.deliver(invocation(t, "e1", "x"))
+	if worked, err := l.engine.Step(t.Context()); !worked || err != nil || len(p.completions) != 0 {
+		t.Fatal("the first step should stop at the platform", worked, err)
+	}
+	swapped := filepath.Join(seen[0].Outputs, "a.bin")
+	if err := os.Remove(swapped); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Mkfifo(swapped, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if f, err := os.OpenFile(swapped, os.O_WRONLY|syscall.O_NONBLOCK, 0); err == nil {
+			f.Close()
+		}
+	})
+	p.mu.Lock()
+	p.stop = false
+	p.mu.Unlock()
+	drained := make(chan struct{})
+	go func() {
+		defer close(drained)
+		l.drain()
+	}()
+	select {
+	case <-drained:
+	case <-time.After(5 * time.Second):
+		if f, err := os.OpenFile(swapped, os.O_WRONLY|syscall.O_NONBLOCK, 0); err == nil {
+			f.Close()
+		}
+		<-drained
+		t.Fatal("the adapter waited on a FIFO")
+	}
+	done := p.completions[0]
+	if len(done.Files) != 1 || !strings.Contains(done.Content[1].Text, "- a.bin: changed while it was sent") {
+		t.Fatal(done)
+	}
+}
+
+// The entries a run leaves that are not returned are recorded within a
+// bound: the first names the answer lists, then a count. The records go
+// once the work ends.
+func TestSkippedOutputsAreBoundedAndForgotten(t *testing.T) {
+	p := newProducing()
+	p.stop = true
+	var seen []Job
+	l := newProducingLab(t, p, writing(t, &seen, map[string][]byte{"z.txt": []byte("z")}, func(dir string) {
+		for i := range 200 {
+			if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf("empty-%03d", i)), nil, 0o600); err != nil {
+				t.Error(err)
+			}
+		}
+	}))
+	rows := func() int {
+		var n int
+		if err := l.store.Local(t.Context(), []string{"agent/a"}, func(tx harnessstore.SQL) error {
+			return tx.QueryRowContext(t.Context(), `SELECT count(*) FROM adapter_files`).Scan(&n)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	l.deliver(invocation(t, "e1", "x"))
+	if worked, err := l.engine.Step(t.Context()); !worked || err != nil || len(p.completions) != 0 {
+		t.Fatal("the first step should stop at the platform", worked, err)
+	}
+	if n := rows(); n > maxNotedNames+2 {
+		t.Fatal("recorded entries", n)
+	}
+	p.mu.Lock()
+	p.stop = false
+	p.mu.Unlock()
+	l.drain()
+	done := p.completions[0]
+	note := done.Content[len(done.Content)-1].Text
+	if len(done.Files) != 1 || !strings.Contains(note, "- empty-000: empty") || !strings.Contains(note, "- empty-009: empty\n- and 190 more") ||
+		strings.Contains(note, "empty-010") {
+		t.Fatal(done.Files, note)
+	}
+	if n := rows(); n != 0 {
+		t.Fatal("entries kept after the work ended", n)
 	}
 }

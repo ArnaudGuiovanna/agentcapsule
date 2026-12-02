@@ -45,8 +45,9 @@ produces for its own invocations. Roles administer; they read no content.
 
 **What it is.** The requesting agent may attach a brief to a request: plain
 text, 1 to 500 characters (Unicode code points), at most 2,000 bytes, valid
-UTF-8, no control character except the line feed. It summarizes the request
-for a person; the agent writes it. Pi's `agent_ask` takes it as `brief`; an
+UTF-8, no control, format (bidi, zero-width) or line-separator character
+except the line feed. It summarizes the request for a person; the agent
+writes it. Pi's `agent_ask` takes it as `brief`; an
 A2A client sets it in the message's metadata,
 `{"agentcapsule":{"brief":"..."}}`; capsule-adapter passes it on the platform
 channel's submission (`brief`).
@@ -107,7 +108,7 @@ content belongs to its requester.
 | `phase` | `start` or `end` |
 | `status` | on `end` only: `ok` or `error` |
 | `duration_ms` | on `end` only: 0 to 86,400,000 |
-| `path` | for `read`, `write` and `edit` only, when the file is inside the workspace: its path relative to the workspace, at most 256 bytes, no `.` or `..` component, no control character |
+| `path` | for `read`, `write` and `edit` only, when the file is inside the workspace: its path relative to the workspace, at most 256 bytes, no `.` or `..` component, no control, format (bidi, zero-width) or line-separator character |
 
 A step never carries a tool's arguments, a command line, a search pattern, a
 file's content, a result or an error message. The platform refuses a step
@@ -129,7 +130,8 @@ the `step` frames of [ADR 022](022-native-streaming.md):
 events (`GET /v1/invocations/{id}/events`, `stream.output`), so a chat can show
 "Pi is running a command". No new route, no new storage: they share the
 stream's 10-minute retention. Capsule-adapter sends at most 512 step frames
-per run.
+per run, and keeps room for the end of every start it sent: past the budget,
+starts stop first.
 
 **Requests.** The steps of a request's run go on a new platform channel call,
 `POST /v1/agent-requests/{id}/activity` (`steps`, 1 to 50 per call), from the
@@ -154,7 +156,10 @@ journal on the same call, before the reply:
 - `created`, `modified`, `deleted`: the counts;
 - `changes`: at most 200 entries `{change, path, size_bytes}`, sorted by path;
 - `complete`: false when a snapshot stopped at its bound (10,000 entries,
-  depth 32) or the list was cut; the counts then cover what was compared.
+  depth 32), a path could not be listed, or the list was cut; the counts then
+  cover what was compared. A snapshot reads directories in chunks and never
+  more than 10,000 entries in all: it stops at a directory wider than what
+  is left, and compares only what came before it.
 
 Paths only, never content. The workspace is the adapter's `workspace`
 setting, relative to the agent's home (Pi: `workspace`); without it, the
@@ -224,7 +229,12 @@ copes with an older guest: a submission refused as `invalid` because of its
 brief is sent again without it (the brief is optional; not sharing is the
 safe default), and an activity call refused as `invalid`, `not_found` or
 `unsupported` stops the activity for that run. Neither ever holds back the
-reply.
+reply. A brief never fails its request either: the adapter makes carriage
+returns and line separators line feeds and tabs spaces, removes other
+control, format or line-separator characters, and drops a brief that is
+still not valid. A failed activity call is tried again after 1 to 30
+seconds, doubling, with jitter; sending the steps left stops 10 seconds
+after the run.
 
 ### 7. Bounds
 

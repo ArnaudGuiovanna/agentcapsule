@@ -223,7 +223,9 @@ and model it chooses.
   named in `AGENTCAPSULE_OUTPUTS_DIR`. When the run succeeds, the regular
   files at the top of that directory are returned with the answer:
   - 1 byte to 1 GiB each, at most 20 files and 2 GiB in all;
-  - names of at most 200 bytes of UTF-8, without `\` or control characters;
+  - names of at most 200 bytes of UTF-8, without `\`, control, bidi or
+    zero-width characters, not ending with a dot or a space, and not a
+    Windows device name (`CON`, `NUL`, `COM1`...);
   - a hidden file (its name starts with `.`) is ignored.
 
   A link, a folder (archive it to return it), an empty file or a file past a
@@ -353,7 +355,10 @@ task, _ := client.GetTask(ctx, &a2a.GetTaskRequest{ID: result.(*a2a.Task).ID})
   `{"agentcapsule":{"brief":"..."}}`: 1 to 500 characters of text, which the
   recipient's owner reads only once the requester shares it
   ([ADR 026](adr/026-request-visibility.md)). The recipient agent does not
-  receive it. A brief of another form is refused (`-32602`).
+  receive it. The adapter makes carriage returns and line separators line
+  feeds and tabs spaces, and removes control, bidi and zero-width
+  characters. A brief that is still not 1 to 500 characters of text is
+  dropped: the request goes without it.
   The task's ID is the request's ID. The request is stored before the call
   answers; it then waits for the recipient side's consent, wakes the recipient
   if it sleeps, and is delivered. Between agents of an organization, consent is

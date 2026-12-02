@@ -50,6 +50,8 @@ const (
 )
 
 // maxNotedNames bounds the names the answer lists; the rest are counted.
+// Collection records at most that many skipped entries, then one entry
+// without a name whose size counts the others (skippedCount).
 const maxNotedNames = 10
 
 // outputLimits are those of ADR 025 §2: one file, all files, how many.
@@ -76,7 +78,8 @@ func freshOutputs(dir string) error {
 }
 
 // producedEntry is one entry of the directory as recorded: a file to return
-// (position 0 to 19), or one skipped, with why.
+// (position 0 to 19), or one skipped, with why. A skipped entry without a
+// name counts, in size, the skipped entries not recorded.
 type producedEntry struct {
 	seq      int
 	position int // -1 when skipped
@@ -91,6 +94,7 @@ type producedEntry struct {
 // collectOutputs applies the rules of ADR 025 §1 to the directory, in byte
 // order of the names. Hidden entries are ignored. Each file returned is read
 // once for its digest and synced, so that a restart sends the same bytes.
+// The first maxNotedNames skipped entries are kept, the others counted.
 func collectOutputs(dir string) ([]producedEntry, error) {
 	entries, err := os.ReadDir(dir)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -101,7 +105,7 @@ func collectOutputs(dir string) ([]producedEntry, error) {
 	}
 	var out []producedEntry
 	var total int64
-	files := 0
+	files, skipped, unnoted := 0, 0, 0
 	for _, e := range entries {
 		name := e.Name()
 		if strings.HasPrefix(name, ".") {
@@ -116,7 +120,7 @@ func collectOutputs(dir string) ([]producedEntry, error) {
 			entry.reason = skipFolder
 		case !info.Mode().IsRegular():
 			entry.reason = skipSpecial
-		case !capsuleprotocol.ValidAttachmentName(name):
+		case !capsuleprotocol.ValidFileName(name):
 			entry.reason = skipName
 		case info.Size() < 1:
 			entry.reason = skipEmpty
@@ -136,7 +140,16 @@ func collectOutputs(dir string) ([]producedEntry, error) {
 			files++
 			total += size
 		}
+		if entry.state == "skipped" {
+			if skipped++; skipped > maxNotedNames {
+				unnoted++
+				continue
+			}
+		}
 		out = append(out, entry)
+	}
+	if unnoted > 0 {
+		out = append(out, producedEntry{seq: len(out), position: -1, size: int64(unnoted), state: "skipped"})
 	}
 	if files > 0 {
 		if d, err := os.Open(dir); err == nil {
@@ -147,9 +160,12 @@ func collectOutputs(dir string) ([]producedEntry, error) {
 	return out, nil
 }
 
-// openRegular opens a regular file without following a link.
+// openRegular opens a regular file without following a link. The open does
+// not block: a FIFO put in the file's place would otherwise wait for a
+// writer, holding the adapter. The file is checked as regular before any
+// read, then made blocking again.
 func openRegular(path string) (*os.File, os.FileInfo, error) {
-	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0)
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_CLOEXEC|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -157,6 +173,16 @@ func openRegular(path string) (*os.File, os.FileInfo, error) {
 	if err != nil || !info.Mode().IsRegular() {
 		f.Close()
 		return nil, nil, errors.Join(err, fs.ErrInvalid)
+	}
+	raw, err := f.SyscallConn()
+	if err == nil {
+		if cerr := raw.Control(func(fd uintptr) { err = syscall.SetNonblock(int(fd), false) }); cerr != nil {
+			err = cerr
+		}
+	}
+	if err != nil {
+		f.Close()
+		return nil, nil, err
 	}
 	return f, info, nil
 }
@@ -328,6 +354,10 @@ func outputsNote(entries []producedEntry) string {
 		if e.state != "skipped" {
 			continue
 		}
+		if e.name == "" && e.reason == "" {
+			skipped += int(e.size) // the entries not recorded
+			continue
+		}
 		skipped++
 		if len(lines) < maxNotedNames {
 			lines = append(lines, fmt.Sprintf("- %s: %s", printableName(e.name), e.reason))
@@ -342,11 +372,11 @@ func outputsNote(entries []producedEntry) string {
 	return "Files not returned:\n" + strings.Join(lines, "\n")
 }
 
-// printableName shows a name in an answer: valid UTF-8, no control
-// character, at most 60 bytes.
+// printableName shows a name in an answer: valid UTF-8, no control or other
+// deceptive character (capsuleprotocol.DeceptiveRune), at most 60 bytes.
 func printableName(name string) string {
 	name = strings.Map(func(r rune) rune {
-		if r < 0x20 || r == 0x7f {
+		if capsuleprotocol.DeceptiveRune(r) {
 			return '?'
 		}
 		return r
@@ -387,7 +417,8 @@ func withNote(content []capsuleprotocol.ContentPart, text, note string) []capsul
 }
 
 // sweepOutputs removes the directories of runs whose work is no longer
-// pending: an earlier adapter may have stopped before removing them.
+// pending, and the records of their files: an earlier adapter may have
+// stopped before removing them.
 func (h *Engine) sweepOutputs(ctx context.Context) error {
 	root := filepath.Join(h.home, ".agentcapsule", "outputs")
 	entries, err := os.ReadDir(root)
@@ -400,6 +431,9 @@ func (h *Engine) sweepOutputs(ctx context.Context) error {
 	keep := map[string]bool{}
 	err = h.store.Local(ctx, []string{"agent/" + h.agent}, func(tx harnessstore.SQL) error {
 		if _, err := tx.ExecContext(ctx, schema); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM adapter_files WHERE work NOT IN (SELECT id FROM adapter_work WHERE state='pending')`); err != nil {
 			return err
 		}
 		rows, err := tx.QueryContext(ctx, `SELECT target FROM adapter_work WHERE kind='invocation' AND state='pending'`)

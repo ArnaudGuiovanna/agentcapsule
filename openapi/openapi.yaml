@@ -5991,7 +5991,7 @@ components:
       properties:
         id: {type: string, pattern: '^file_[0-9a-f]{32}$'}
         invocation_id: {type: string}
-        name: {type: string, minLength: 1, maxLength: 200, description: "The name the agent gave it: 1 to 200 bytes of UTF-8, without slash, backslash or control character. Show it as text, never as markup."}
+        name: {type: string, minLength: 1, maxLength: 200, description: "The name the agent gave it: 1 to 200 bytes of UTF-8, without slash, backslash, control, format (bidi, zero-width) or line-separator character, not ending with a dot or a space, and not a Windows device name (CON, PRN, AUX, NUL, COM1 to COM9, LPT1 to LPT9). Show it as text, never as markup."}
         media_type: {type: string, description: "The platform's, from the name's extension; application/octet-stream when unknown. The agent does not choose it. A download serves active content (HTML, XHTML, SVG, XML, JavaScript, CSS) as application/octet-stream."}
         size: {type: integer, format: int64, minimum: 1, maximum: 1073741824}
         sha256: {type: string, pattern: '^[0-9a-f]{64}$'}

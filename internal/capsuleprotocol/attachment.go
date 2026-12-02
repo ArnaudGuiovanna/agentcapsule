@@ -18,6 +18,14 @@ type AttachmentSegment = wire.AttachmentSegment
 
 func ValidAttachmentName(value string) bool { return wire.ValidAttachmentName(value) }
 
+// ValidFileName is the rule for a new file's name (wire.ValidFileName): a
+// produced file's, and an attachment's once the API applies it.
+func ValidFileName(value string) bool { return wire.ValidFileName(value) }
+
+// DeceptiveRune reports a character that changes how text shows without
+// being seen (wire.DeceptiveRune).
+func DeceptiveRune(r rune) bool { return wire.DeceptiveRune(r) }
+
 func ValidAttachmentType(value string) bool { return wire.ValidAttachmentType(value) }
 
 func ValidAttachmentID(value string) bool { return wire.ValidAttachmentID(value) }

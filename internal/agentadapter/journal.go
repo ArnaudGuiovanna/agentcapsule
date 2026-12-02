@@ -2,10 +2,13 @@ package agentadapter
 
 import (
 	"errors"
+	"io"
 	"io/fs"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 
 	"github.com/ArnaudGuiovanna/agentcapsule/internal/capsuleprotocol/wire"
 )
@@ -16,7 +19,12 @@ import (
 const (
 	maxSnapshotEntries = 10000
 	maxSnapshotDepth   = 32
+	// snapshotChunk bounds the entries read from a directory at a time.
+	snapshotChunk = 256
 )
+
+// readDirChunk reads at most n entries of a directory; tests count them.
+var readDirChunk = (*os.File).ReadDir
 
 type fileState struct {
 	Size  int64 `json:"s"`
@@ -25,15 +33,16 @@ type fileState struct {
 
 // workspaceSnapshot is the regular files of a workspace, by path relative
 // to it. An incomplete snapshot stopped at its bound: Last is the last path
-// it visited, in walk order.
+// it visited, in walk order, and every path before it was visited. Last is
+// "" when nothing could be visited.
 type workspaceSnapshot struct {
 	Files    map[string]fileState `json:"files"`
 	Complete bool                 `json:"complete"`
 	Last     string               `json:"last,omitempty"`
 }
 
-// walkBefore orders paths as fs.WalkDir visits them: component by
-// component, a directory before what it holds.
+// walkBefore orders paths as the snapshot visits them (as fs.WalkDir does):
+// component by component, a directory before what it holds.
 func walkBefore(a, b string) bool {
 	pa, pb := strings.Split(a, "/"), strings.Split(b, "/")
 	for i := 0; i < len(pa) && i < len(pb); i++ {
@@ -46,63 +55,94 @@ func walkBefore(a, b string) bool {
 
 // takeSnapshot reads root's regular files, skipping skip (the adapter's own
 // directory) and what lies deeper than maxSnapshotDepth. A missing root is
-// an empty workspace.
+// an empty workspace. At most maxSnapshotEntries entries are read in all: a
+// directory is read in chunks, up to what the bound has left once the
+// entries already read are counted; a wider directory is not read, and the
+// snapshot stops at it.
 func takeSnapshot(root, skip string) workspaceSnapshot {
 	snap := workspaceSnapshot{Files: map[string]fileState{}, Complete: true}
-	entries := 0
-	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
-		if path == root {
-			if err != nil {
-				return err
-			}
-			return nil
+	info, err := os.Lstat(root)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return snap
+	case err != nil:
+		snap.Complete = false
+		return snap
+	case !info.IsDir():
+		return snap // not followed: an empty workspace
+	}
+	read := 0 // entries read, visited or still to visit
+	var walk func(dir, rel string) bool
+	walk = func(dir, rel string) bool {
+		list, wide, err := readDirBounded(dir, maxSnapshotEntries-read)
+		read += len(list)
+		if wide {
+			snap.Complete, snap.Last = false, rel
+			return false
 		}
-		rel, rerr := filepath.Rel(root, path)
-		if rerr != nil {
-			return rerr
-		}
-		rel = filepath.ToSlash(rel)
 		if err != nil {
 			snap.Complete = false // unreadable: compared as far as it was read
-			if d != nil && d.IsDir() {
-				return fs.SkipDir
+			return true
+		}
+		slices.SortFunc(list, func(a, b fs.DirEntry) int { return strings.Compare(a.Name(), b.Name()) })
+		for _, d := range list {
+			path := filepath.Join(dir, d.Name())
+			if path == skip {
+				continue
 			}
-			return nil
-		}
-		if path == skip {
-			return fs.SkipDir
-		}
-		entries++
-		if entries > maxSnapshotEntries {
-			snap.Complete = false
-			return fs.SkipAll
-		}
-		snap.Last = rel
-		if d.IsDir() {
-			if strings.Count(rel, "/")+1 >= maxSnapshotDepth {
+			name := d.Name()
+			if rel != "" {
+				name = rel + "/" + name
+			}
+			snap.Last = name
+			if d.IsDir() {
+				if strings.Count(name, "/")+1 >= maxSnapshotDepth {
+					snap.Complete = false
+					continue
+				}
+				if !walk(path, name) {
+					return false
+				}
+				continue
+			}
+			if !d.Type().IsRegular() {
+				continue
+			}
+			info, err := d.Info()
+			if err != nil {
 				snap.Complete = false
-				return fs.SkipDir
+				continue
 			}
-			return nil
+			snap.Files[name] = fileState{Size: info.Size(), MTime: info.ModTime().UnixNano()}
 		}
-		if !d.Type().IsRegular() {
-			return nil
-		}
-		info, err := d.Info()
-		if err != nil {
-			snap.Complete = false
-			return nil
-		}
-		snap.Files[rel] = fileState{Size: info.Size(), MTime: info.ModTime().UnixNano()}
-		return nil
-	})
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		snap.Complete = false
+		return true
 	}
-	if snap.Complete {
+	if walk(root, "") && snap.Complete {
 		snap.Last = ""
 	}
 	return snap
+}
+
+// readDirBounded reads the entries of dir, in chunks, without following a
+// link. wide reports a directory of more than limit entries: it is not read
+// further, and none of its entries is returned.
+func readDirBounded(dir string, limit int) (list []fs.DirEntry, wide bool, err error) {
+	f, err := os.OpenFile(dir, os.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0)
+	if err != nil {
+		return nil, false, err
+	}
+	defer f.Close()
+	for len(list) <= limit {
+		chunk, err := readDirChunk(f, min(snapshotChunk, limit+1-len(list)))
+		list = append(list, chunk...)
+		if errors.Is(err, io.EOF) {
+			return list, false, nil
+		}
+		if err != nil {
+			return nil, false, err
+		}
+	}
+	return nil, true, nil
 }
 
 // compareSnapshots is the journal from before to after: the counts of every
@@ -123,7 +163,10 @@ func compareSnapshots(before, after workspaceSnapshot) wire.WorkJournal {
 	case !after.Complete:
 		bound = after.Last
 	}
-	inBound := func(p string) bool { return bound == "" || p == bound || walkBefore(p, bound) }
+	// Past an incomplete snapshot's Last nothing is compared; an empty Last
+	// leaves nothing to compare.
+	bounded := !j.Complete
+	inBound := func(p string) bool { return !bounded || p == bound || walkBefore(p, bound) }
 	var changes []wire.JournalChange
 	note := func(change, path string, size int64) {
 		switch change {
