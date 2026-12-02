@@ -18,7 +18,7 @@ reference approved again with other digests or other features is
 `409 invalid_transition`. `GET /v1/system-images` shows each image's
 `features`.
 
-The worker reports its default kernel and initrd automatically. Additional pairs belong in its configuration under `system_images`, each with `kernel` and `initrd` image objects using the same path and SHA-256 fields as the default image. For an imported OCI harness, the verified root filesystem is a separate read-only drive. An image with a built-in harness must have the same initrd digest as the local harness release.
+The worker reports its default kernel and initrd automatically. Additional pairs belong in its configuration under `system_images`, each with `kernel` and `initrd` image objects using the same path and SHA-256 fields as the default image. A host update adds the release's pair there when it differs from the default one. [The guest after an update](../cli-host.md#the-guest-after-an-update) For an imported OCI harness, the verified root filesystem is a separate read-only drive. An image with a built-in harness must have the same initrd digest as the local harness release.
 
 With an organization owner's session, send each POST with its own Idempotency-Key.
 

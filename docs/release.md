@@ -389,6 +389,20 @@ Not reproducible yet, and why:
    the published tag. Read the published dependency and vulnerability reports.
    When npm publication is on, check that npm serves the release's package
    ([The TypeScript SDK package](#the-typescript-sdk-package), step 2).
+5. Compare the guest with the previous release's. When `vmlinux` or
+   `product.initrd` differs, say in the release notes that an update offers
+   the new guest and that existing agents move to it only with a rollout to
+   a template on its system image; when `firecracker` or `jailer` differs,
+   that new boots take the new VMM. A binary rollback to the previous
+   release is then refused. [The guest after an update](cli-host.md#the-guest-after-an-update)
+
+   ```bash
+   previous=v0.1.20  # the release before $tag
+   for t in "$previous" "$tag"; do
+     gh release download "$t" -p agentcapsule-bundle.json -D "guest-$t"
+     jq -c '.sha256 | {vmlinux, initrd: .["product.initrd"], firecracker, jailer}' "guest-$t/agentcapsule-bundle.json"
+   done
+   ```
 
 If a GitHub runner was unavailable or a dependency has recovered, rerun the
 failed jobs of the existing tagged run with `gh run rerun RUN_ID --failed`.

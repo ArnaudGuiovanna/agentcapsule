@@ -12,7 +12,7 @@ agentcapsule install
 agentcapsule host pi enable --corpus-repo ArnaudGuiovanna/compagnon > pi-host.json
 ```
 
-The last command asks for sudo in a local terminal and writes the receipt to the redirected file. For unattended runs, execute it as root or use `--ssh USER@HOST` with noninteractive sudo. It reads the catalog in the installed release, authorizes the two exact package digests from GHCR and allows the named GitHub repository as a corpus source. It configures the builder and restarts the worker when its settings change. The official packages can each use up to 2 GiB. Other registry rules retain their own keys and size limits. Rerun the command with another repository to add a source. Existing agents keep their private volumes.
+The last command asks for sudo in a local terminal and writes the receipt to the redirected file. For unattended runs, execute it as root or use `--ssh USER@HOST` with noninteractive sudo. It reads the catalog in the installed release, authorizes the two exact package digests from GHCR and allows the named GitHub repository as a corpus source. It configures the builder and restarts the worker when its settings change. The official packages can each use up to 2 GiB. Other registry rules retain their own keys and size limits. Rerun the command with another repository to add a source. Existing agents keep their private volumes. The receipt's `system_image` (`pi-linux@` and the release's version) names the release's guest kernel and initrd, which the worker then offers beside the pairs its agents boot. `pi import` approves that image for good: run `host pi enable` with the CLI of the installed release, whose older versions named the pair of the first installation. [The guest after an update](cli-host.md#the-guest-after-an-update)
 
 Enroll a platform operator and create an organization with an owner as described in the CLI guide. The commands below use `platform` for the operator context and `learning` for the organization context. Set quotas for two simultaneously active Pi VMs, the temporary builder and their storage (next section). From v0.1.22, the default Pi template gives each agent 2 vCPUs, 2 GiB of RAM and a 10 GiB disk; before, 1 vCPU, 1 GiB and 1 GiB. Build the corpus before starting the two Pi agents on a small host. [Contexts, enrollment and quotas](cli.md#enroll-the-platform-operator-and-hand-acme-to-its-owner)
 
@@ -113,9 +113,25 @@ The package's `harness.ext4` is 1,920 MiB, within the 2 GiB limit of official pa
 
 ## Upgrade two existing Pi agents
 
-After the host update, run `host pi enable` and `pi import` as above. Existing agents keep their harness until an operator selects another release. If PI1 and PI2 already have a published corpus, their model grant and member assignments, keep their IDs and bindings. Back up their volumes and finish any active work before restarting them. [Backup and recovery](recovery.md)
+After the host update, run `host pi enable` and `pi import` as above. Existing agents keep their harness and their guest until an operator moves them. If PI1 and PI2 already have a published corpus, their model grant and member assignments, keep their IDs and bindings. Back up their volumes and finish any active work before restarting them. [Backup and recovery](recovery.md)
 
-Use an organization context authorized to manage and operate the agents. The example upgrades one agent at a time. The release command prints a receipt with the previous harness and the harness selected for the next boot. The sleep and wake commands each return an operation ID.
+From v0.1.22, the Pi package returns files only on the v0.1.22 guest. `agent release` and `agent resize` keep an agent's guest. Move the agents of a deployment with a rollout to a template on the release's `pi-linux` image instead. The template's disk must be the agents' current disk (1,024 MiB for agents created before v0.1.22); grow the disk afterwards (below). Set `PLAN` to the ID of the deployment plan that created PI1 and PI2, and give the corpus, its version and the alias the agents use. The rollout gives each agent the template's harness, guest, vCPUs, memory, corpus versions and model grant; it keeps the agent's volume, workspace and Pi sessions. It stops and boots one agent at a time, and pauses on a failed boot.
+
+```sh
+(
+  set -euo pipefail
+  release=$(jq -er .release pi-host.json)
+  template=$(agentcapsule pi template lesson --release "$release" --alias pi-model \
+    --corpus compagnon --corpus-version 1 --a2a --disk-mib 1024 \
+    --idempotency-key "lesson-template-$release" | jq -er .data.reference)
+  roll=$(agentcapsule rollout start "$PLAN" --template "$template" --max-unavailable 1 \
+    --idempotency-key "lesson-rollout-$release" | jq -er .data.id)
+  agentcapsule operation wait --type rollout "$roll"
+  agentcapsule rollout members "$roll"
+)
+```
+
+On a release that keeps the guest, changing only the harness is enough. Use an organization context authorized to manage and operate the agents. The example upgrades one agent at a time. The release command prints a receipt with the previous harness and the harness selected for the next boot. The sleep and wake commands each return an operation ID.
 
 ```sh
 (
@@ -134,7 +150,7 @@ Use an organization context authorized to manage and operate the agents. The exa
 )
 ```
 
-From v0.1.22, give the upgraded agents the tooled size: 2 vCPUs, 2,048 MiB of RAM and a 10,240 MiB disk. First make room on the host and in the organization (above). `agent resize` changes the vCPUs and the memory: the worker waits for the agent's work in progress, stops it, and checks the new size with a boot, which also takes the release selected above. `agent grow` then enlarges the disk: the worker archives the volume, restores it at the new size, and expands its file system. Both keep the agent's volume, workspace and Pi sessions, its corpus bindings, grants and assignments. A growth waits for the resize to finish, and a resize for a growth. An agent already at that size answers 409 to the same request. Each command returns an ID to follow.
+From v0.1.22, give the upgraded agents the tooled size: 2 vCPUs, 2,048 MiB of RAM and a 10,240 MiB disk. After the rollout above, the agents already have the vCPUs and the memory, and `agent resize` answers 409: only `agent grow` remains. First make room on the host and in the organization (above). `agent resize` changes the vCPUs and the memory: the worker waits for the agent's work in progress, stops it, and checks the new size with a boot, which also takes the release selected above. `agent grow` then enlarges the disk: the worker archives the volume, restores it at the new size, and expands its file system. Both keep the agent's volume, workspace and Pi sessions, its corpus bindings, grants and assignments. A growth waits for the resize to finish, and a resize for a growth. An agent already at that size answers 409 to the same request. Each command returns an ID to follow.
 
 ```sh
 (
