@@ -61,26 +61,32 @@ their names:
 | Symbolic link, FIFO, socket, device | skipped, reported |
 | Directory | skipped, reported: archive a folder (zip, tar) to return it |
 | Empty file, or larger than 1 GiB | skipped, reported |
-| Name not valid UTF-8, longer than 200 bytes, or with a control character or `\` | skipped, reported |
+| Name not valid UTF-8, longer than 200 bytes, with `\`, a control, format (bidi, zero-width) or line-separator character, ending with a dot or a space, or a Windows device name (`CON`, `PRN`, `AUX`, `NUL`, `COM1` to `COM9`, `LPT1` to `LPT9`, with any extension) | skipped, reported |
 | Beyond 20 files, or beyond 2 GiB in all | skipped, reported |
 
-Names follow the attachment rule (`wire.ValidAttachmentName`). Collisions
-cannot happen: names come from one directory. A file is opened without
-following links (`O_NOFOLLOW`) and checked again as a regular file of the
-recorded size before each read.
+Names follow the rule for a new file's name (`wire.ValidFileName`), which
+the host also applies to every declaration: the agent chooses the name, and
+a name such as `invoice` U+202E `fdp.exe`, shown as `invoiceexe.pdf`, must
+not reach the person. Collisions cannot happen: names come from one
+directory. A file is opened without following links (`O_NOFOLLOW`) and
+without blocking (`O_NONBLOCK`: a FIFO put in its place does not wait for a
+writer), and checked again as a regular file of the recorded size before
+each read.
 
 **Reported** means the answer gets one more text part, after the agent's own
 answer: `Files not returned:` and the names (at most 10, the rest counted)
-with a short reason. The answer is cut to keep the whole within the 32 KiB of
-a result. The person therefore knows which file is missing and why.
+with a short reason. A control, bidi or zero-width character in a name is
+shown as `?`. The adapter records only those 10 names and a count. The
+answer is cut to keep the whole within the 32 KiB of a result. The person
+therefore knows which file is missing and why.
 
 **Recorded before it is sent.** When the run ends, the adapter reads each
 file once, computes its SHA-256, calls `fsync` on it and on the directory,
 and records the list (position, name, size, digest) in its SQLite store in
 the transaction that records the run's output. A restart resumes from this
 list: a finished run never runs again (unchanged rule), and its files are
-sent from the same bytes. The directory is removed when the outcome is
-posted, or when the work stops.
+sent from the same bytes. The directory and the list are removed when the
+outcome is posted, or when the work stops.
 
 ### 2. Limits
 
