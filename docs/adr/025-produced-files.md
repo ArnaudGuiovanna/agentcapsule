@@ -357,7 +357,8 @@ What §7 left to lot 2b, and the choices it made (December 1, 2026):
   organization, 4 per principal (`-max-downloads`,
   `-max-organization-downloads`, `-max-principal-downloads`): about 1 MiB
   of memory and, per segment, one short transaction each. One
-  organization cannot take every slot from the others (review R1 #1). The API's shutdown ends
+  organization takes at most a quarter of the slots, and a slow reader
+  gives its slot back within a minute (review R1 #1). The API's shutdown ends
   them at once rather than wait for them. The other links keep their
   in-memory path and their 10-second bound.
 - **Clients.** The TypeScript SDK's person client has `listInvocationFiles`
