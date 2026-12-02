@@ -604,3 +604,29 @@ func TestAStepsEndIsNeverDroppedOnceItsStartWent(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+// openFDs counts the process's open descriptors.
+func openFDs(t *testing.T) int {
+	t.Helper()
+	entries, err := os.ReadDir("/proc/self/fd")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return len(entries)
+}
+
+// A run whose input cannot be encoded never starts; its steps descriptor
+// is still closed, and its reader ends.
+func TestARunThatCannotStartClosesItsStepsDescriptor(t *testing.T) {
+	cfg := Config{TimeoutSeconds: 5, Command: []string{"/bin/true"}, Input: "job-json"}
+	run := CommandRunner(cfg, t.TempDir())
+	job := Job{Kind: "invocation", ID: "op-1", Content: []capsuleprotocol.ContentPart{{Type: "json", JSON: "{not json"}}, Step: func(Step) {}}
+	openFDs(t)
+	before := openFDs(t)
+	if out := run(t.Context(), job); out.Completed {
+		t.Fatal(out)
+	}
+	if after := openFDs(t); after != before {
+		t.Fatal("open descriptors", before, "then", after)
+	}
+}
