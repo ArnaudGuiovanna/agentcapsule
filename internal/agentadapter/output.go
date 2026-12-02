@@ -165,8 +165,8 @@ func (o *liveOutput) write(text string) {
 // written before it. It never blocks on the platform. The end of a step
 // whose start is still queued replaces that start. Within maxStepFrames, a
 // start is taken only with room left for its end and for the ends of the
-// starts taken before; the end of a start taken is always taken, past the
-// stream's own bounds.
+// starts taken before, so the end of a start taken always has room; only
+// the backlog's bound, which stops the stream, drops it.
 func (o *liveOutput) step(s Step) {
 	f := stepFrame{name: "tool." + s.Tool, state: capsuleprotocol.StepStarted, label: s.Path, call: s.Call}
 	if s.Phase == "end" {
