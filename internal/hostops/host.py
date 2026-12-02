@@ -884,7 +884,7 @@ def main(argv, cli_version, *, outer=False, planned_portable=False):
                 "highest_installed": floor, "older": bool(floor) and version_order(target) < version_order(floor)}
     if args.command == "host" and args.group == "pi":
         preflight()
-        return enable_pi(args.corpus_repo)
+        return enable_pi(args.corpus_repo, cli_version)
     if args.command == "host" and args.group == "diagnose":
         return diagnose(args)
     if args.command == "host" and args.group == "oidc":

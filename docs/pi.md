@@ -12,7 +12,7 @@ agentcapsule install
 agentcapsule host pi enable --corpus-repo ArnaudGuiovanna/compagnon > pi-host.json
 ```
 
-The last command asks for sudo in a local terminal and writes the receipt to the redirected file. For unattended runs, execute it as root or use `--ssh USER@HOST` with noninteractive sudo. It reads the catalog in the installed release, authorizes the two exact package digests from GHCR and allows the named GitHub repository as a corpus source. It configures the builder and restarts the worker when its settings change. It waits up to 2 minutes for the worker to log that it started, and puts the previous settings back if it does not. The official packages can each use up to 2 GiB. Other registry rules retain their own keys and size limits. Rerun the command with another repository to add a source. Existing agents keep their private volumes. The receipt's `system_image` (`pi-linux@` and the release's version) names the release's guest kernel and initrd, which the worker then offers beside the pairs its agents boot. `pi import` approves that image for good: run `host pi enable` with the CLI of the installed release, whose older versions named the pair of the first installation. [The guest after an update](cli-host.md#the-guest-after-an-update)
+The last command asks for sudo in a local terminal and writes the receipt to the redirected file. For unattended runs, execute it as root or use `--ssh USER@HOST` with noninteractive sudo. It reads the catalog in the installed release, authorizes the two exact package digests from GHCR and allows the named GitHub repository as a corpus source. It configures the builder and restarts the worker when its settings change. It waits up to 2 minutes for the worker to log that it started, and puts the previous settings back if it does not. The official packages can each use up to 2 GiB. Other registry rules retain their own keys and size limits. Rerun the command with another repository to add a source. Existing agents keep their private volumes. The receipt's `system_image` (`pi-linux@` and the release's version) names the release's guest kernel and initrd, which the worker then offers beside the pairs its agents boot. `pi import` approves that image for good: run `host pi enable` with the CLI of the installed release, whose older versions named the pair of the first installation. From v0.1.22, `host pi enable` refuses a CLI of another release, the receipt names the CLI's release (`cli_release`), and `pi import` refuses a receipt that the CLI of its release did not make. Both errors say to run `agentcapsule self update --to` the installed release first. [The guest after an update](cli-host.md#the-guest-after-an-update) · [A Pi image approved with another guest](#a-pi-image-approved-with-another-guest)
 
 Enroll a platform operator and create an organization with an owner as described in the CLI guide. The commands below use `platform` for the operator context and `learning` for the organization context. Set quotas for two simultaneously active Pi VMs, the temporary builder and their storage (next section). From v0.1.22, the default Pi template gives each agent 2 vCPUs, 2 GiB of RAM and a 10 GiB disk; before, 1 vCPU, 1 GiB and 1 GiB. Build the corpus before starting the two Pi agents on a small host. [Contexts, enrollment and quotas](cli.md#enroll-the-platform-operator-and-hand-acme-to-its-owner)
 
@@ -177,6 +177,29 @@ agentcapsule agent capabilities "$PI1" |
   jq -e '.data.agent | select(type == "array") | {allowed: (. + ["agents.discover","agents.delegate"] | unique)}' |
   agentcapsule agent set-capabilities "$PI1" --file -
 ```
+
+## A Pi image approved with another guest
+
+Before v0.1.22, nothing stopped `host pi enable` with an older CLI. Its receipt named the first installation's kernel and initrd as `pi-linux@` and the release's version, and `pi import` approved that image for good. Agents of a template on that image boot the old guest, where Pi returns no files. A later `pi import` of the right receipt answers that the image is already approved with another kernel and initrd (HTTP 409 or 422). Approve the release's pair under another name, then publish the template on that name with `--system-image`:
+
+```sh
+(
+  set -euo pipefail
+  # On the host: the CLI of the installed release writes the right receipt.
+  release=$(jq -er .release pi-host.json)
+  agentcapsule self update --to "$release"
+  agentcapsule host pi enable --corpus-repo ArnaudGuiovanna/compagnon > pi-host.json
+  # The platform operator approves the receipt's pair under another name.
+  jq -e '.system_image | .reference = "pi-linux-guest@" + (.reference | ltrimstr("pi-linux@"))' pi-host.json |
+    agentcapsule --context platform system-image publish --file -
+  # The organization publishes its template on that image.
+  agentcapsule pi template lesson --release "$release" --system-image "pi-linux-guest@${release#v}" \
+    --alias pi-model --corpus compagnon --corpus-version 1 --a2a \
+    --idempotency-key "lesson-template-guest-$release" | jq -er .data.reference
+)
+```
+
+Move existing agents to that template with a rollout, as in [Upgrade two existing Pi agents](#upgrade-two-existing-pi-agents). The first `pi import` requested both package imports just after it approved the image. If one failed or was never requested, import each reference of the receipt's `packages` with `registry import --reference` in the platform context, and follow it with `operation wait --type harness-import IMPORT_ID`.
 
 ## Send a question to the second agent
 

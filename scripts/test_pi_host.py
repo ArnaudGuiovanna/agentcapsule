@@ -54,7 +54,7 @@ class PiHostTests(unittest.TestCase):
         self.settings["corpus"] = {"builder":{"harness":{"name":"custom","version":"5"}},"sources":{"rules":[
             {"kind":"github","host":"github.com","repositories":["training/old"]}]}}
         self.config.write_text(json.dumps(self.settings))
-        result = self.env["enable_pi"]("training/French")
+        result = self.env["enable_pi"]("training/French", "v0.1.6")
         cfg = json.loads(self.config.read_bytes())
         self.assertEqual(cfg["registry"]["rules"], self.settings["registry"]["rules"])
         self.assertEqual(cfg["registry"]["max_harness_mib"], 512)
@@ -74,7 +74,7 @@ class PiHostTests(unittest.TestCase):
         self.assertNotIn("firecracker",cfg)
         self.assertEqual(self.config.stat().st_mode&0o777,0o640)
         self.calls.clear()
-        self.env["enable_pi"]("Training/french")
+        self.env["enable_pi"]("Training/french", "v0.1.6")
         self.assertFalse(any("restart" in c for c in self.calls))
 
     def test_a_release_with_the_installed_guest_adds_no_pair(self):
@@ -82,7 +82,7 @@ class PiHostTests(unittest.TestCase):
         manifest = json.loads(self.manifest.read_text())
         manifest["sha256"].update(self.guest)
         self.manifest.write_text(json.dumps(manifest))
-        result = self.env["enable_pi"]("acme/course")
+        result = self.env["enable_pi"]("acme/course", "v0.1.6")
         cfg = json.loads(self.config.read_bytes())
         self.assertEqual(result["system_image"]["initrd_digest"],"sha256:"+"f"*64)
         self.assertNotIn("system_images",cfg)
@@ -92,30 +92,56 @@ class PiHostTests(unittest.TestCase):
         original = self.config.read_bytes()
         for repo in ("a/", "a/b.git", "a/../b", "https://github.com/a/b"):
             with self.assertRaisesRegex(ValueError,"OWNER/REPOSITORY"):
-                self.env["enable_pi"](repo)
+                self.env["enable_pi"](repo, "v0.1.6")
         def fail_once(*args):
             if not self.calls:
                 self.calls.append(args)
                 raise RuntimeError("service did not start")
         with patch.dict(self.env,run=fail_once):
             with self.assertRaisesRegex(RuntimeError,"did not start"):
-                self.env["enable_pi"]("acme/course")
+                self.env["enable_pi"]("acme/course", "v0.1.6")
         self.assertEqual(self.config.read_bytes(), original)
         self.assertFalse((self.env["STATE"]/"pi-worker-settings.json").exists())
-        self.env["enable_pi"]("acme/course")
+        self.env["enable_pi"]("acme/course", "v0.1.6")
         self.assertEqual(json.loads(self.config.read_bytes())["corpus"]["builder"]["harness"]["version"],"0.1.6")
         self.file.write_text("{}")
         with self.assertRaisesRegex(ValueError,"signed Pi catalog"):
-            self.env["enable_pi"]("acme/other")
+            self.env["enable_pi"]("acme/other", "v0.1.6")
 
     def test_a_worker_that_exits_during_its_start_gets_its_settings_back(self):
         original = self.config.read_bytes()
         self.exits = True
         with self.assertRaisesRegex(ValueError,"stopped during its start"):
-            self.env["enable_pi"]("acme/course")
+            self.env["enable_pi"]("acme/course", "v0.1.6")
         self.assertEqual(self.config.read_bytes(), original)
         self.assertFalse((self.env["STATE"]/"pi-worker-settings.json").exists())
         self.assertEqual(self.calls.count(("systemctl","restart","agentcapsule-worker.service")), 2)
         self.exits = False
-        self.env["enable_pi"]("acme/course")
+        self.env["enable_pi"]("acme/course", "v0.1.6")
         self.assertTrue((self.env["STATE"]/"pi-worker-settings.json").exists())
+
+    def test_only_the_cli_of_the_installed_release_enables_pi(self):
+        # An older CLI's helper named the first installation's pair in
+        # pi-linux@<release>, which pi import then approves for good.
+        original = self.config.read_bytes()
+        for cli in ("v0.1.5", "v0.1.7", "v0.1.6-rc.1"):
+            with self.subTest(cli=cli), self.assertRaisesRegex(ValueError,
+                    "this CLI is "+cli+" and the host runs v0.1.6: run agentcapsule self update --to v0.1.6"):
+                self.env["enable_pi"]("acme/course", cli)
+        self.assertEqual(self.config.read_bytes(), original)
+        self.assertEqual(self.calls, [])
+        # The receipt names the release of the CLI that made it, for pi import.
+        self.assertEqual(self.env["enable_pi"]("acme/course", "v0.1.6")["cli_release"], "v0.1.6")
+        # A development build is not a release: it is the developer's choice.
+        self.assertEqual(self.env["enable_pi"]("acme/course", "development")["cli_release"], "development")
+
+    def test_the_helper_passes_its_cli_release(self):
+        # The order of the helper the CLI sends (internal/hostops/hostops.go).
+        root = Path(__file__).resolve().parents[1]/"internal/hostops"
+        helper = {"__name__":"pi_host_main_tests"}
+        for name in ("setup.py", "diagnose.py", "capabilities.py", "portable.py", "pi.py", "capacity.py", "oidcadmin.py", "host.py"):
+            exec(compile((root/name).read_bytes(), name, "exec"), helper)
+        seen = []
+        helper.update(preflight=lambda: None, enable_pi=lambda *args: seen.append(args))
+        helper["main"](["host","pi","enable","--corpus-repo","acme/course"], "v0.1.6")
+        self.assertEqual(seen, [("acme/course", "v0.1.6")])
