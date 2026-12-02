@@ -455,7 +455,11 @@ reports `binary_rollback_compatible: true` and `database_ledger_verified`.
 The active build must have an authenticated activation receipt. Both signed
 builds must identify the same platform state and authority compatibility epoch,
 server protocol, complete SQL history, host packages, OCI images, service
-definitions, guest kernel, initrd, VMM and jailer. The helper verifies each
+definitions, configuration files, guest kernel, initrd, VMM and jailer. The
+Pi catalog (`config/pi-catalog.json`) is the exception: each release's names
+that release and its packages, and no service reads it. After a rollback,
+`host pi enable` reads the catalog of the release rolled back to, with that
+release's CLI. The helper verifies each
 tag's signing identity and requires the same signing authority across the
 switch. For locally signed development builds, pass `--offline` and
 `--development-key` to the plan. Apply takes its operation ID.

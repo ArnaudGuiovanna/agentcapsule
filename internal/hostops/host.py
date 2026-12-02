@@ -274,10 +274,13 @@ def check_binary_rollback(request, candidate, origin):
         raise rollback_requires_restore("signed PostgreSQL histories differ or are undeclared")
     required = {"offline-images.json", "host-packages.json", "vmlinux", "firecracker", "jailer", "product.initrd"}
     def environment(bundle):
+        # Each release's Pi catalog names that release and its own packages,
+        # so it always differs. No service reads it: host pi enable reads the
+        # active release's, and the worker keeps the packages it pinned.
         files = bundle.get("sha256", {})
         return {name: digest for name, digest in files.items() if name in required or
                 name == "agentcapsule-archive-ship.py" or
-                name.startswith(("systemd/", "config/", "oidc/", "interop/", "backup/"))}
+                name.startswith(("systemd/", "config/", "oidc/", "interop/", "backup/")) and name != "config/pi-catalog.json"}
     installed_environment = environment(installed)
     if (not required <= installed_environment.keys() or
             installed_environment != environment(candidate)):
