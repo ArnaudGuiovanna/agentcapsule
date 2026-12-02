@@ -339,11 +339,19 @@ durably accepted, never processed.
 From v0.1.22, a label groups the person's invocations of an agent into
 conversations that every device of the person lists. `newConversationId()`
 makes a new, unguessable label; pass it as `conversation_id` with each
-message of the conversation.
+message of the conversation. A Pi agent also needs the label in its control
+part, a JSON part before the text: without it, every message continues the
+agent's single default session, whatever its `conversation_id`.
 
 ```ts
 const conversation = newConversationId();
-await client.invoke(agentId, { conversation_id: conversation, content: [{ type: "text", text: "Hello" }] });
+await client.invoke(agentId, {
+  conversation_id: conversation,
+  content: [
+    { type: "json", json: { agentcapsule_pi: { action: "invoke", conversation } } }, // Pi agents only
+    { type: "text", text: "Hello" },
+  ],
+});
 for await (const c of client.listConversations(agentId)) sidebar.add(c.conversation_id, c.last_invocation_at, c.last_state);
 for await (const inv of client.listInvocations(agentId, { conversationId: conversation })) history.add(inv);
 ```
