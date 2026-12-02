@@ -53,7 +53,9 @@ REQUIRED_WORKER = {"TestProductWorkerProvisioningAndEncryptedWake", "TestProduct
     "TestProductWorkerRestoresAgentToAgentExchange", "TestProductWorkerJailsEachVMAndLeavesNothingBehind",
     "TestProductWorkerWakesQueuesAndKeepsAWorkingAgentAwake", "TestProductWorkerSenderWakesForTheReply",
     "TestProductWorkerRefetchesTheHarnessOfARestoredAgent", "TestProductWorkerStopsAGuestThatNeverAnswersAnInvocation",
-    "TestProductWorkerDeletesAnAgentWhoseHarnessNeverAnswers"}
+    "TestProductWorkerDeletesAnAgentWhoseHarnessNeverAnswers",
+    # An updated worker offers the release's guest; a rollout moves an agent to it (ADR 025).
+    "TestProductWorkerMovesAnAgentToTheReleaseGuest"}
 PI_WORKER = {"TestProductWorkerTenantRunsPiOnARealModel", "TestProductPiStreamsBeforeTheProviderFinishes"}
 # The private services of deploy/interop (Directory, SLIM node) and the SLIM
 # bridge: run when --slim-bridge-build is given.

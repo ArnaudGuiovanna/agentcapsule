@@ -257,7 +257,10 @@ runtime root. The helper itself opens `/dev/kvm`, checks the cgroups and the
 jails' file system, and pins the jailer and Firecracker at its start, and
 refuses to start otherwise (`journalctl -u agentcapsule-worker-helper`). A
 root worker without a `helper` section, as in a laboratory, checks `kvm`
-itself.
+itself. The installation writes the release's kernel, initrd, jailer and
+Firecracker in `worker.json`; each update gives the worker the new release's
+jailer and Firecracker and offers its kernel and initrd beside the pairs the
+agents boot ([The guest after an update](cli-host.md#the-guest-after-an-update)).
 
 | Check | Fails when |
 |---|---|

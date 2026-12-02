@@ -38,6 +38,8 @@ class WorkerScenarios(unittest.TestCase):
         self.assertLessEqual({"TestProductWorkerStopsAGuestThatNeverAnswersAnInvocation",
                               "TestProductWorkerDeletesAnAgentWhoseHarnessNeverAnswers"}, GUEST.REQUIRED_WORKER)
         self.assertLessEqual({"TestProductDeploymentCampaignKVM", "TestProductVolumeGrowthKVM"}, GUEST.REQUIRED_WORKER)
+        # The release's guest needs no input but the guest build: every run requires it.
+        self.assertIn("TestProductWorkerMovesAnAgentToTheReleaseGuest", GUEST.REQUIRED_WORKER)
 
     def test_an_unlisted_test_is_found(self):
         with tempfile.TemporaryDirectory() as tmp:

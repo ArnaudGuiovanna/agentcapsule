@@ -51,8 +51,14 @@ const updateHelp = `Usage: agentcapsule update check [--to TAG]
 Update the server on this host, or roll it back to an older signed release,
 as root (sudo) or over SSH. A plan verifies the release and the database
 history and returns its operation ID. Apply starts that operation: backup,
-drain, switch, services and a demonstration invocation. Follow it with
+drain, switch, guest, services and a demonstration invocation. Follow it with
 agentcapsule host operation wait host_ID.
+
+The guest phase gives the worker the release's Firecracker and jailer, and
+offers the release's kernel and initrd beside the pairs its agents boot.
+An agent keeps its pair until a rollout moves it to a template on the new
+one. agentcapsule host operation show host_ID prints the worker's guest
+before and after the operation (guest).
 
   --ssh USER@HOST        Connect from this workstation using SSH and sudo -n
   --to TAG               Select an exact release tag (required by rollback)

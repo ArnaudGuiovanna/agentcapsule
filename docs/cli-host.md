@@ -301,12 +301,56 @@ checksum check deferred to the database migration. An incompatible service
 protocol or migration mode stops the plan.
 It closes admissions, waits for existing work, stops affected services,
 switches the installation symlink, applies the new binary's exact schema
-history, and sends an invocation. The worker retains the configured kernel,
-VMM and initrd paths of its existing guests. A failed migration leaves a
+history, gives the worker the release's guest ([below](#the-guest-after-an-update)),
+and sends an invocation. A failed migration leaves a
 named operation to resume. A restore uses the current authority and durable
 restore ID and retains destruction and revocation state. The service
 returns the observed result of the restore. The SQL database also holds the
 OIDC realm when both are on the managed cluster. [Recovery](recovery.md)
+
+### The guest after an update
+
+An agent boots the kernel and initrd pair it is pinned to. An agent of a
+template is pinned to its system image's pair. An agent without a system
+image, such as the installation's probe, boots the worker's default pair;
+its built-in harness release is that initrd. The worker keeps a verified
+copy of each pair and refuses another file under the same name. So an
+update never replaces the default pair.
+
+The `guest` phase runs after `configure`, with the worker and its helper
+stopped. It changes `/etc/agentcapsule/worker.json` as follows:
+
+- `firecracker` and `jailer` name the release's files under
+  `/opt/agentcapsule-releases/TAG`, with the SHA-256 of its `bundle.json`.
+  When a digest changes, the phase deletes the pinned copy
+  (`/var/lib/agentcapsule/vmm/bin/firecracker` or `jailer`); the helper
+  copies the new file at its start. A running VM keeps the copy in its jail.
+- When the release's kernel and initrd have the default pair's digests, the
+  default pair names the release's files. Otherwise the release's pair is
+  added to `system_images`. The worker copies and reports every pair at its
+  start.
+- The default pair and every pair offered before stay. Release directories
+  are never deleted.
+
+No agent changes its guest during the update. A VM running at the switch
+keeps its guest; a sleeping agent boots its own pair at its next start. To
+move agents to the release's guest, approve a system image with the
+release's pair, publish a template revision on it, and run
+`rollout start DEPLOYMENT --template NAME@N`. The rollout drains, stops and
+validates each agent with a boot, and keeps its volume. `agent release` and
+`agent resize` keep the agent's pair. For Pi, `host pi enable` names the
+release's pair in `pi-linux@TAG` ([Pi](pi.md#upgrade-two-existing-pi-agents)).
+
+A rollback runs the same phase after the switch, for the release it returns
+to. A binary rollback requires the same kernel, initrd, Firecracker and
+jailer in both releases, so the phase only renames the files. Without them,
+the rollback plan asks for a coordinated restoration.
+
+`host operation show host_ID` prints the record: `guest.before` and
+`guest.after` (`kernel`, `initrd`, `firecracker`, `jailer` and
+`system_images`, each with its path and SHA-256), and `guest.repinned`, the
+pinned copies deleted. Use the CLI of the release you update to: an older
+CLI runs an older helper, which has no `guest` phase.
 
 ### Back up on the host of a single-machine test installation
 
@@ -454,6 +498,11 @@ CLI, an installation profile with backup repositories and a command that
 reboots only that instance. The report records the guest boot IDs during the
 interrupted installation and after the upgrade, the recovered checkpoints,
 the encrypted-volume checks and a fresh invocation on the restored agent.
+It checks the update's guest record and reports `guest_changed`. With
+`--rollback`, it ends with a rollback plan to the first build. The plan must
+be refused when the guest changed. Otherwise it is applied, or refused for
+another difference, and an applied rollback's guest record and invocation
+are checked.
 
 Run `agentcapsule host diagnose images` to compare the service containers with the active release's image inventory. The report names each service and its immutable image ID. With Docker's containerd image store, the helper exports the image by that ID to a temporary file and checks the OCI configuration digest inside it. The disk space is released after each image. The qualification checks this report after installation and again after the upgraded guest reboots.
 

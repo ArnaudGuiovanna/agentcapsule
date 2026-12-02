@@ -6,6 +6,8 @@ product owner's decisions of the [tooled Pi plan](../plan-pi-outille.md)
 side, the platform channel and the storage; lot 2b builds the public API,
 the download links and the SDK on the interfaces below. Six defaults are
 pending the product owner (see [Questions](#questions-for-the-product-owner)).
+**Amended** on December 2, 2026: how an update delivers the guest to an
+existing installation ([Delivering the guest](#delivering-the-guest-to-an-installation-amended-on-december-2-2026)).
 References: EVT-04 of the [roadmap](../../ROADMAP.md),
 [ADR 016](016-content-links-capabilities.md) (download links, transit
 content), [ADR 018](018-key-lifecycle-and-archive-deletion.md) (transit
@@ -352,6 +354,94 @@ What §7 left to lot 2b, and the choices it made (December 1, 2026):
   and `createFileLink`; an application opens the link as a navigation. The
   CLI has `invocation files` and `invocation download`, which resumes with
   `Range` and checks the digest.
+
+## Delivering the guest to an installation (amended on December 2, 2026)
+
+§4 ships the new guest with the platform, but an update never gave an
+installation a new guest. The installer wrote the worker's kernel, initrd,
+Firecracker and jailer once, from the first release it installed
+(`internal/hostops/setup.py`, `configure`), and the update procedure said
+the worker keeps them. An installation first made with v0.1.18 still booted
+the v0.1.18 guest under v0.1.21, and a Pi agent of v0.1.22 on it would
+report its files as not returned.
+
+**Why the files stayed.** The reason still holds for the default pair.
+
+- An agent boots the kernel and initrd pair it is pinned to. The host
+  registry records a template agent's system image by digest, and the agent
+  boots `<root>/bin/kernel-<digest>` and `initrd-<digest>`
+  (`internal/runtime/firecracker_jail_linux.go:35`,
+  `internal/workerhelper/registry.go:173`). An agent without a system image
+  (`POST /v1/agents`, such as the installation's probe) boots the default
+  pair, `<root>/bin/kernel` and `initrd`. Its built-in harness release is
+  that initrd's digest (`approve-local-harness` at installation), and the
+  worker refuses to boot it on another (`internal/worker/harness_image_linux.go:36`).
+- The worker copies the default pair under fixed names and refuses another
+  digest at start (`internal/runtime/firecracker_linux.go:329`). The helper
+  does the same for Firecracker and the jailer
+  (`cmd/agentcapsule-worker-helper/main.go:148`).
+- So a new default pair in `worker.json` stops the worker, and even with its
+  copies replaced, every agent without a system image, the probe included,
+  fails to boot: the update's last phase, an invocation, fails.
+- A binary rollback already requires the same kernel, initrd, Firecracker
+  and jailer in both releases (`check_binary_rollback`).
+- Release directories (`/opt/agentcapsule-releases/<tag>`) are never
+  deleted, and a pair once copied boots without its source.
+- An older guest and a newer worker work together, as after every update so
+  far: the worker negotiates the control contract at each boot
+  (`RequireControlContract`), and a guest without the routes of §3 answers
+  `not_found` (§4).
+
+**Decision.**
+
+1. An update gets a `guest` phase after `configure`, with the worker and its
+   helper stopped. `worker.json` takes the release's Firecracker and jailer
+   (path and SHA-256 from the extracted release's `bundle.json`). When the
+   release's kernel and initrd have the default pair's digests, the default
+   pair names the release's files; otherwise the release's pair is added to
+   `system_images`, or an entry with its digests takes the release's paths.
+   The default pair and every pair offered before stay. A pinned copy of
+   another Firecracker or jailer is deleted; the helper copies the
+   configured file at its start.
+2. The worker copies and reports every pair at its start; the API lists an
+   approved system image only on a host that reports its pair.
+   `host pi enable` names the release's pair in `pi-linux@<release>` and
+   offers it too, for an installation updated by an older helper.
+3. No agent changes its guest at the update. A VM running at the switch
+   keeps its guest and the VMM copy in its jail; the new worker adopts it
+   (ADR 024 §8). A sleeping agent boots its own pair at its next start.
+   This mixed state is the designed one: each agent stays on the pair its
+   harness release and features were checked against. Agents move to the
+   new guest with a rollout to a template on a system image of the new pair,
+   which drains, stops and validates each agent with a boot, and keeps its
+   volume. `agent release` and `agent resize` keep the agent's pair. Agents
+   without a system image keep the default pair.
+4. A rollback runs the same phase after the switch, for the release it
+   returns to. Since a binary rollback needs the same guest and VMM, the
+   phase only renames the files.
+5. The operation records `guest.before`, `guest.after` and `guest.repinned`
+   in its status, which `host operation show` prints. The first record is
+   kept in the operation's directory (`guest-before.json`) for a resume.
+6. No option keeps the old files. The update moves no agent, and the VMM
+   serves every VM and comes from the signed release (Firecracker 1.17.0,
+   checked by the preflight).
+
+**Consequences.** Each guest change adds one pair, copied once more under
+the runtime root. An agent without a system image never gets a new guest.
+`worker.json` may name files of older releases, which therefore stay. An
+update planned with an older CLI runs an older helper, without this phase.
+`pi-linux@<release>` approved with the wrong pair cannot be changed: check
+the receipt of `host pi enable` before `pi import`.
+
+**Tests.** `scripts/test_host_guest.py` (the phase, its record, a resume,
+pairs kept, the order of the phases, the qualification's checks);
+`scripts/test_binary_rollback.py` (a real rollback renames the files);
+`scripts/test_pi_host.py`; `scripts/test_host_capacity.py` (`host capacity
+set` keeps the guest). KVM: `TestProductWorkerMovesAnAgentToTheReleaseGuest`
+(a worker started again with a second pair; an agent kept on its pair across
+the restart and a new boot, then moved by a rollout, its volume kept, its VM
+on the new initrd) and `scripts/verify-cli-host.py` (an installed update's
+record; `--rollback`).
 
 ## Questions for the product owner
 

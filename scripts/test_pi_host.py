@@ -29,7 +29,9 @@ class PiHostTests(unittest.TestCase):
         self.file = env["ACTIVE"]/"config/pi-catalog.json"
         self.file.write_text(json.dumps(self.catalog))
         self.manifest = env["ACTIVE"]/"bundle.json"
-        self.manifest.write_text(json.dumps({"version":"v0.1.6","sha256":{"config/pi-catalog.json":env["sha"](self.file)}}))
+        # The release's guest: the kernel the installation began with, a new initrd.
+        self.guest = {"vmlinux":"e"*64, "product.initrd":"1"*64, "firecracker":"2"*64, "jailer":"3"*64}
+        self.manifest.write_text(json.dumps({"version":"v0.1.6","sha256":{"config/pi-catalog.json":env["sha"](self.file), **self.guest}}))
         self.config = env["ETC"]/"worker.json"
         self.settings = {"registry":{"rules":[{"host":"ghcr.io","repositories":["acme/"],"allow_unsigned":True}],"max_harness_mib":512},
                          "kernel":{"sha256":"e"*64}, "initrd":{"sha256":"f"*64},"worker":{"another":"value"}}
@@ -50,10 +52,29 @@ class PiHostTests(unittest.TestCase):
         self.assertEqual(result["signer"],"sha256:"+hashlib.sha256(b"test").hexdigest())
         self.assertEqual(result["system_image"]["features"],["corpus.mount"])
         self.assertEqual(result["system_image"]["kernel_digest"],"sha256:"+"e"*64)
+        # pi-linux@<release> names the release's guest, which the worker offers
+        # beside the pair its agents were created with; the VMM stays.
+        self.assertEqual(result["system_image"]["initrd_digest"],"sha256:"+"1"*64)
+        active = self.env["ACTIVE"].resolve()
+        self.assertEqual(cfg["system_images"],[{"kernel":{"path":str(active/"vmlinux"),"sha256":"e"*64},
+                                                "initrd":{"path":str(active/"product.initrd"),"sha256":"1"*64}}])
+        self.assertEqual((cfg["kernel"],cfg["initrd"]),(self.settings["kernel"],self.settings["initrd"]))
+        self.assertNotIn("firecracker",cfg)
         self.assertEqual(self.config.stat().st_mode&0o777,0o640)
         self.calls.clear()
         self.env["enable_pi"]("Training/french")
         self.assertFalse(any("restart" in c for c in self.calls))
+
+    def test_a_release_with_the_installed_guest_adds_no_pair(self):
+        self.guest["product.initrd"] = "f"*64
+        manifest = json.loads(self.manifest.read_text())
+        manifest["sha256"].update(self.guest)
+        self.manifest.write_text(json.dumps(manifest))
+        result = self.env["enable_pi"]("acme/course")
+        cfg = json.loads(self.config.read_bytes())
+        self.assertEqual(result["system_image"]["initrd_digest"],"sha256:"+"f"*64)
+        self.assertNotIn("system_images",cfg)
+        self.assertEqual(cfg["initrd"],{"path":str(self.env["ACTIVE"].resolve()/"product.initrd"),"sha256":"f"*64})
 
     def test_rejects_modified_catalog_bad_repo_and_rolls_back_failed_restart(self):
         original = self.config.read_bytes()
