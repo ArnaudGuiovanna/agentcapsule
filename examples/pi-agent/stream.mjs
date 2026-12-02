@@ -14,12 +14,13 @@ const knownTools = new Set(["read", "write", "edit", "bash", "grep", "find", "ls
 const fileTools = new Set(["read", "write", "edit"]);
 
 // workspacePath is value relative to the workspace cwd, or undefined when it
-// lies outside it or cannot be shown.
+// lies outside it or cannot be shown: a control, format (bidi, zero-width)
+// or line-separator character would make it show other than it is.
 export function workspacePath(cwd, value) {
   if (typeof value !== "string" || !value || !cwd) return undefined;
   const rel = relative(cwd, resolve(cwd, value));
   if (!rel || rel === ".." || rel.startsWith(".." + sep) || isAbsolute(rel)) return undefined;
-  if (Buffer.byteLength(rel) > 256 || !rel.isWellFormed() || /[\u0000-\u001f\u007f-\u009f]/u.test(rel)) return undefined;
+  if (Buffer.byteLength(rel) > 256 || !rel.isWellFormed() || /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(rel)) return undefined;
   return rel.split(sep).join("/");
 }
 

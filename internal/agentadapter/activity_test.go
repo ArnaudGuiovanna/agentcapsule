@@ -472,3 +472,28 @@ func TestActivityBacksOffAndEndsWithItsRun(t *testing.T) {
 		t.Fatal("calls after the close", after-calls)
 	}
 }
+
+// A path that would show other than it is (a bidi override, a zero-width
+// character, a line separator) never reaches the owner: a step keeps its
+// tool without the path, and the journal counts the change without listing
+// it.
+func TestDeceptivePathsAreCountedNotShown(t *testing.T) {
+	for _, line := range []string{`{"call":1,"tool":"write","phase":"start","path":"report\u202etxt.exe"}`,
+		`{"call":1,"tool":"read","phase":"end","status":"ok","path":"a\u200bb.md"}`, `{"call":1,"tool":"edit","phase":"start","path":"\u2028x"}`} {
+		s, ok := parseStep([]byte(line))
+		if !ok || s.Path != "" || s.Tool == "other" {
+			t.Fatalf("%s: %+v %v", line, s, ok)
+		}
+	}
+	root := t.TempDir()
+	before := takeSnapshot(root, "")
+	for _, name := range []string{"ok.md", "invoice\u202efdp.exe", "zero\u200bwidth.md", "line\u2028sep.md"} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	j := compareSnapshots(before, takeSnapshot(root, ""))
+	if j.Created != 4 || j.Complete || !slices.Equal(j.Changes, []wire.JournalChange{{Change: "created", Path: "ok.md", SizeBytes: 1}}) {
+		t.Fatalf("%+v", j)
+	}
+}
