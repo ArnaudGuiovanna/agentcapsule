@@ -12,6 +12,7 @@ SOURCE=Path(__file__).resolve().parents[1]/"internal/oidclifecycle/container.py"
 spec=importlib.util.spec_from_file_location("oidc_lifecycle",SOURCE)
 oidc=importlib.util.module_from_spec(spec)
 spec.loader.exec_module(oidc)
+UNIT=SOURCE.parents[2]/"deploy/oidc/agentcapsule-oidc.service"
 # The query that reads the full ID from Podman's database, without the layer.
 LIST=[oidc.PODMAN,"ps","--all","--no-trunc","--filter","name=^agentcapsule-oidc$","--format","{{.ID}}"]
 
@@ -151,3 +152,13 @@ class LifecycleTest(unittest.TestCase):
             with self.subTest(listed=listed), self.assertRaisesRegex(ValueError,"invalid container ID"):
                 oidc.lifecycle("prepare")
         self.assertFalse(any(c[1] in ("stop","rm") for c in self.commands))
+
+    def test_unit_retries_fast_failures_without_a_start_limit(self):
+        # systemd's default start limit (5 starts in 10 s) stopped retrying
+        # after five quick ExecStartPre failures; 5 s between restarts keeps a
+        # failing start cheap and lets the unit recover once the cause is gone.
+        unit,_,rest=UNIT.read_text().partition("[Service]\n")
+        service=rest.partition("[Install]")[0].splitlines()
+        self.assertIn("StartLimitIntervalSec=0",unit.splitlines())
+        self.assertIn("Restart=on-failure",service)
+        self.assertIn("RestartSec=5s",service)

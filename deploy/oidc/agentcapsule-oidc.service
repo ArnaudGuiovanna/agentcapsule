@@ -10,6 +10,9 @@ ConditionPathExists=!/var/lib/agentcapsule-install/maintenance
 Description=AgentCapsule member identity provider
 After=network-online.target postgresql.service
 Wants=network-online.target
+# Keep retrying, 5 s apart (RestartSec): systemd's default start limit gave
+# up after five quick ExecStartPre failures and left sign-in down.
+StartLimitIntervalSec=0
 
 [Service]
 Type=simple
@@ -21,6 +24,7 @@ ExecStart=/usr/bin/podman run --rm --cidfile=/var/lib/agentcapsule-oidc/containe
 ExecStop=/usr/bin/python3 -I /usr/local/lib/agentcapsule-host/oidc-container.py stop
 ExecStopPost=/usr/bin/python3 -I /usr/local/lib/agentcapsule-host/oidc-container.py cleanup
 Restart=on-failure
+RestartSec=5s
 TimeoutStopSec=45
 
 [Install]
