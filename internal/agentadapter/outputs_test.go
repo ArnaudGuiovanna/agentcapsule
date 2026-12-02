@@ -469,3 +469,36 @@ func TestAnUnreadableOutputsDirectoryIsReportedNotRunAgain(t *testing.T) {
 		t.Fatal(runs, p.completions)
 	}
 }
+
+// A name that hides what the file is (a bidi override, a zero-width or C1
+// character, a trailing dot, a device name of Windows) is not returned: the
+// answer reports it, with what cannot be seen shown as "?".
+func TestOutputsWithDeceptiveNamesAreReported(t *testing.T) {
+	p := newProducing()
+	var seen []Job
+	l := newProducingLab(t, p, writing(t, &seen, map[string][]byte{
+		"invoice\u202efdp.exe": []byte("x"),
+		"zero\u200bwidth.md":   []byte("x"),
+		"csi\u009bname.txt":    []byte("x"),
+		"trailing.":            []byte("x"),
+		"CON.txt":              []byte("x"),
+		"ok.txt":               []byte("ok"),
+	}, nil))
+	l.deliver(invocation(t, "e1", "x"))
+	l.drain()
+	done := p.completions[0]
+	if len(done.Files) != 1 || string(p.stored("ok.txt")) != "ok" || p.declared != 1 {
+		t.Fatal("returned", done.Files, p.declared)
+	}
+	note := done.Content[len(done.Content)-1].Text
+	for _, want := range []string{"- CON.txt: a name the platform does not accept", "- csi?name.txt: a name the platform does not accept",
+		"- invoice?fdp.exe: a name the platform does not accept", "- trailing.: a name the platform does not accept",
+		"- zero?width.md: a name the platform does not accept"} {
+		if !strings.Contains(note, want) {
+			t.Fatal("the answer does not say", want, note)
+		}
+	}
+	if strings.ContainsFunc(strings.ReplaceAll(note, "\n", ""), capsuleprotocol.DeceptiveRune) {
+		t.Fatalf("the note shows a deceptive character: %q", note)
+	}
+}

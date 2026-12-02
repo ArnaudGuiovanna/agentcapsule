@@ -116,7 +116,7 @@ func collectOutputs(dir string) ([]producedEntry, error) {
 			entry.reason = skipFolder
 		case !info.Mode().IsRegular():
 			entry.reason = skipSpecial
-		case !capsuleprotocol.ValidAttachmentName(name):
+		case !capsuleprotocol.ValidFileName(name):
 			entry.reason = skipName
 		case info.Size() < 1:
 			entry.reason = skipEmpty
@@ -342,11 +342,11 @@ func outputsNote(entries []producedEntry) string {
 	return "Files not returned:\n" + strings.Join(lines, "\n")
 }
 
-// printableName shows a name in an answer: valid UTF-8, no control
-// character, at most 60 bytes.
+// printableName shows a name in an answer: valid UTF-8, no control or other
+// deceptive character (capsuleprotocol.DeceptiveRune), at most 60 bytes.
 func printableName(name string) string {
 	name = strings.Map(func(r rune) rune {
-		if r < 0x20 || r == 0x7f {
+		if capsuleprotocol.DeceptiveRune(r) {
 			return '?'
 		}
 		return r
