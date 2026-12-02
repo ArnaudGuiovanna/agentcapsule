@@ -639,6 +639,10 @@ def follow_release_guest(directory,release):
     copy of another Firecracker or jailer goes; the helper, or a root worker,
     copies the configured file at its next start. Running VMs keep the copy
     in their jail. The operation records the settings before and after."""
+    if not (STATE/"maintenance").exists():
+        # An operation resumed with a newer helper after its services phase
+        # had started them: stop them again; the next phase starts them.
+        suspend_services()
     path=ETC/"worker.json"
     first=directory/"guest-before.json"
     raw=path.read_bytes()

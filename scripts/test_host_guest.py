@@ -54,6 +54,10 @@ class GuestPhaseTests(unittest.TestCase):
         (self.runtime / "bin" / "initrd").write_bytes(b"guest one")
         self.operation = self.state / "operations" / ("host_" + "a" * 32)
         self.operation.mkdir(parents=True)
+        # The drain suspended the services before the phase.
+        (self.state / "maintenance").write_text("services suspended\n")
+        self.stopped = []
+        self.api["suspend_services"] = lambda: self.stopped.append(True)
 
     def release(self, version, initrd, vmm):
         directory = self.releases / version
@@ -103,6 +107,17 @@ class GuestPhaseTests(unittest.TestCase):
         self.assertEqual(guest["after"]["initrd"], self.settings["initrd"])
         self.assertEqual(sorted(guest["repinned"]), sorted(str(d / n) for d in (self.helper_bin, self.runtime / "bin")
                                                              for n in ("firecracker", "jailer")))
+
+    def test_the_phase_stops_services_a_resumed_operation_started(self):
+        # A newer helper resumed an operation whose services phase failed
+        # after it started the helper: its pinned VMM is not removed under it.
+        (self.state / "maintenance").unlink()
+        self.follow(self.new)
+        self.assertEqual(self.stopped, [True])
+        self.stopped.clear()
+        (self.state / "maintenance").write_text("services suspended\n")
+        self.follow(self.new)
+        self.assertEqual(self.stopped, [])
 
     def test_a_resumed_phase_keeps_its_first_record_and_adds_no_pair_twice(self):
         first = self.follow(self.new)

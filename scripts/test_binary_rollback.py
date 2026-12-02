@@ -75,6 +75,8 @@ class BinaryRollbackTests(unittest.TestCase):
                         smoke=lambda *_: self.calls.append("invocation"),
                         install_dependencies=lambda *_: self.fail("unexpected dependency installation"),
                         configure=lambda *_: self.fail("unexpected schema/authority initialization"),
+                        # The drain above is a stand-in: the guest phase finds no gate.
+                        suspend_services=lambda: None,
                         postgres_scalar=lambda *_: json.dumps(self.ledger))
 
     def keypair(self, key, pub):
