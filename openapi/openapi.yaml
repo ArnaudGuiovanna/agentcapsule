@@ -1247,7 +1247,7 @@ paths:
       operationId: transferManagedMember
       x-since: "v0.1.22"
       x-agentcapsule-clients: [person]
-      description: "A manager moves a member of a managed team to another team they manage, which the activation's policy allows: the backend's versioned team event, audited as application.member_transferred. Requires managed-member:manage. Send the activation's next version (listManagedMembers gives it); a stale version answers 409. The member must not be the caller nor a manager of the application (403). An activation outside the managed teams answers 404; a destination outside them 403."
+      description: "A manager moves a member of a managed team to another team they manage, which the activation's policy allows: the backend's versioned team event, audited as application.member_transferred. Requires managed-member:manage. Send the activation's next version (listManagedMembers gives it); a stale version, or the member's current team, answers 409. The member must not be the caller nor a manager of the application (403). An activation outside the managed teams answers 404, so does an event with a new key once the member left them; a destination outside them 403. The answer has no admitted_work."
       security: [{memberOIDC: []}]
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
@@ -1273,7 +1273,7 @@ paths:
       operationId: disableManagedMember
       x-since: "v0.1.22"
       x-agentcapsule-clients: [person]
-      description: "A manager records the departure of a member of a managed team: the backend's departure event, audited as application.member_disabled. The member's organization membership and team memberships end, their tokens get 401, and they cannot be activated again; admitted work continues under its admission contract. Requires managed-member:manage. Send the activation's next version; a stale version answers 409. The member must not be the caller nor a manager of the application (403). An activation outside the managed teams answers 404."
+      description: "A manager records the departure of a member of a managed team: the backend's departure event, audited as application.member_disabled. The member's organization membership and team memberships end, their tokens get 401, and they cannot be activated again; admitted work continues under its admission contract, and admitted_work counts it. Requires managed-member:manage. Send the activation's next version; a stale version answers 409. The member must not be the caller nor a manager of the application (403). An activation outside the managed teams answers 404, so does an event with a new key once the member left them."
       security: [{memberOIDC: []}]
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
@@ -3436,7 +3436,7 @@ paths:
       x-agentcapsule-clients: [person]
       parameters:
         - {$ref: '#/components/parameters/ResourceID'}
-        - {name: after, in: query, schema: {type: string, pattern: '^[A-Za-z0-9_-]{1,64}$'}, description: "The previous page's last conversation_id. The page then holds the conversations last active before that one; a label the caller has not used gives an empty page."}
+        - {name: after, in: query, schema: {type: string, pattern: '^([A-Za-z0-9_-]{1,64}|c\.[A-Za-z0-9_-]{1,198})$'}, description: "The previous page's last cursor. The page then holds the conversations last active before that position, even if that conversation got new activity since. A conversation_id is still accepted, for the position of its current last invocation; a label the caller has not used gives an empty page."}
         - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 200, default: 100}}
       responses:
         '200':
@@ -4146,7 +4146,7 @@ paths:
       parameters:
         - {$ref: '#/components/parameters/ResourceID'}
         - {$ref: '#/components/parameters/IdempotencyKey'}
-        - {name: X-Attachment-Name, in: header, required: true, schema: {type: string, minLength: 1, maxLength: 600}, description: "File name in percent-encoded UTF-8. Must not contain `/`, `\\` or control characters, and must not be `.` or `..`. At most 200 bytes once decoded."}
+        - {name: X-Attachment-Name, in: header, required: true, schema: {type: string, minLength: 1, maxLength: 600}, description: "File name in percent-encoded UTF-8. Must not contain `/`, `\\` or control characters, and must not be `.` or `..`. At most 200 bytes once decoded. Since v0.1.22, a new name also has no format character (bidi controls, zero-width characters), no line or paragraph separator, no trailing dot or space, and is not a Windows device name (CON, PRN, AUX, NUL, COM1-9, LPT1-9, with or without an extension)."}
         - {name: X-Content-SHA256, in: header, required: false, schema: {type: string, pattern: '^[0-9a-f]{64}$'}, description: "Expected digest. A received file that differs is rejected (400) and not stored."}
         - {name: ttl_seconds, in: query, required: false, schema: {type: integer, minimum: 60, maximum: 86400}}
       requestBody:
@@ -4355,8 +4355,8 @@ paths:
         and after each seek: a revoked credential, member or assignment ends
         the answer early, a body shorter than its Content-Length. The
         credential's own expiry does not end a download in progress; a
-        download lasts at most 5 hours, and a client that reads nothing for
-        2 minutes is let go: resume with Range on a new link.
+        download lasts at most 5 hours, and a client that takes less than
+        64 KiB in a minute is let go: resume with Range on a new link.
       security: []
       x-agentcapsule-clients: [person]
       parameters:
@@ -4391,7 +4391,7 @@ paths:
           headers:
             X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}
             Content-Range: {schema: {type: string, example: "bytes */482113000"}}
-        '429': {$ref: '#/components/responses/Problem'}  # too_many_downloads: -max-principal-downloads returned files of this principal at once, Retry-After
+        '429': {$ref: '#/components/responses/Problem'}  # too_many_downloads: -max-principal-downloads returned files of this principal at once; too_many_organization_downloads: -max-organization-downloads of its organization; Retry-After
         '503': {$ref: '#/components/responses/Problem'}  # download_capacity: -max-downloads returned files in the process at once, Retry-After
         default: {$ref: '#/components/responses/Problem'}
     head:
@@ -5296,7 +5296,7 @@ components:
         disabled: {type: boolean}
     AppActivation:
       type: object
-      required: [id, application_id, policy_id, principal_id, version, disabled, state, agents, admitted_work]
+      required: [id, application_id, policy_id, principal_id, version, disabled, state, agents]
       properties:
         id: {type: string}
         application_id: {type: string}
@@ -5310,7 +5310,7 @@ components:
         reason: {type: string}
         retry_after_seconds: {type: integer}
         agents: {type: object, additionalProperties: {type: string}}
-        admitted_work: {type: object, required: [pending, running], properties: {pending: {type: integer}, running: {type: integer}}}
+        admitted_work: {type: object, required: [pending, running], description: "The member's pending and running invocations. Absent from a manager's transfer (v0.1.22); every other answer has it.", properties: {pending: {type: integer}, running: {type: integer}}}
         revocations: {$ref: '#/components/schemas/AccessRevocations'}
     AppActivationPage:
       type: object
@@ -5670,6 +5670,7 @@ components:
           description: "Files uploaded beforehand by the same principal for this agent, in the desired order. All or nothing: a single unusable file rejects the invocation (409 attachment_unavailable)."
         work_timeout_seconds: {type: integer, minimum: 60, maximum: 86400, description: "If the agent acknowledges with 'working', time allowed (5400 by default) to post its result. Beyond that, the invocation fails with `work_timeout`. Does not bound delivery."}
         conversation_id: {type: string, pattern: '^[A-Za-z0-9_-]{1,64}$', description: "Since v0.1.22. A label that groups the requester's invocations into a conversation (GET /v1/agents/{id}/conversations). Metadata, not content: only the requester sees it, and the agent does not receive it. Part of the request for idempotency: another label with the same key answers 422. An older server refuses the field (400)."}
+        share_request_briefs: {type: boolean, description: "Since v0.1.22. true shares, with the invocation's creation, the brief of every request its agent sends to another agent with each recipient's owner (ADR 026), as POST /v1/invocations/{id}/share-request-briefs does: one admission, never a task without its share. Needs agent:content:read and read_content on the agent (else 403, and no task starts). Audited agent.request_briefs_shared. Part of the request for idempotency. An older server refuses the field (400)."}
     QueueLimits:
       type: object
       required: [max_pending_per_agent, max_pending_tenant]
@@ -5678,7 +5679,7 @@ components:
         max_pending_tenant: {type: integer, minimum: 1, maximum: 1000000, description: "At least equal to the per-agent limit."}
         max_attachment_bytes: {type: integer, minimum: 0, maximum: 68719476736, description: "Bytes of unpurged files the organization may hold (1 MiB to 64 GiB; 0 or absent = 512 MiB)."}
         max_peer_wakes_per_hour: {type: integer, minimum: 0, maximum: 100000, description: "Sleeping agents the organization's agents may wake through requests in a rolling hour (0 or absent = 60). Replies, statuses, invocations by people and explicit wakes are not counted."}
-        max_produced_file_bytes: {type: integer, format: int64, minimum: 0, maximum: 1099511627776, example: 10737418240, description: "Since v0.1.22. Bytes of the files its agents returned (ADR 025) the organization may hold, purged files aside (1 MiB to 1 TiB; 0 or absent = 10 GiB). An agent's file past it is not returned, and its answer says so. An older server ignores the field."}
+        max_produced_file_bytes: {type: integer, format: int64, minimum: 0, maximum: 1099511627776, example: 10737418240, description: "Since v0.1.22. Bytes of the files its agents returned (ADR 025) the organization may hold, purged files aside once their segments are erased (1 MiB to 1 TiB; 0 or absent = 10 GiB). An agent's file past it is not returned, and its answer says so. An older server ignores the field."}
         default: {type: boolean, description: "True while the organization has configured nothing (100 per agent, 1000 in total)."}
     OrganizationQuotas:
       type: object
@@ -6475,6 +6476,7 @@ components:
         - too_many_organization_streams
         - too_many_principal_streams
         - too_many_downloads
+        - too_many_organization_downloads
         - too_many_streams
         - too_many_uploads
         - upload_capacity
@@ -6617,7 +6619,7 @@ components:
         share_request_briefs: {type: boolean, enum: [true]}
     Conversation:
       type: object
-      required: [conversation_id, agent_id, invocation_count, first_invocation_id, first_invocation_at, last_invocation_id, last_invocation_at, last_state]
+      required: [conversation_id, agent_id, invocation_count, first_invocation_id, first_invocation_at, last_invocation_id, last_invocation_at, last_state, cursor]
       description: The caller's own invocations of an agent with one conversation label. Metadata only.
       properties:
         conversation_id: {type: string, pattern: '^[A-Za-z0-9_-]{1,64}$'}
@@ -6628,10 +6630,11 @@ components:
         last_invocation_id: {type: string}
         last_invocation_at: {type: string, format: date-time}
         last_state: {$ref: '#/components/schemas/InvocationState'}
+        cursor: {type: string, pattern: '^c\.[A-Za-z0-9_-]{1,198}$', description: "The position after this conversation in the list, opaque: pass it as after for the next page."}
     ConversationPage:
       type: object
       required: [items]
-      description: "A page; the next one starts after the last item's conversation_id."
+      description: "A page; the next one starts after the last item's cursor."
       properties:
         items: {type: array, items: {$ref: '#/components/schemas/Conversation'}}
     HeldRequestPage:

@@ -142,7 +142,7 @@ Authorization: Bearer <manager access token>
   "permissions":["read_metadata","invoke","read_content"],"policy_id":"pol_<arrival>"}]}]}
 ```
 
-An agent's `access` lists its active assignments to the team or to a listed member; an assignment to anyone else is not shown. No route shows an invocation, a result, a file or a count of a member's work.
+An agent's `access` lists its active assignments to the team or to a listed member; an assignment to anyone else is not shown. No route shows an invocation, a result or a file. Only a departure's answer counts a member's work (below).
 
 ```http
 POST /v1/applications/{app}/activations/act_<Bob>/transfer
@@ -153,7 +153,7 @@ Content-Type: application/json
 {"version":3,"team_id":"team_<Sales>"}
 ```
 
-Each action is the backend's event ([above](#provision-the-member-from-monapp), step 5) and answers the same activation, with its `admitted_work` and `revocations`. Send the activation's next version; another event first answers 409, and the members route then gives the current version. A departure ends the member's organization membership and team memberships; their tokens get 401 and they cannot be activated again. A manager cannot act on themself or on another manager of MonApp (403), on a member whose membership is not active or whose role is not `agent_user` (403), or move a member to a team they do not manage or that the member's policy does not allow (403). A team or an activation outside the managed teams answers 404, like one that does not exist; so does another application's ID. Any other credential, the backend's included, gets 403. A transfer is audited as `application.member_transferred` and a departure as `application.member_disabled`, with the manager as actor; a refused attempt joins the trail with the same action.
+Each action is the backend's event ([above](#provision-the-member-from-monapp), step 5) and answers the same activation, with its `revocations`. A departure's answer also has `admitted_work`, the member's pending and running invocations that still finish; a transfer's answer has none. Send the activation's next version; another event first answers 409, and the members route then gives the current version. A transfer to the member's current team also answers 409: it would change nothing. Once the member left the managed teams, by a departure or a move of the backend, an event with a new key answers 404, the same event included; a replay with the manager's own key still answers. A departure ends the member's organization membership and team memberships; their tokens get 401 and they cannot be activated again. A manager cannot act on themself or on another manager of MonApp (403), on a member whose membership is not active or whose role is not `agent_user` (403), or move a member to a team they do not manage or that the member's policy does not allow (403). A team or an activation outside the managed teams answers 404, like one that does not exist; so does another application's ID. Any other credential, the backend's included, gets 403. A transfer is audited as `application.member_transferred` and a departure as `application.member_disabled`, with the manager as actor; a refused attempt joins the trail with the same action.
 
 To name a manager:
 

@@ -174,7 +174,7 @@ func TestConversationsListTheCallersOwnByLatestActivity(t *testing.T) {
 	}
 	want := Conversation{ConversationID: "conv-a", AgentID: il.agent, InvocationCount: 3, FirstInvocationID: a1.ID, LastInvocationID: a3.ID, LastState: "accepted"}
 	first := got[0]
-	first.FirstInvocationAt, first.LastInvocationAt = want.FirstInvocationAt, want.LastInvocationAt
+	first.FirstInvocationAt, first.LastInvocationAt, first.Cursor = want.FirstInvocationAt, want.LastInvocationAt, want.Cursor
 	if first != want || got[0].FirstInvocationAt.IsZero() || got[0].LastInvocationAt.Before(got[0].FirstInvocationAt) {
 		t.Fatalf("conv-a: got %+v, want %+v", got[0], want)
 	}

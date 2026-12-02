@@ -17,11 +17,14 @@ import (
 // than one segment of it (512 KiB) per download, and a download may last
 // long, so the process bounds how many run at once.
 
-// DefaultMaxDownloads and DefaultMaxPrincipalDownloads bound the downloads of
-// produced files the process, and one principal, serve at once.
+// DefaultMaxDownloads, DefaultMaxOrganizationDownloads and
+// DefaultMaxPrincipalDownloads bound the downloads of produced files the
+// process, one organization and one principal serve at once: one
+// organization never takes more than a quarter of the process's.
 const (
-	DefaultMaxDownloads          = 64
-	DefaultMaxPrincipalDownloads = 4
+	DefaultMaxDownloads             = 64
+	DefaultMaxOrganizationDownloads = 16
+	DefaultMaxPrincipalDownloads    = 4
 )
 
 var (
@@ -29,10 +32,14 @@ var (
 	// lasts: 1 GiB at about 70 KB/s. Past it the answer ends; a client
 	// resumes with a Range request on a new link.
 	producedDownloadLifetime = 5 * time.Hour
-	// producedDownloadStall is how long one write of the body may wait for
-	// the client: a client that stops reading is let go. A variable for the
+	// producedDownloadWindow and producedDownloadMinimum are a download's
+	// minimum throughput: each producedDownloadMinimum bytes of the body
+	// leave within producedDownloadWindow of the previous ones, or the
+	// download ends. A client that reads a few hundred bytes a second, or
+	// stops reading, gives its slot back within a minute. Variables for the
 	// tests.
-	producedDownloadStall = 2 * time.Minute
+	producedDownloadWindow  = time.Minute
+	producedDownloadMinimum = int64(64 << 10)
 )
 
 // The produced file security headers (ADR 025 §7): a download never renders
@@ -72,13 +79,16 @@ func (s *Server) serveProducedFile(w http.ResponseWriter, r *http.Request, token
 		failure(w, err)
 		return
 	}
-	release, refused := s.guards.downloads.acquire(principalKey(holder))
+	release, refused := s.guards.downloads.acquire(holder.TenantID, principalKey(holder))
 	if release == nil {
 		s.countLimited(refused)
 		w.Header().Set("Retry-After", "5")
-		if refused == "principal_downloads" {
+		switch refused {
+		case "principal_downloads":
 			problem(w, 429, "too_many_downloads")
-		} else {
+		case "organization_downloads":
+			problem(w, 429, "too_many_organization_downloads")
+		default:
 			problem(w, 503, "download_capacity")
 		}
 		return
@@ -89,8 +99,8 @@ func (s *Server) serveProducedFile(w http.ResponseWriter, r *http.Request, token
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
 	end := time.Now().Add(producedDownloadLifetime)
-	sw := &steadyWriter{ResponseWriter: w, rc: http.NewResponseController(w), end: end}
-	sw.move(time.Now())
+	sw := &steadyWriter{ResponseWriter: w, rc: http.NewResponseController(w), end: end, now: time.Now}
+	sw.mark()
 	go func() {
 		select {
 		case <-s.guards.downloads.ended():
@@ -124,27 +134,38 @@ func (s *Server) serveProducedFile(w http.ResponseWriter, r *http.Request, token
 
 // steadyWriter moves the connection's write deadline as the body leaves: the
 // server's write timeout is sized for short answers (v0.1.0 audit, L-05). A
-// download ends when its client stops reading for producedDownloadStall, or
-// at its end.
+// download ends when its client takes fewer than producedDownloadMinimum
+// bytes in producedDownloadWindow, or at its end.
 type steadyWriter struct {
 	http.ResponseWriter
-	rc  *http.ResponseController
+	rc  interface{ SetWriteDeadline(time.Time) error }
 	end time.Time
+	now func() time.Time
 	// mu orders the moves of the deadline with stop, which another
 	// goroutine calls.
-	mu      sync.Mutex
-	moved   time.Time
+	mu sync.Mutex
+	// marked is when the deadline last moved, and since the bytes written
+	// since then.
+	marked  time.Time
+	since   int64
 	stopped bool
 }
 
-func (w *steadyWriter) move(now time.Time) {
+// mark gives the client producedDownloadWindow from now, up to the end, for
+// its next producedDownloadMinimum bytes.
+func (w *steadyWriter) mark() {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	w.markLocked()
+}
+
+func (w *steadyWriter) markLocked() {
 	if w.stopped {
 		return
 	}
-	w.moved = now
-	deadline := now.Add(producedDownloadStall)
+	now := w.now()
+	w.marked, w.since = now, 0
+	deadline := now.Add(producedDownloadWindow)
 	if deadline.After(w.end) {
 		deadline = w.end
 	}
@@ -159,14 +180,17 @@ func (w *steadyWriter) stop() {
 	_ = w.rc.SetWriteDeadline(time.Now())
 }
 
+// Write moves the deadline once the client took the minimum since the last
+// move, at most once a second: a write alone moves nothing.
 func (w *steadyWriter) Write(b []byte) (int, error) {
+	n, err := w.ResponseWriter.Write(b)
 	w.mu.Lock()
-	due := time.Since(w.moved) >= time.Second
-	w.mu.Unlock()
-	if due {
-		w.move(time.Now())
+	defer w.mu.Unlock()
+	w.since += int64(n)
+	if w.since >= producedDownloadMinimum && w.now().Sub(w.marked) >= time.Second {
+		w.markLocked()
 	}
-	return w.ResponseWriter.Write(b)
+	return n, err
 }
 
 func (w *steadyWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
@@ -193,16 +217,16 @@ func attachmentDisposition(name string) string {
 	return `attachment; filename="` + ascii.String() + `"; filename*=UTF-8''` + encoded.String()
 }
 
-// downloadSlots bounds the downloads of produced files in the process and
-// per principal; past either bound, a download is refused before any
-// database work.
+// downloadSlots bounds the downloads of produced files in the process, per
+// organization and per principal; past any bound, a download is refused
+// before any database work.
 type downloadSlots struct {
-	mu                  sync.Mutex
-	total, perPrincipal int // 0: the defaults
-	active              int
-	principals          map[string]int
-	ending              chan struct{} // closed by EndDownloads
-	endOnce             sync.Once
+	mu                                   sync.Mutex
+	total, perOrganization, perPrincipal int // 0: the defaults
+	active                               int
+	organizations, principals            map[string]int
+	ending                               chan struct{} // closed by EndDownloads
+	endOnce                              sync.Once
 }
 
 // EndDownloads ends the downloads of produced files in progress, for the
@@ -222,43 +246,50 @@ func (d *downloadSlots) ended() chan struct{} {
 	return d.ending
 }
 
-// LimitDownloads sets how many produced files the process, and one
-// principal, may serve at once: from 1 to 1024, and the per-principal bound
-// at most the process's. Call it before serving.
-func (s *Server) LimitDownloads(total, perPrincipal int) error {
-	if total < 1 || total > 1024 || perPrincipal < 1 || perPrincipal > total {
+// LimitDownloads sets how many produced files the process, one
+// organization and one principal may serve at once: from 1 to 1024, each
+// bound at most the one before. Call it before serving.
+func (s *Server) LimitDownloads(total, perOrganization, perPrincipal int) error {
+	if total < 1 || total > 1024 || perOrganization < 1 || perOrganization > total || perPrincipal < 1 || perPrincipal > perOrganization {
 		return controlplane.ErrInput
 	}
 	s.guards.downloads.mu.Lock()
 	defer s.guards.downloads.mu.Unlock()
-	s.guards.downloads.total, s.guards.downloads.perPrincipal = total, perPrincipal
+	s.guards.downloads.total, s.guards.downloads.perOrganization, s.guards.downloads.perPrincipal = total, perOrganization, perPrincipal
 	return nil
 }
 
-// acquire takes a slot for principal, or names the bound that refused.
-func (d *downloadSlots) acquire(principal string) (release func(), refused string) {
+// acquire takes a slot for principal of organization, or names the bound
+// that refused.
+func (d *downloadSlots) acquire(organization, principal string) (release func(), refused string) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	total, perPrincipal := d.total, d.perPrincipal
+	total, perOrganization, perPrincipal := d.total, d.perOrganization, d.perPrincipal
 	if total == 0 {
-		total, perPrincipal = DefaultMaxDownloads, DefaultMaxPrincipalDownloads
+		total, perOrganization, perPrincipal = DefaultMaxDownloads, DefaultMaxOrganizationDownloads, DefaultMaxPrincipalDownloads
 	}
 	switch {
 	case d.principals[principal] >= perPrincipal:
 		return nil, "principal_downloads"
+	case d.organizations[organization] >= perOrganization:
+		return nil, "organization_downloads"
 	case d.active >= total:
 		return nil, "process_downloads"
 	}
 	if d.principals == nil {
-		d.principals = map[string]int{}
+		d.principals, d.organizations = map[string]int{}, map[string]int{}
 	}
 	d.principals[principal]++
+	d.organizations[organization]++
 	d.active++
 	return func() {
 		d.mu.Lock()
 		defer d.mu.Unlock()
 		if d.principals[principal]--; d.principals[principal] == 0 {
 			delete(d.principals, principal)
+		}
+		if d.organizations[organization]--; d.organizations[organization] == 0 {
+			delete(d.organizations, organization)
 		}
 		d.active--
 	}, ""

@@ -7,8 +7,9 @@ const TOKEN = "test-token-conversations"; // gitleaks:allow test fixture, not a 
 const AGENT = `agt_${"b".repeat(32)}`;
 const CONV = "conv_0123456789abcdef0123456789abcdef";
 
-function conversation(id: string, last: string): Conversation {
+function conversation(id: string, last: string, cursor = `c.${Buffer.from(`1764579900000000:${id}`).toString("base64url")}`): Conversation {
   return {
+    cursor,
     conversation_id: id,
     agent_id: AGENT,
     invocation_count: 2,
@@ -74,12 +75,18 @@ describe("conversations", () => {
       for await (const c of capsule.listConversations(AGENT, { pageSize: 2 })) all.push(c.conversation_id);
       assert.deepEqual(all, ["conv-b", "conv-a", "conv-0"]);
       const page = await capsule.listConversationsPage(AGENT, { limit: 2 });
-      assert.equal(page.nextCursor, "conv-a");
+      // The next page starts after the last item's position, not its label
+      // (review R2 #8): a conversation with new activity does not repeat.
+      const cursor = conversation("conv-a", "op_a").cursor;
+      assert.equal(page.nextCursor, cursor);
       assert.deepEqual(server.requests.map((r) => r.url), [
         `/v1/agents/${AGENT}/conversations?limit=2`,
-        `/v1/agents/${AGENT}/conversations?after=conv-a&limit=2`,
+        `/v1/agents/${AGENT}/conversations?after=${cursor}&limit=2`,
         `/v1/agents/${AGENT}/conversations?limit=2`,
       ]);
+      // A label is still accepted as a position.
+      await capsule.listConversationsPage(AGENT, { after: "conv-a", limit: 2 });
+      await capsule.listConversationsPage(AGENT, { after: cursor, limit: 2 });
       assert.ok(server.requests.every((r) => r.headers.authorization === `Bearer ${TOKEN}`));
     } finally {
       await server.close();
@@ -93,6 +100,9 @@ describe("conversations", () => {
         await assert.rejects(capsule.invoke(AGENT, { conversation_id: bad as string, content: [{ type: "text", text: "x" }] }), invalid);
         await assert.rejects(capsule.listInvocationsPage(AGENT, { conversationId: bad as string }), invalid);
         await assert.rejects(capsule.listConversationsPage(AGENT, { after: bad as string }), invalid);
+      }
+      for (const bad of ["c.", "c.a b", `c.${"x".repeat(199)}`, "c.a.b"]) {
+        await assert.rejects(capsule.listConversationsPage(AGENT, { after: bad }), invalid);
       }
       assert.equal(server.requests.length, 0);
     } finally {

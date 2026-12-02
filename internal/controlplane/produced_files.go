@@ -219,8 +219,12 @@ func (t *Transit) DeclareProducedFileFromVM(ctx context.Context, caller VMCaller
 	if err != nil {
 		return out, err
 	}
+	// A purged file counts until a purge pass erased its segments (review
+	// R1 #5): the quota bounds what the organization holds on the host's
+	// disk, however fast its files are purged.
 	var used int64
-	if err = tx.QueryRow(ctx, `SELECT coalesce(sum(size_bytes),0) FROM produced_files WHERE tenant_id=$1 AND status<>'purged'`, tenant).Scan(&used); err != nil {
+	if err = tx.QueryRow(ctx, `SELECT (SELECT coalesce(sum(size_bytes),0) FROM produced_files WHERE tenant_id=$1 AND status<>'purged')
+            + (SELECT coalesce(sum(size_bytes),0) FROM produced_files WHERE tenant_id=$1 AND status='purged' AND NOT erased)`, tenant).Scan(&used); err != nil {
 		return out, err
 	}
 	if used+in.Size > limit {
@@ -580,7 +584,7 @@ func (c *AgentCatalog) OpenProducedFile(ctx context.Context, p Principal, id str
 	if err = commit(ctx, tx); err != nil {
 		return nil, err
 	}
-	return &ProducedFileReader{ctx: ctx, catalog: c, principal: p, file: f, current: -1, hash: sha256.New()}, nil
+	return &ProducedFileReader{ctx: ctx, catalog: c, principal: p, file: f, current: -1, hash: sha256.New(), commitRead: commit}, nil
 }
 
 // notFoundUnlessFault turns every refusal into ErrNotFound: a reader learns
@@ -610,6 +614,8 @@ type ProducedFileReader struct {
 	hash   hash.Hash
 	hashed int
 	closed bool
+	// commitRead ends each segment's transaction: commit, or a test's.
+	commitRead func(context.Context, pgx.Tx) error
 }
 
 // File is the file's metadata.
@@ -673,11 +679,11 @@ func (r *ProducedFileReader) load(index int) error {
 		return err
 	}
 	defer rollback(tx)
-	if r.moved || r.unchecked >= producedRecheckSegments {
+	checked := r.moved || r.unchecked >= producedRecheckSegments
+	if checked {
 		if _, err = producedFileForReader(r.ctx, tx, r.principal, r.file.ID); err != nil {
 			return notFoundUnlessFault(err)
 		}
-		r.moved, r.unchecked = false, 0
 	}
 	var sealed []byte
 	err = tx.QueryRow(r.ctx, `SELECT s.ciphertext FROM produced_file_segments s JOIN produced_files f ON f.id=s.file_id
@@ -705,21 +711,28 @@ func (r *ProducedFileReader) load(index int) error {
 		r.current = -1
 		return ErrTransitPayload
 	}
+	if err = r.commitRead(r.ctx, tx); err != nil {
+		clear(plain)
+		r.current = -1
+		return err
+	}
+	// The reader's state moves only with a committed read (review R1 #6):
+	// a segment read again after a failed commit is hashed once.
+	if checked {
+		r.moved, r.unchecked = false, 0
+	}
 	if r.hash != nil && index == r.hashed {
 		_, _ = r.hash.Write(plain)
 		r.hashed++
 		if r.hashed == r.file.segments && hex.EncodeToString(r.hash.Sum(nil)) != r.file.SHA256 {
+			// The reader reads nothing more: a read again would no longer
+			// be in order, and would skip the check.
 			clear(plain)
-			r.current = -1
+			r.current, r.closed = -1, true
 			return ErrTransitPayload
 		}
 	} else {
 		r.hash = nil // not read in order from the start: each segment is still authenticated
-	}
-	if err = commit(r.ctx, tx); err != nil {
-		clear(plain)
-		r.current = -1
-		return err
 	}
 	r.segment, r.current = plain, index
 	r.unchecked++

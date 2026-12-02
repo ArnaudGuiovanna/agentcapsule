@@ -491,7 +491,7 @@ func (a *Accounts) SyncActivation(ctx context.Context, p Principal, appID, id, k
 		return APIReceipt{}, err
 	}
 	out, err := a.withTenantReceipt(ctx, tx, p, "activation.sync/"+id, key, in, func() (int, any, error) {
-		return a.memberEvent(ctx, tx, p, appID, v, pol, in, "application.member_updated")
+		return a.memberEvent(ctx, tx, p, appID, v, pol, in, "application.member_updated", false)
 	})
 	if err != nil {
 		return APIReceipt{}, err
@@ -504,7 +504,8 @@ func (a *Accounts) SyncActivation(ctx context.Context, p Principal, appID, id, k
 // when it is new: the backend's and an administrator's (SyncActivation), a
 // manager's (ADR 027). A lower version, or the same version with another
 // event, is stale (ErrTransition); the same event again changes nothing.
-func (a *Accounts) memberEvent(ctx context.Context, tx pgx.Tx, p Principal, appID string, v Activation, pol AssignmentPolicy, in MemberEvent, action string) (int, any, error) {
+// With hideWork, the answer leaves out admitted_work.
+func (a *Accounts) memberEvent(ctx context.Context, tx pgx.Tx, p Principal, appID string, v Activation, pol AssignmentPolicy, in MemberEvent, action string, hideWork bool) (int, any, error) {
 	if in.Version < v.Version || in.Version == v.Version && in != v.MemberEvent || v.Disabled && !in.Disabled {
 		return 0, nil, ErrTransition
 	}
@@ -563,7 +564,11 @@ func (a *Accounts) memberEvent(ctx context.Context, tx pgx.Tx, p Principal, appI
 	if err := activationState(ctx, tx, p.TenantID, &v, pol); err != nil {
 		return 0, nil, err
 	}
-	body, err := revoked.body(v)
+	var answer any = v
+	if hideWork {
+		answer = managedTransferAnswer{Activation: v}
+	}
+	body, err := revoked.body(answer)
 	return 200, body, err
 }
 

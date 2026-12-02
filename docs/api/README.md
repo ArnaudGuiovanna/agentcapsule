@@ -111,7 +111,7 @@ One caller must not starve the others:
 | One organization's requests, all its principals together | 1,000 at once, then 100 a second | `-organization-burst`, `-organization-rate` | `429 organization_rate_limited` |
 | Failed authentications of one source address (an IPv4 address, or an IPv6 /64) | 60 a minute | `-authentication-failures-per-minute` | `429 authentication_rate_limited` |
 | Attachment bodies read at once, in the process and per principal | 16, and 2 | `-max-uploads`, `-max-principal-uploads` | `503 upload_capacity`, `429 too_many_uploads` |
-| Downloads of files agents returned, at once, in the process and per principal (v0.1.22) | 64, and 4 | `-max-downloads`, `-max-principal-downloads` | `503 download_capacity`, `429 too_many_downloads` ([produced files](agents-assignments.md#produced-files)) |
+| Downloads of files agents returned, at once, in the process, per organization and per principal (v0.1.22); a download that takes less than 64 KiB in a minute ends | 64, 16 and 4 | `-max-downloads`, `-max-organization-downloads`, `-max-principal-downloads` | `503 download_capacity`, `429 too_many_organization_downloads`, `429 too_many_downloads` ([produced files](agents-assignments.md#produced-files)) |
 | Event subscriptions per principal and per organization | 32, and 200, under `-max-event-streams` (1,000) | `-max-principal-event-streams`, `-max-organization-event-streams` | `429 too_many_principal_streams`, `429 too_many_organization_streams` ([ADR 022](../adr/022-native-streaming.md#changes-after-the-v010-audit)) |
 
 - Each request limit is a token bucket. A refusal carries `Retry-After`: the

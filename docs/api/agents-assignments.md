@@ -255,12 +255,16 @@ conversations, for example the chats of an application, on every device.
     "invocation_count":3,
     "first_invocation_id":"op_...","first_invocation_at":"2026-12-01T09:12:03Z",
     "last_invocation_id":"op_...","last_invocation_at":"2026-12-01T09:20:41Z",
-    "last_state":"completed"}]}
+    "last_state":"completed","cursor":"c.MTc2NDU4MDg0MTAwMDAwMDpjb252XzdkMWYz..."}]}
   ```
 
-  Pass the last item's `conversation_id` as `after` for the next page: it
-  holds the conversations last active before that one. A label the caller has
-  not used gives an empty page. `limit` is 1 to 200 (100 by default).
+  Pass the last item's `cursor` as `after` for the next page: it holds the
+  conversations last active before that position, even when that
+  conversation got new activity in between. The cursor is opaque. A
+  `conversation_id` is still accepted as `after`, for the position of that
+  conversation's current last invocation, so a page after a conversation
+  that got new activity repeats conversations; a label the caller has not
+  used gives an empty page. `limit` is 1 to 200 (100 by default).
 - **No title.** A title is content, so the platform stores none. An
   application derives one from an invocation it may read, such as the first
   one's result, and keeps it.
@@ -493,6 +497,14 @@ Idempotency-Key: ...
 then `POST /v1/agents/{id}/invocations` with `"attachments": ["att_..."]` (at
 most 8).
 
+The name has at most 200 bytes, no `/`, `\` or control character, and is not
+`.` or `..`. Since v0.1.22, a new name also has no character that changes how
+it shows (bidi controls, zero-width characters, line and paragraph
+separators), does not end with a dot or a space, and is not a Windows device
+name (`CON`, `PRN`, `AUX`, `NUL`, `COM1` to `COM9`, `LPT1` to `LPT9`, with or
+without an extension): 400 `invalid_request`. Names stored before stay
+readable.
+
 | Route | Scope | Condition |
 |---|---|---|
 | `POST /v1/agents/{id}/attachments` | `agent:invoke` | `invoke` assignment (like the invocation) |
@@ -627,14 +639,17 @@ GET  /v1/downloads/dl_...      (no Authorization header; Range allowed)
   credential's own expiry does not: a person's access token often lasts a
   few minutes, a large file longer. A service token's expiry, kept in the
   database, does end it.
-- **Bounds.** A download lasts at most 5 hours (1 GiB at about 70 KB/s),
-  one whose client reads nothing for 2 minutes is let go, and a restart of
-  the API ends the downloads in progress: resume with `Range` on a new
-  link. The API serves 64 downloads at once
-  (`-max-downloads`, `503 download_capacity`) and 4 per principal
-  (`-max-principal-downloads`, `429 too_many_downloads`), with
-  `Retry-After`. A download counts against the request limits of the
-  principal that minted its link, once per request.
+- **Bounds.** A download lasts at most 5 hours (1 GiB at about 70 KB/s).
+  Its client takes at least 64 KiB in each minute: one that reads less,
+  or nothing, is let go. A restart of the API ends the downloads in
+  progress. In each case, resume with `Range` on a new link. The API
+  serves 64 downloads at once (`-max-downloads`,
+  `503 download_capacity`), 16 per organization
+  (`-max-organization-downloads`, `429 too_many_organization_downloads`)
+  and 4 per principal (`-max-principal-downloads`,
+  `429 too_many_downloads`), with `Retry-After`. A download counts against
+  the request limits of the principal that minted its link, once per
+  request.
 - **In a browser.** Mint the link when the person clicks, then open its
   URL as a navigation: an `<a href download>` or `window.location`. The
   browser saves the file under its name and shows the progress; no token,
@@ -643,8 +658,9 @@ GET  /v1/downloads/dl_...      (no Authorization header; Range allowed)
   link: `Content-Disposition` and `X-Content-SHA256` are exposed.
 - **Storage.** The organization's files count against
   `max_produced_file_bytes` (`POST /v1/queue/limits`, scope `quota:manage`,
-  default 10 GiB, 1 MiB to 1 TiB), shown by `GET /v1/queue`. A file past it
-  is not returned, and the answer says so.
+  default 10 GiB, 1 MiB to 1 TiB), shown by `GET /v1/queue`. A purged file
+  counts until the worker erased its segments, usually within minutes. A
+  file past it is not returned, and the answer says so.
 - **CLI and SDK.** `agentcapsule invocation files ID`, `agentcapsule
   invocation download ID FILE_ID --output-file PATH` ([cli.md](../cli.md));
   `listInvocationFiles` and `createFileLink` in the TypeScript SDK.
@@ -883,6 +899,7 @@ the requests their invocations sent.
 | `GET /v1/sent-requests/{id}/activity` | the same | the request's state and the recipient's steps **without paths**; never the journal |
 | `POST /v1/sent-requests/{id}/share-brief` | the same | shares the brief with the recipient's owner; 409 `invalid_transition` without a brief. Audited `agent.request_brief_shared` |
 | `POST /v1/invocations/{id}/share-request-briefs` | the invocation's requester with `read_content` on its agent now | shares the briefs of every request the invocation's mandate sends, before or after. Audited `agent.request_briefs_shared` |
+| `POST /v1/agents/{id}/invocations` with `"share_request_briefs": true` | an invoker with `read_content` on the agent now and `agent:content:read` (else 403, and no task starts) | creates the invocation and shares its requests' briefs in one admission, under one idempotency key. Audited `agent.request_briefs_shared` |
 
 - **Sharing** is the requester's explicit decision and cannot be withdrawn.
   Both share routes take an empty body and an idempotency key. Nobody else
@@ -904,9 +921,18 @@ the requests their invocations sent.
   again with the last `seq` as `after`, at most once a second. The steps of
   an invocation's own run are on its event stream (`step` events).
 - **Retention.** The brief goes with the request's content
-  ([ADR 007](../adr/007-delivery-closure-and-priority.md)); shares, steps
-  and the journal with the request's record. They are readable only while
-  the recipient agent is live.
+  ([ADR 007](../adr/007-delivery-closure-and-priority.md)); shares with the
+  request's record. Steps and the journal go 90 days after the request's
+  deadline (the finished-record retention), even when an audit event keeps
+  the request's record. They are readable only while the recipient agent is
+  live, on both sides: once it is deleted, `steps` is 0 on the sent views
+  and the sent activity has no step.
+- **Bounds on the host.** A recipient's VM reports a request's activity at
+  most once every 500 ms, in bursts of 20; past it the call is refused
+  (`rate_limited`) and the adapter calls again later. A run's journal is
+  written at most 4 times. An invocation's `tool.<tool>` step frames name a
+  tool of the list above, and carry a label only for a file tool, with the
+  path rule; another frame is refused (`invalid`).
 - **Others.** A role or an assignee that sees the agent without
   `read_content` gets 403 on the received routes; anyone who cannot see it,
   404. Any request the caller's invocations did not send is 404 on the sent

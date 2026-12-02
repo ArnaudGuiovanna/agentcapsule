@@ -898,7 +898,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description A manager moves a member of a managed team to another team they manage, which the activation's policy allows: the backend's versioned team event, audited as application.member_transferred. Requires managed-member:manage. Send the activation's next version (listManagedMembers gives it); a stale version answers 409. The member must not be the caller nor a manager of the application (403). An activation outside the managed teams answers 404; a destination outside them 403. */
+        /** @description A manager moves a member of a managed team to another team they manage, which the activation's policy allows: the backend's versioned team event, audited as application.member_transferred. Requires managed-member:manage. Send the activation's next version (listManagedMembers gives it); a stale version, or the member's current team, answers 409. The member must not be the caller nor a manager of the application (403). An activation outside the managed teams answers 404, so does an event with a new key once the member left them; a destination outside them 403. The answer has no admitted_work. */
         post: operations["transferManagedMember"];
         delete?: never;
         options?: never;
@@ -915,7 +915,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description A manager records the departure of a member of a managed team: the backend's departure event, audited as application.member_disabled. The member's organization membership and team memberships end, their tokens get 401, and they cannot be activated again; admitted work continues under its admission contract. Requires managed-member:manage. Send the activation's next version; a stale version answers 409. The member must not be the caller nor a manager of the application (403). An activation outside the managed teams answers 404. */
+        /** @description A manager records the departure of a member of a managed team: the backend's departure event, audited as application.member_disabled. The member's organization membership and team memberships end, their tokens get 401, and they cannot be activated again; admitted work continues under its admission contract, and admitted_work counts it. Requires managed-member:manage. Send the activation's next version; a stale version answers 409. The member must not be the caller nor a manager of the application (403). An activation outside the managed teams answers 404, so does an event with a new key once the member left them. */
         post: operations["disableManagedMember"];
         delete?: never;
         options?: never;
@@ -2813,7 +2813,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Serves what a temporary link opens, without an Authorization header. The link is sealed by the platform: it names one resource and carries the credential that minted it, narrowed to agent:content:read, and shows neither. Each download checks that credential, the membership, the assignment and the resource again, as a read with the bearer would; a revocation closes the link at once. An expired, changed or revoked link, or a resource no longer stored, is the same 404. The request log records the route pattern, never the link. Since v0.1.22, a file an agent returned (ADR 025) is streamed: one range per request (Range, If-Range with the ETag; several ranges are ignored and the file comes whole), Accept-Ranges bytes, an ETag from its digest, Content-Security-Policy default-src 'none'; sandbox, and active content (HTML, XHTML, SVG, XML, JavaScript, CSS) served as application/octet-stream. Its rights are checked again every 8 MiB and after each seek: a revoked credential, member or assignment ends the answer early, a body shorter than its Content-Length. The credential's own expiry does not end a download in progress; a download lasts at most 5 hours, and a client that reads nothing for 2 minutes is let go: resume with Range on a new link. */
+        /** @description Serves what a temporary link opens, without an Authorization header. The link is sealed by the platform: it names one resource and carries the credential that minted it, narrowed to agent:content:read, and shows neither. Each download checks that credential, the membership, the assignment and the resource again, as a read with the bearer would; a revocation closes the link at once. An expired, changed or revoked link, or a resource no longer stored, is the same 404. The request log records the route pattern, never the link. Since v0.1.22, a file an agent returned (ADR 025) is streamed: one range per request (Range, If-Range with the ETag; several ranges are ignored and the file comes whole), Accept-Ranges bytes, an ETag from its digest, Content-Security-Policy default-src 'none'; sandbox, and active content (HTML, XHTML, SVG, XML, JavaScript, CSS) served as application/octet-stream. Its rights are checked again every 8 MiB and after each seek: a revoked credential, member or assignment ends the answer early, a body shorter than its Content-Length. The credential's own expiry does not end a download in progress; a download lasts at most 5 hours, and a client that takes less than 64 KiB in a minute is let go: resume with Range on a new link. */
         get: operations["openDownload"];
         put?: never;
         post?: never;
@@ -3405,7 +3405,8 @@ export interface components {
             agents: {
                 [key: string]: string;
             };
-            admitted_work: {
+            /** @description The member's pending and running invocations. Absent from a manager's transfer (v0.1.22); every other answer has it. */
+            admitted_work?: {
                 pending: number;
                 running: number;
             };
@@ -3772,6 +3773,8 @@ export interface components {
             work_timeout_seconds?: number;
             /** @description Since v0.1.22. A label that groups the requester's invocations into a conversation (GET /v1/agents/{id}/conversations). Metadata, not content: only the requester sees it, and the agent does not receive it. Part of the request for idempotency: another label with the same key answers 422. An older server refuses the field (400). */
             conversation_id?: string;
+            /** @description Since v0.1.22. true shares, with the invocation's creation, the brief of every request its agent sends to another agent with each recipient's owner (ADR 026), as POST /v1/invocations/{id}/share-request-briefs does: one admission, never a task without its share. Needs agent:content:read and read_content on the agent (else 403, and no task starts). Audited agent.request_briefs_shared. Part of the request for idempotency. An older server refuses the field (400). */
+            share_request_briefs?: boolean;
         };
         QueueLimits: {
             max_pending_per_agent: number;
@@ -3783,7 +3786,7 @@ export interface components {
             max_peer_wakes_per_hour?: number;
             /**
              * Format: int64
-             * @description Since v0.1.22. Bytes of the files its agents returned (ADR 025) the organization may hold, purged files aside (1 MiB to 1 TiB; 0 or absent = 10 GiB). An agent's file past it is not returned, and its answer says so. An older server ignores the field.
+             * @description Since v0.1.22. Bytes of the files its agents returned (ADR 025) the organization may hold, purged files aside once their segments are erased (1 MiB to 1 TiB; 0 or absent = 10 GiB). An agent's file past it is not returned, and its answer says so. An older server ignores the field.
              * @example 10737418240
              */
             max_produced_file_bytes?: number;
@@ -4061,7 +4064,7 @@ export interface components {
         ProducedFile: {
             id: string;
             invocation_id: string;
-            /** @description The name the agent gave it: 1 to 200 bytes of UTF-8, without slash, backslash or control character. Show it as text, never as markup. */
+            /** @description The name the agent gave it: 1 to 200 bytes of UTF-8, without slash, backslash, control, format (bidi, zero-width) or line-separator character, not ending with a dot or a space, and not a Windows device name (CON, PRN, AUX, NUL, COM1 to COM9, LPT1 to LPT9). Show it as text, never as markup. */
             name: string;
             /** @description The platform's, from the name's extension; application/octet-stream when unknown. The agent does not choose it. A download serves active content (HTML, XHTML, SVG, XML, JavaScript, CSS) as application/octet-stream. */
             media_type: string;
@@ -4595,8 +4598,10 @@ export interface components {
             /** Format: date-time */
             last_invocation_at: string;
             last_state: components["schemas"]["InvocationState"];
+            /** @description The position after this conversation in the list, opaque: pass it as after for the next page. */
+            cursor: string;
         };
-        /** @description A page; the next one starts after the last item's conversation_id. */
+        /** @description A page; the next one starts after the last item's cursor. */
         ConversationPage: {
             items: components["schemas"]["Conversation"][];
         };
@@ -8965,7 +8970,7 @@ export interface operations {
     listAgentConversations: {
         parameters: {
             query?: {
-                /** @description The previous page's last conversation_id. The page then holds the conversations last active before that one; a label the caller has not used gives an empty page. */
+                /** @description The previous page's last cursor. The page then holds the conversations last active before that position, even if that conversation got new activity since. A conversation_id is still accepted, for the position of its current last invocation; a label the caller has not used gives an empty page. */
                 after?: string;
                 limit?: number;
             };
@@ -9739,7 +9744,7 @@ export interface operations {
             header: {
                 /** @description The same identity, route, key and input replay the first response for 24 hours. With the authority service, each receipt is encrypted with the daily key of its day (ADR 006 §7): a request whose day's key the service does not give answers 503 authority_unavailable before it runs; a replay whose day's key is gone answers 409 idempotency_receipt_unreadable, and the request does not run again. */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
-                /** @description File name in percent-encoded UTF-8. Must not contain `/`, `\` or control characters, and must not be `.` or `..`. At most 200 bytes once decoded. */
+                /** @description File name in percent-encoded UTF-8. Must not contain `/`, `\` or control characters, and must not be `.` or `..`. At most 200 bytes once decoded. Since v0.1.22, a new name also has no format character (bidi controls, zero-width characters), no line or paragraph separator, no trailing dot or space, and is not a Windows device name (CON, PRN, AUX, NUL, COM1-9, LPT1-9, with or without an extension). */
                 "X-Attachment-Name": string;
                 /** @description Expected digest. A received file that differs is rejected (400) and not stored. */
                 "X-Content-SHA256"?: string;

@@ -83,12 +83,16 @@ describe("requests between agents (ADR 026)", () => {
       assert.equal((await capsule.shareRequestBriefs(INV)).share_request_briefs, true);
       assert.ok(server.requests[1]?.headers["idempotency-key"]);
       server.requests.length = 0;
-      const inv = await capsule.invokeSharingRequestBriefs(AGENT, "Ask the finance agent.");
+      // One request: the task and the share are admitted together, or
+      // neither (review R3 #8), with one idempotency key.
+      const inv = await capsule.invokeSharingRequestBriefs(AGENT, "Ask the finance agent.", { idempotencyKey: "start-1" });
       assert.equal(inv.id, INV);
-      assert.deepEqual(server.requests.map((r) => `${r.method} ${r.url}`), [
-        `POST /v1/agents/${AGENT}/invocations`,
-        `POST /v1/invocations/${INV}/share-request-briefs`,
-      ]);
+      assert.deepEqual(server.requests.map((r) => `${r.method} ${r.url}`), [`POST /v1/agents/${AGENT}/invocations`]);
+      assert.deepEqual(JSON.parse(server.requests[0]!.body), { content: [{ type: "text", text: "Ask the finance agent." }], share_request_briefs: true });
+      assert.equal(server.requests[0]!.headers["idempotency-key"], "start-1");
+      server.requests.length = 0;
+      await capsule.invokeSharingRequestBriefs(AGENT, { content: [{ type: "text", text: "Again." }], conversation_id: "conv-1" });
+      assert.deepEqual(JSON.parse(server.requests[0]!.body), { content: [{ type: "text", text: "Again." }], conversation_id: "conv-1", share_request_briefs: true });
     } finally {
       await server.close();
     }
@@ -101,6 +105,8 @@ describe("requests between agents (ADR 026)", () => {
       await assert.rejects(capsule.getSentRequest(REQ), FeatureUnavailableError);
       await assert.rejects(capsule.shareRequestBrief(REQ), FeatureUnavailableError);
       await assert.rejects(capsule.getReceivedRequestActivity(AGENT, REQ), FeatureUnavailableError);
+      // No task starts without its share on a release that cannot share.
+      await assert.rejects(capsule.invokeSharingRequestBriefs(AGENT, "Ask."), FeatureUnavailableError);
       assert.equal(server.requests.length, 0);
     } finally {
       await server.close();

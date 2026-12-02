@@ -68,3 +68,12 @@ func TestModelBridgeIsUnavailableUntilEnabled(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// A request's activity calls past the host's rate (ADR 026 §7, review R3
+// #5) cross as rate_limited, which capsule-adapter retries later.
+func TestActivityRateCrossesAsRateLimited(t *testing.T) {
+	var pe *capsuleprotocol.PlatformError
+	if got := platformError(controlplane.ErrRateLimited); !errors.As(got, &pe) || pe.Code != "rate_limited" {
+		t.Fatal(got)
+	}
+}

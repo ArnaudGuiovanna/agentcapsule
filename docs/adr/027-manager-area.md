@@ -151,15 +151,19 @@ membership or an activation applies to the next request.
 | An activation outside the managed teams, of another application, or that does not exist | 404 |
 
 No route returns content: no invocation, result, file, prompt or count of a
-member's work in the views (D-02 unchanged).
+member's work in the views (D-02 unchanged). Of the actions, only a
+departure's answer counts the member's admitted work (§6).
 
 ### 6. Actions
 
 Both actions are events of the activation, on the backend's path: the same
 version rule (a lower version, or the same version with another event,
-answers 409; the same event again answers 200 without change), the same
-`admitted_work` counts and `revocations` in the answer, the same rule that a
-departed member is never reactivated. The backend and the managers share
+answers 409; the same event again answers 200 without change, while the
+member is in a managed team), the same `revocations` in the answer, the
+same rule that a departed member is never reactivated. A departure's answer
+has the `admitted_work` counts, which the manager needs to know what still
+runs; a transfer's answer has none (review R2 #7): otherwise a manager could
+read a member's work at any time with transfers. The backend and the managers share
 the activation's version: read it (the members view gives it), then send
 the next one. Each mutation needs an `Idempotency-Key`. The receipt
 namespace is the manager's principal and the route; a key reused with
@@ -177,11 +181,17 @@ event then also requires:
   as for the backend;
 - for a transfer, the destination is a team the caller manages, so an
   active one, and one of the allowed teams of the activation's own policy
-  (else 403).
+  (else 403);
+- for a transfer, the destination is not the member's current team (else
+  409): such an event would only bump the version, which makes the
+  backend's next event fail (review R2 #7).
 
 A manager cannot take a member out of a team without a destination: the
 member would leave the manager's view. A replay of the manager's own
-receipt still answers after the member moved or departed.
+receipt still answers after the member moved or departed. An event with a
+new key does not: once the member left the managed teams, by a departure or
+a move of the backend, it answers 404, the same event included, as for any
+activation outside them (review R2 #12).
 
 `disable` is the member's departure, as for the backend: their membership of
 the organization ends with all their team memberships, their tokens get 401,
@@ -246,6 +256,11 @@ client the same way, or a manager's sign-in that asks for them fails there.
 - [ADR 001](001-organization-identity.md) "Changes for the SDK APP": the
   ceiling of an application's token is nine scopes, of which three serve
   only the manager routes.
+- Review R2 (before the v0.1.22 release): a transfer to the member's
+  current team answers 409, a transfer's answer has no `admitted_work`, an
+  event with a new key for a member who left the managed teams answers 404
+  (§6), and a token without the scope or of another application is refused
+  before the organization's exclusive lock.
 
 ## Consequences
 

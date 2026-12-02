@@ -66,9 +66,12 @@ ways, both explicit:
 
 - per request: `POST /v1/sent-requests/{id}/share-brief`;
 - per invocation: `POST /v1/invocations/{id}/share-request-briefs`, for every
-  request sent under that invocation's mandate, already sent or later. The
-  SDK's `invokeSharingRequestBriefs` starts a task and shares its briefs at
-  once, so that a person decides it when they start the task.
+  request sent under that invocation's mandate, already sent or later; or
+  `"share_request_briefs": true` on the invocation's creation, so that a
+  person decides it when they start the task. The creation and the share are
+  then one admission under one idempotency key: a retry never starts a second
+  task, and no task runs unshared (review R3 #8). The SDK's
+  `invokeSharingRequestBriefs` sends it.
 
 Default: not shared. Sharing cannot be withdrawn: a shared brief may already
 have been read. Each share is audited (`agent.request_brief_shared` with the
@@ -204,15 +207,22 @@ B's workspace.
 | What | Kept |
 |---|---|
 | Brief | with the request's content: purged with it ([ADR 007](007-delivery-closure-and-priority.md) §7), revoked with it when a party is deleted |
-| Share records, steps, journal | with the request's record: deleted with it by the finished-record retention (default 90 days after its deadline; `ON DELETE CASCADE`) |
+| Share records | with the request's record: deleted with it by the finished-record retention (default 90 days after its deadline; `ON DELETE CASCADE`) |
+| Steps, journal | 90 days after the request's deadline (the finished-record retention), even when an audit event keeps the request's record (review R3 #1): the worker deletes them on their own |
 | Per-invocation share | with the invocation's record |
 | Invocation steps | on the output stream: 10 minutes after the outcome ([ADR 022](022-native-streaming.md), D-S4) |
 
 Steps and journals are metadata, stored in clear like the names of
 attachments: a step's path and a journal's paths are what the recipient's
 owner reads, not the requester's content. They are readable only while the
-recipient agent is live. Neither is ever logged, traced or counted by name:
-traces carry the call (`request_activity`) and its outcome only.
+recipient agent is live, on both sides: once it is deleted, the requester's
+views count no step and the activity route gives none. Neither is ever
+logged, traced or counted by name: traces carry the call (`request_activity`)
+and its outcome only.
+
+An audit event that names a request (its acceptance or decline, a share of
+its brief) keeps the request's record, metadata only, as long as the audit
+keeps the event ([worker.md](../worker.md)).
 
 ### 6. The guest protocol
 
@@ -242,9 +252,10 @@ after the run.
 |---|---|
 | Brief | 500 characters, 2,000 bytes |
 | Steps per activity call | 50 |
-| Activity calls | at most one a second per run (adapter) |
+| Activity calls | at most one a second per run (adapter); on the host, one every 500 ms per request in bursts of 20, refused past it (`rate_limited`) before the agent's lock (review R3 #5) |
+| Journals | one per run; the same run's written at most 4 times, a later write changing nothing |
 | Steps per request | 1,000 stored, the rest refused (`steps_truncated`) |
-| Step frames per invocation run | 512 (adapter) |
+| Step frames per invocation run | 512 (adapter); on the host, a `tool.<tool>` frame names a tool of the list, and a label only for a file tool, with the path rule (review R3 #12) |
 | Reader lines | 1 KiB each, 1,000 per run read |
 | Journal | 200 changes listed; snapshots of 10,000 entries, depth 32 |
 | Lists | `limit` 1 to 100 (default 100); steps 1 to 1,000 (default 1,000) |
@@ -262,6 +273,17 @@ after the run.
   reply.
 - A live view polls the activity routes with `after`; there is no push for
   requests. One call a second per open view is enough.
+
+## Changes after the review (R3)
+
+Before the v0.1.22 release: steps and journals go with the retention even
+when an audit event keeps their request (§5); the requester reads steps only
+while the recipient is live (§5); the lists read shared briefs without
+locking their content; the host bounds activity calls and journal writes
+(§7) and checks the tool step frames of invocations (§2, §7); an invocation
+shares its requests' briefs at its creation (§1). Migration 0091
+(`request_activity_bounds`) adds `request_activity.journal_writes` and
+`call_tat`, and lets the worker delete activity rows.
 
 ## Not decided here
 

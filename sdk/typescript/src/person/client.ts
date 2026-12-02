@@ -147,6 +147,8 @@ const PROOF = /^[!-~]{1,512}$/;
 const REQUESTS_SINCE = "v0.1.22";
 /** A conversation label (`conversation_id`): 1 to 64 ASCII letters, digits, _ and -. */
 const CONVERSATION = /^[A-Za-z0-9_-]{1,64}$/;
+/** A position in the conversation list (a conversation's `cursor`): opaque. */
+const CONVERSATION_CURSOR = /^c\.[A-Za-z0-9_-]{1,198}$/;
 /** The release that first serves conversation labels and lists (`x-since` of listAgentConversations). */
 const CONVERSATIONS_SINCE = "v0.1.22";
 const DIGEST = /^[0-9a-fA-F]{64}$/;
@@ -177,6 +179,12 @@ export function newConversationId(): string {
 function checkConversation(value: unknown, name: string): string {
   if (typeof value !== "string" || !CONVERSATION.test(value)) throw argument(`${name} is 1 to 64 ASCII letters, digits, _ and -`);
   return value;
+}
+
+/** The conversation list's `after`: a conversation's `cursor`, or a label as before. */
+function checkConversationAfter(value: unknown): string {
+  if (typeof value === "string" && CONVERSATION_CURSOR.test(value)) return value;
+  return checkConversation(value, "after");
 }
 
 /** Only what a caller may set on a request: never its method or path. */
@@ -249,9 +257,19 @@ function invocationBody(input: string | InvocationInput): Record<string, unknown
   return body;
 }
 
+/** A Windows device name, with or without an extension: CON, PRN, AUX, NUL, COM1-9, LPT1-9. */
+const DEVICE_NAME = /^(con|prn|aux|nul|com[1-9]|lpt[1-9]) *(\.|$)/i;
+
+/**
+ * A new file's name, as the server checks it (v0.1.22): no character that
+ * changes how the name shows (controls, format characters such as bidi
+ * overrides and zero-width characters, line and paragraph separators), no
+ * trailing dot or space, no Windows device name.
+ */
 function checkAttachmentName(name: unknown): string {
-  if (typeof name !== "string" || name === "" || name === "." || name === ".." || /[/\\\u0000-\u001f\u007f-\u009f]/.test(name) || new TextEncoder().encode(name).length > 200) {
-    throw argument("an attachment name is 1 to 200 bytes of UTF-8, without slash, backslash or control character, and not . or ..");
+  if (typeof name !== "string" || name === "" || name === "." || name === ".." || /[/\\\p{Cc}\p{Cf}\u2028\u2029]/u.test(name) ||
+    /[. ]$/.test(name) || DEVICE_NAME.test(name) || new TextEncoder().encode(name).length > 200) {
+    throw argument("an attachment name is 1 to 200 bytes of UTF-8, without slash, backslash, control or format character, not . or .., not ending with a dot or a space, and not a Windows device name");
   }
   return name;
 }
@@ -383,13 +401,17 @@ export class AgentCapsule extends BaseClient {
    * only: derive a title from an invocation the person may read.
    */
   listConversations(agentId: string, options?: ListOptions): AsyncIterableIterator<Conversation> {
-    if (options?.after !== undefined) checkConversation(options.after, "after");
+    if (options?.after !== undefined) checkConversationAfter(options.after);
     return this.#list<Conversation>(apiPath`/v1/agents/${agentId}/conversations`, {}, options, conversationCursor, CONVERSATIONS_SINCE);
   }
 
-  /** GET /v1/agents/{id}/conversations: one page; `nextCursor` is the last item's `conversation_id`. */
+  /**
+   * GET /v1/agents/{id}/conversations: one page; `nextCursor` is the last
+   * item's `cursor`, a position that stays valid when that conversation gets
+   * new activity. A `conversation_id` is still accepted as `after`.
+   */
   async listConversationsPage(agentId: string, page?: PageOptions, control?: RequestControl): Promise<Page<Conversation>> {
-    if (page?.after !== undefined) checkConversation(page.after, "after");
+    if (page?.after !== undefined) checkConversationAfter(page.after);
     return this.#page<Conversation>(apiPath`/v1/agents/${agentId}/conversations`, {}, page, control, conversationCursor, CONVERSATIONS_SINCE);
   }
 
@@ -670,8 +692,10 @@ export class AgentCapsule extends BaseClient {
    * POST /v1/applications/{id}/activations/{aid}/transfer: moves a member of
    * a managed team to another team the person manages. Send the
    * activation's next `version`; 409 when another event came first: read
-   * the members again. Never the person themself or another manager (403).
-   * Needs `managed-member:manage`.
+   * the members again. A transfer to the member's current team is 409 too
+   * (since v0.1.22's review). Never the person themself or another manager
+   * (403). The answer has no `admitted_work`: only a departure counts the
+   * member's work. Needs `managed-member:manage`.
    */
   async transferMember(activationId: string, input: ManagedTransferInput, options?: AppMutationControl): Promise<Activation> {
     const version = checkVersion(input?.version);
@@ -807,13 +831,19 @@ export class AgentCapsule extends BaseClient {
 
   /**
    * Starts a task whose requests to other agents show their brief to each
-   * recipient's owner: invoke, then shareRequestBriefs. A brief is shared
+   * recipient's owner: POST /v1/agents/{id}/invocations with
+   * `share_request_briefs: true` (v0.1.22 and later). The task and its share
+   * are admitted together, or neither, under one idempotency key: a retry
+   * never starts a second task, and no task runs unshared. A brief is shared
    * only with the person's consent; this is it, given when the task starts.
+   * Needs `agent:content:read` and `read_content` on the agent (else 403, and
+   * no task starts). On an older release it throws FeatureUnavailableError
+   * before sending anything.
    */
   async invokeSharingRequestBriefs(agentId: string, input: string | InvocationInput, control?: MutationControl): Promise<Invocation> {
-    const invocation = await this.invoke(agentId, input, control);
-    await this.shareRequestBriefs(invocation.id, { signal: control?.signal, timeoutMs: control?.timeoutMs });
-    return invocation;
+    const path = apiPath`/v1/agents/${agentId}/invocations`;
+    const body = { ...invocationBody(input), share_request_briefs: true };
+    return this.#json({ ...mutationOf(control), method: "POST", path, body, since: REQUESTS_SINCE });
   }
 
   #requests<T extends { id: string }>(path: string, filters: Query, options: ListOptions | undefined): AsyncIterableIterator<T> {
@@ -950,8 +980,13 @@ function invocationFilter(options: InvocationFilter | undefined): { query: Query
   return { query: { state: options.state, conversation_id: conversation }, since: CONVERSATIONS_SINCE };
 }
 
-/** The keyset cursor of the conversation list: the last item's label. */
+/**
+ * The keyset cursor of the conversation list: the last item's `cursor`, a
+ * position (review R2 #8); its label only from an answer without one.
+ */
 function conversationCursor(item: Conversation): string {
+  const cursor = (item as { cursor?: unknown } | null)?.cursor;
+  if (typeof cursor === "string" && CONVERSATION_CURSOR.test(cursor)) return cursor;
   const id = (item as { conversation_id?: unknown } | null)?.conversation_id;
   if (typeof id !== "string" || !CONVERSATION.test(id)) {
     throw new InvalidResponseError("invalid_response", "a conversation has no conversation_id to continue after", 200);

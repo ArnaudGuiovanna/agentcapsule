@@ -218,7 +218,9 @@ share. External object storage stays P1.
 - **Quota.** A declaration reserves its size under the organization's
   advisory lock: the sizes of its files not purged, plus this one, must fit
   in `max_produced_file_bytes`, otherwise `quota_exceeded`. A purged file
-  stops counting at once.
+  counts until the purge pass erased its segments: the quota bounds what
+  the organization holds on the host's disk, however fast its files are
+  purged (review R1 #5).
 - **Retention and purge.** The worker's purge pass, after the transit
   purge, marks `purged`: a `ready` file past its expiry or whose invocation's
   result was purged, or of an earlier attempt whose rerun ended without a
@@ -349,11 +351,14 @@ What §7 left to lot 2b, and the choices it made (December 1, 2026):
   is the database's and still ends it.
 - **Time and capacity.** The API's write timeout (15 s) and request
   deadline (10 s) are sized for short answers. A produced file's download
-  moves its write deadline as the body leaves: it ends after 2 minutes
-  without progress, and at 5 hours in all (1 GiB at about 70 KB/s). The
-  process serves 64 such downloads at once, 4 per principal
-  (`-max-downloads`, `-max-principal-downloads`): about 1 MiB of memory
-  and, per segment, one short transaction each. The API's shutdown ends
+  moves its write deadline as the body leaves: it ends when its client
+  takes less than 64 KiB in a minute, and at 5 hours in all (1 GiB at
+  about 70 KB/s). The process serves 64 such downloads at once, 16 per
+  organization, 4 per principal (`-max-downloads`,
+  `-max-organization-downloads`, `-max-principal-downloads`): about 1 MiB
+  of memory and, per segment, one short transaction each. One
+  organization takes at most a quarter of the slots, and a slow reader
+  gives its slot back within a minute (review R1 #1). The API's shutdown ends
   them at once rather than wait for them. The other links keep their
   in-memory path and their 10-second bound.
 - **Clients.** The TypeScript SDK's person client has `listInvocationFiles`

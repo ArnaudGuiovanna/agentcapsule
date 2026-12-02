@@ -315,7 +315,7 @@ source address, shared by everyone behind one NAT.
 | `getRequestDiagnostics(agentId, requestId)` | `GET /v1/agents/{id}/requests/{rid}/diagnostics` |
 | `listReceivedRequests(agentId)`, `getReceivedRequestActivity(...)`, `followReceivedRequestActivity(...)` | `GET /v1/agents/{id}/received-requests`, `GET .../{rid}/activity` (v0.1.22) |
 | `listSentRequests()`, `getSentRequest(id)`, `getSentRequestActivity(id)`, `followSentRequestActivity(id)` | `GET /v1/sent-requests`, `GET .../{id}`, `GET .../{id}/activity` (v0.1.22) |
-| `shareRequestBrief(id)`, `shareRequestBriefs(invocationId)`, `invokeSharingRequestBriefs(agentId, input)` | `POST /v1/sent-requests/{id}/share-brief`, `POST /v1/invocations/{id}/share-request-briefs` (v0.1.22) |
+| `shareRequestBrief(id)`, `shareRequestBriefs(invocationId)`, `invokeSharingRequestBriefs(agentId, input)` | `POST /v1/sent-requests/{id}/share-brief`, `POST /v1/invocations/{id}/share-request-briefs`, `POST /v1/agents/{id}/invocations` with `share_request_briefs: true` (v0.1.22) |
 
 The application calls take the client's `applicationId` (set by
 `fromConnection`), or `{ applicationId }`. Every mutation sends an
@@ -522,7 +522,8 @@ for await (const page of client.followReceivedRequestActivity(agentId, requestId
   if (page.journal) console.log(page.journal.outcome, page.journal.changes);
 }
 
-// The requester: a task whose requests show their brief, then its requests.
+// The requester: a task whose requests show their brief (one request: the
+// task and its share are admitted together, or neither), then its requests.
 const invocation = await client.invokeSharingRequestBriefs(agentId, "Ask the finance agent to check Q3.");
 for await (const sent of client.listSentRequests({ agentId })) {
   if (sent.brief_status === "private") await client.shareRequestBrief(sent.id);

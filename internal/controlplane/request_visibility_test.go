@@ -383,6 +383,10 @@ func TestARequestKeepsABoundedNumberOfSteps(t *testing.T) {
 			seq++
 			in.Steps = append(in.Steps, capsuleprotocol.ActivityStep{Run: 1, Seq: seq, Call: seq, Tool: "bash", Phase: "start"})
 		}
+		// The host's rate of calls is not what this checks.
+		if _, err := v.s.pool.Exec(ctx, "UPDATE request_activity SET call_tat=NULL WHERE request_id=$1", req); err != nil {
+			t.Fatal(err)
+		}
 		if err := v.s.ReportRequestActivityFromVM(ctx, vmB, req, in); err != nil {
 			t.Fatal(batch, err)
 		}

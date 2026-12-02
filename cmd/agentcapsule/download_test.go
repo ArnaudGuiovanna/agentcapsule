@@ -32,6 +32,8 @@ type filesAPI struct {
 	ranges   []string
 	ifRanges []string
 	server   *httptest.Server
+	// onDownload runs as a download starts.
+	onDownload func()
 }
 
 const (
@@ -68,6 +70,9 @@ func newFilesAPI(t *testing.T, data []byte) *filesAPI {
 		case r.Method == "GET" && strings.HasPrefix(r.URL.Path, "/v1/downloads/dl_"):
 			if r.Header.Get("Authorization") != "" {
 				t.Error("a download sent the bearer")
+			}
+			if f.onDownload != nil {
+				f.onDownload()
 			}
 			f.ranges, f.ifRanges = append(f.ranges, r.Header.Get("Range")), append(f.ifRanges, r.Header.Get("If-Range"))
 			w.Header().Set("X-Content-SHA256", digest)
@@ -194,5 +199,34 @@ func TestInvocationDownloadRefusesAnotherFile(t *testing.T) {
 	if err = run(t.Context(), []string{"--context", "test", "invocation", "files", testInvocation}, strings.NewReader(""), &stdout, &stderr); err != nil ||
 		!strings.Contains(stdout.String(), testFile) {
 		t.Fatal("files", err, stdout.String())
+	}
+}
+
+// Review R1 #8: a download may last hours. When it fails, the CLI removes
+// its partial file only if the destination path still names it: a file
+// another program put there meanwhile stays.
+func TestInvocationDownloadKeepsAReplacedDestination(t *testing.T) {
+	data := randomFile(t, 70000)
+	f := newFilesAPI(t, data)
+	f.served = bytes.Clone(data)
+	f.served[1000] ^= 1
+	dir := filesContext(t, f)
+	dest := filepath.Join(dir, "rapport.pdf")
+	moved := filepath.Join(dir, "moved.pdf")
+	f.onDownload = func() {
+		if err := os.Rename(dest, moved); err != nil {
+			t.Error(err)
+		}
+		if err := os.WriteFile(dest, []byte("another program's file"), 0600); err != nil {
+			t.Error(err)
+		}
+	}
+	var stdout, stderr bytes.Buffer
+	err := run(t.Context(), []string{"--context", "test", "invocation", "download", testInvocation, testFile, "--output-file", dest}, strings.NewReader(""), &stdout, &stderr)
+	if err == nil || !strings.Contains(err.Error(), "SHA-256") || !strings.Contains(err.Error(), "destination changed") {
+		t.Fatal("a failed download into a replaced destination", err)
+	}
+	if got, err := os.ReadFile(dest); err != nil || string(got) != "another program's file" {
+		t.Fatal("the failed download removed another file", err)
 	}
 }

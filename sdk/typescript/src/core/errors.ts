@@ -75,6 +75,7 @@ export const ProblemCode = {
   STREAM_CAPACITY: "stream_capacity",
   TEMPORARILY_UNAVAILABLE: "temporarily_unavailable",
   TOO_MANY_DOWNLOADS: "too_many_downloads",
+  TOO_MANY_ORGANIZATION_DOWNLOADS: "too_many_organization_downloads",
   TOO_MANY_ORGANIZATION_STREAMS: "too_many_organization_streams",
   TOO_MANY_PRINCIPAL_STREAMS: "too_many_principal_streams",
   TOO_MANY_STREAMS: "too_many_streams",

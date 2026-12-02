@@ -306,8 +306,12 @@ func TestProducedFilesRespectTheLimitsAndTheQuota(t *testing.T) {
 	if _, err := il.tr.DeclareProducedFileFromVM(t.Context(), vm, small); !errors.Is(err, ErrStorageQuota) {
 		t.Fatal("the organization's storage was exceeded", err)
 	}
-	// The first invocation ends without them: its files no longer count.
+	// The first invocation ends without them: once a purge pass erased
+	// them, its files no longer count.
 	if _, err := il.tr.CompleteInvocationFromVM(t.Context(), vm, "done", answer(op, "none")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := il.s.PurgeProducedFiles(t.Context(), nil, 10); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := il.tr.DeclareProducedFileFromVM(t.Context(), vm, small); err != nil {

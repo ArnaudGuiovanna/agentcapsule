@@ -208,7 +208,7 @@ func (t *Transit) AppendOutputStreamFromVM(ctx context.Context, caller VMCaller,
 	encoded := make([][]byte, len(frames))
 	for i, f := range frames {
 		b, err := f.Encode()
-		if err != nil || i > 0 && f.Seq != frames[i-1].Seq+1 {
+		if err != nil || i > 0 && f.Seq != frames[i-1].Seq+1 || !validToolStep(f) {
 			return out, ErrInput
 		}
 		encoded[i] = b
