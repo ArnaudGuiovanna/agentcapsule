@@ -353,7 +353,11 @@ the rollback plan asks for a coordinated restoration.
 `guest.after` (`kernel`, `initrd`, `firecracker`, `jailer` and
 `system_images`, each with its path and SHA-256), and `guest.repinned`, the
 pinned copies deleted. Use the CLI of the release you update to: an older
-CLI runs an older helper, which has no `guest` phase.
+CLI runs an older helper, which has no `guest` phase. To finish an operation
+that an older CLI started and that failed, resume it with
+`host operation resume host_ID --refresh-helper` from the newer CLI. The
+`guest` phase then runs with the services stopped, and the `services` phase
+and the probe run again after it, even if the older helper had completed them.
 
 ### Back up on the host of a single-machine test installation
 

@@ -641,7 +641,8 @@ def follow_release_guest(directory,release):
     in their jail. The operation records the settings before and after."""
     if not (STATE/"maintenance").exists():
         # An operation resumed with a newer helper after its services phase
-        # had started them: stop them again; the next phase starts them.
+        # had started them: stop them again. The services phase runs after
+        # this one, also when an older helper had completed it (execute).
         suspend_services()
     path=ETC/"worker.json"
     first=directory/"guest-before.json"

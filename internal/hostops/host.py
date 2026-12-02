@@ -665,6 +665,14 @@ def execute(directory):
                 if request["action"] != "rollback":
                     step("configure", lambda: configure(profile, version, request["action"] == "install"))
                 if request["action"] in ("update", "rollback"):
+                    if "guest" not in fields and "services" in fields:
+                        # An older helper, without this phase, started the
+                        # services before it failed. The phase stops them:
+                        # the services phase and the probe run again after it.
+                        for name in ("services", "invocation"):
+                            if name in fields:
+                                fields.remove(name)
+                        state(directory, completed=fields)
                     # The worker and its helper are stopped: worker.json
                     # takes the active release's guest and VMM.
                     step("guest", lambda: follow_release_guest(directory, release))

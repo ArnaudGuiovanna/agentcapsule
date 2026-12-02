@@ -259,5 +259,117 @@ class GuestPhaseOrderTests(unittest.TestCase):
         self.assertNotIn("guest", self.api["phases"]("install"))
 
 
+def helper_api(name):
+    api = {"__name__": name}
+    for file in ("setup.py", "diagnose.py", "capabilities.py", "portable.py", "pi.py", "capacity.py", "oidcadmin.py", "host.py"):
+        exec(compile((HELPERS / file).read_bytes(), file, "exec"), api)
+    return api
+
+
+class MixedHelperResumeTests(unittest.TestCase):
+    """host operation resume --refresh-helper: a helper without the guest
+    phase failed somewhere in an update or a rollback, and this helper, with
+    the real guest phase, resumes it. Whichever phase had failed, the
+    operation ends with the services running and the probe answered by them."""
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+
+    def resume(self, action, installed, version, failed):
+        root = self.root / action / failed
+        api = helper_api("host_mixed_resume_test")
+        state, etc, runtime = root / "state", root / "etc", root / "host"
+        for directory in (state, etc, runtime / "bin", root / "vmm"):
+            directory.mkdir(parents=True)
+        api.update(STATE=state, OPERATIONS=state / "operations", RELEASES=root / "releases", ACTIVE=root / "active",
+                   ETC=etc, HELPER_BIN=root / "vmm")
+        release = root / "releases" / version
+        release.mkdir(parents=True)
+        files = {"vmlinux": b"kernel", "product.initrd": b"guest " + version.encode(), "firecracker": b"firecracker",
+                 "jailer": b"jailer"}
+        for name, data in files.items():
+            (release / name).write_bytes(data)
+        (release / "bundle.json").write_text(json.dumps({"version": version, "sha256": {n: digest(d) for n, d in files.items()}}))
+        first = {name: {"path": "/first/" + file, "sha256": digest(b"first " + file.encode())}
+                 for name, file in (("kernel", "vmlinux"), ("initrd", "product.initrd"), ("firecracker", "firecracker"), ("jailer", "jailer"))}
+        (etc / "worker.json").write_text(json.dumps({"root": str(runtime), **first}))
+        op = state / "operations" / ("host_" + "e" * 32)
+        op.mkdir(parents=True)
+        api["save"](op / "request.json", dict(action=action, profile={"database_url_file": None}, version=version,
+                                              **{"from": installed}))
+        # The older helper's phases, without guest, completed up to the one that failed.
+        older = [name for name in api["phases"](action) if name != "guest"]
+        done = older[:older.index(failed)]
+        api["state"](op, state="failed", phase=failed, completed=done)
+        marker = state / "maintenance"
+        # Where the older helper left the services: running before its drain
+        # ended, suspended after; a failed services phase may have cleared
+        # the marker and started some of them, a failed probe all of them.
+        started = failed in ("services", "invocation")
+        running = {"services": "drain" not in done or started}
+        if "drain" in done and not started:
+            marker.write_text("services suspended\n")
+        activated = {"version": version if "activate" in done else installed}
+        events = []
+
+        def suspend():
+            marker.write_text("services suspended\n")
+            running["services"] = False
+            events.append("suspend")
+
+        def start(_profile):
+            if marker.exists():
+                marker.unlink()
+            running["services"] = True
+            events.append("services")
+
+        def probe(_profile, _directory):
+            events.append(("invocation", running["services"]))
+            if not running["services"]:
+                raise ValueError("probe invocation timed out")
+
+        def activate(*_):
+            activated["version"] = version
+
+        def record(name):
+            return lambda *_, **__: events.append(name)
+        fixtures = dict(preflight=lambda: None, current=lambda: activated["version"], stage=record("verify"),
+                        verify_release_files=lambda *_: None, prepare_release=record("prepare"), backup=record("backup"),
+                        drain=lambda _profile: suspend(), install_dependencies=record("dependencies"),
+                        activate_verified=activate, configure=record("configure"), install_maintenance_gates=lambda: None,
+                        pause_admissions=lambda: None, suspend_services=suspend, start_services=start, smoke=probe,
+                        validate_release_floor=lambda request: None)
+        with patch.dict(api, **fixtures):
+            try:
+                api["execute"](op)
+            except ValueError:
+                pass
+        return api["read"](op / "status.json"), events, marker, running
+
+    def test_every_failed_phase_of_an_older_helper_resumes_to_running_services(self):
+        phases = helper_api("host_phases")["phases"]
+        for action, installed, version in (("update", "v0.1.21", "v0.1.22"), ("rollback", "v0.1.22", "v0.1.21")):
+            for failed in [name for name in phases(action) if name != "guest"]:
+                with self.subTest(action=action, failed=failed):
+                    status, events, marker, running = self.resume(action, installed, version, failed)
+                    self.assertEqual(status["state"], "succeeded", status.get("reason"))
+                    self.assertEqual(status["completed"], phases(action))
+                    self.assertIn("guest", status)
+                    # The probe ran once, against running services.
+                    self.assertEqual([e for e in events if isinstance(e, tuple)], [("invocation", True)])
+                    self.assertTrue(running["services"])
+                    self.assertFalse(marker.exists())
+
+    def test_a_probe_failed_after_an_older_services_phase(self):
+        # The review's case: the v0.1.21 helper started the services and its
+        # probe timed out. The guest phase stops them; they start again.
+        status, events, marker, running = self.resume("update", "v0.1.21", "v0.1.22", "invocation")
+        self.assertEqual(events, ["suspend", "services", ("invocation", True)])
+        self.assertEqual(status["state"], "succeeded")
+        self.assertFalse(marker.exists())
+
+
 if __name__ == "__main__":
     unittest.main()
