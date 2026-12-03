@@ -14,6 +14,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -140,7 +141,8 @@ func TestInvocationDownloadResumesAndChecksTheDigest(t *testing.T) {
 	if err != nil || !bytes.Equal(got, data) {
 		t.Fatal("saved file", len(got), err)
 	}
-	if st, err := os.Stat(dest); err != nil || st.Mode().Perm() != 0600 {
+	// Windows has no Unix permission bits: Go reports 0666 for any file there.
+	if st, err := os.Stat(dest); err != nil || (runtime.GOOS != "windows" && st.Mode().Perm() != 0600) {
 		t.Fatal("the saved file is not private", st.Mode(), err)
 	}
 	sum := sha256.Sum256(data)
@@ -206,6 +208,11 @@ func TestInvocationDownloadRefusesAnotherFile(t *testing.T) {
 // its partial file only if the destination path still names it: a file
 // another program put there meanwhile stays.
 func TestInvocationDownloadKeepsAReplacedDestination(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		// Go opens files on Windows without FILE_SHARE_DELETE: while the CLI
+		// writes its partial file, no other program can rename or replace it.
+		t.Skip("Windows refuses to rename a file another process holds open")
+	}
 	data := randomFile(t, 70000)
 	f := newFilesAPI(t, data)
 	f.served = bytes.Clone(data)

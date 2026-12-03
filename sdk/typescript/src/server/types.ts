@@ -20,7 +20,9 @@ export type ActivationList = Schemas["AppActivationPage"];
 export type AccessRevocation = Schemas["AccessRevocation"];
 
 /** The member's invocations still pending or running. */
-export type AdmittedWork = Schemas["AppActivation"]["admitted_work"];
+// The contract leaves admitted_work out of a manager's transfer only (v0.1.22);
+// SyncResult always carries it, 0 and 0 when the answer has none.
+export type AdmittedWork = NonNullable<Schemas["AppActivation"]["admitted_work"]>;
 
 /**
  * A membership event of the application's backend for one activation.
