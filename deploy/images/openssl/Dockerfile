@@ -24,6 +24,12 @@ USER builder
 RUN if ! abuild -r > /tmp/openssl-build.log 2>&1; then tail -70 /tmp/openssl-build.log; exit 1; fi \
     && grep -E "All tests successful|Result: PASS|Build complete|Updating .*repository index" /tmp/openssl-build.log \
     && cp "$HOME"/.abuild/*.rsa.pub /out/
+USER root
+# busybox 1.37.0 before -r32 on Alpine 3.24 and -r31 on Alpine 3.23 (CVE-2026-140044):
+# the upstream runtime bases still ship the vulnerable package. The build stage fetches
+# its Alpine branch's current busybox, busybox-binsh and ssl_client (signed by Alpine);
+# the runtime stage installs them next to OpenSSL, in its single layer.
+RUN mkdir -p /out/busybox && apk fetch --no-cache --output /out/busybox busybox busybox-binsh ssl_client
 
 FROM ${RUNTIME_BASE} AS runtime
 USER root
@@ -32,5 +38,6 @@ RUN --mount=type=bind,from=build,source=/out,target=/packages \
     set -eu; set -- /packages/*.rsa.pub; key=${1##*/}; cp "/packages/$key" "/etc/apk/keys/$key"; \
     set -- /packages/main/x86_64/libcrypto3-*.apk /packages/main/x86_64/libssl3-*.apk; \
     if apk info -e openssl; then set -- "$@" /packages/main/x86_64/openssl-3.5.9-r20261121.apk; fi; \
+    for p in busybox busybox-binsh ssl_client; do if apk info -e "$p"; then set -- "$@" /packages/busybox/"$p"-[0-9]*.apk; fi; done; \
     apk --no-network add "$@"; rm "/etc/apk/keys/$key"
 USER ${RUNTIME_USER}

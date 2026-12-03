@@ -751,7 +751,7 @@ identifiable. [Host rollback procedure](cli-host.md#update-and-recovery)
 
 ## Runtime images
 
-Three images carry the OpenSSL backports of
+Three images carry the OpenSSL backports, and Alpine's current busybox, of
 [deploy/images/openssl](../deploy/images/openssl/README.md):
 `runtime:python-3.13-<date>` (the base of both example harnesses),
 `runtime:haproxy-3.2-<date>` (the Directory's edge) and
