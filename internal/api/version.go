@@ -1,7 +1,7 @@
 package api
 
 // Release is the release this binary was built for. The release build
-// stamps it (-ldflags "-X github.com/ArnaudGuiovanna/agentcapsule/internal/api.Release=v0.1.23");
+// stamps it (-ldflags "-X github.com/ArnaudGuiovanna/agentcapsule/internal/api.Release=v0.1.24");
 // an unstamped binary says development. GET /v1/version answers it (SDK-06).
 var Release = "development"
 
@@ -9,4 +9,4 @@ var Release = "development"
 // openapi/openapi.yaml's info.version, which a test compares. Within
 // api_major 1 the contract only grows; an operation added after v0.1.18
 // names its first release in x-since.
-const APIVersion = "0.1.23"
+const APIVersion = "0.1.24"
