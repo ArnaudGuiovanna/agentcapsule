@@ -41,8 +41,12 @@ with the reference echo harness, adapter, deploy configuration, units, public
 HTTP contract and host guide. `agentcapsule-bundle.json` records the server
 release, migration format, commit and artifact digests. The release workflow signs checksums and attests the provenance of these files. GitHub allows up to 1,000 files per release and requires each to be smaller than 2 GiB. The builder splits source archives at 1,500 MiB before checking every final file. [GitHub release limits](https://docs.github.com/en/repositories/releasing-projects-on-github/about-releases)
 
-Before signing a tag, the release workflow runs the six packaged CLIs on
-native amd64 and arm64 runners for Linux, macOS and Windows. Each runner
+Before signing a tag, the release workflow runs four of the six packaged CLIs
+on native amd64 and arm64 runners for Linux and Windows. The two macOS CLIs
+are built, listed in `SHA256SUMS` and signed, but not run natively in the
+release: on 3 December 2026 the hosted macOS runners queued past the job's 15
+minutes, which count the wait, and cancelled the v0.1.24 run (47126280552)
+before signing. CI still runs the macOS CLIs natively. Each runner
 verifies its executable against the build job’s checksum index, checks the
 embedded target, commit and release version, and exercises an HTTPS session
 across separate CLI processes. The test rejects an incompatible API before

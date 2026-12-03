@@ -352,6 +352,14 @@ jobs:
     with:
       release: ${{ github.event_name == 'workflow_dispatch' && inputs.rehearsal || github.ref_name }}
       checksum-index: ${{ needs.build.outputs.checksum-index }}
+      # Linux and Windows only: the hosted macOS runners can queue past the
+      # job's 15 minutes, which count the wait (v0.1.24, run 47126280552).
+      # The darwin binaries are still built, listed in SHA256SUMS and signed.
+      targets: >-
+        [{"os": "ubuntu-24.04", "target": "linux-amd64"},
+         {"os": "ubuntu-24.04-arm", "target": "linux-arm64"},
+         {"os": "windows-2025", "target": "windows-amd64"},
+         {"os": "windows-11-arm", "target": "windows-arm64"}]
 
   sign:
     name: Sign the checksums and attest the provenance

@@ -9,6 +9,16 @@ on:
       checksum-index:
         type: string
         default: ''
+      targets:
+        description: JSON list of {os, target}; the default is every platform.
+        type: string
+        default: >-
+          [{"os": "ubuntu-24.04", "target": "linux-amd64"},
+           {"os": "ubuntu-24.04-arm", "target": "linux-arm64"},
+           {"os": "macos-15-intel", "target": "darwin-amd64"},
+           {"os": "macos-15", "target": "darwin-arm64"},
+           {"os": "windows-2025", "target": "windows-amd64"},
+           {"os": "windows-11-arm", "target": "windows-arm64"}]
 
 permissions:
   contents: read
@@ -21,13 +31,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - {os: ubuntu-24.04, target: linux-amd64}
-          - {os: ubuntu-24.04-arm, target: linux-arm64}
-          - {os: macos-15-intel, target: darwin-amd64}
-          - {os: macos-15, target: darwin-arm64}
-          - {os: windows-2025, target: windows-amd64}
-          - {os: windows-11-arm, target: windows-arm64}
+        include: ${{ fromJSON(inputs.targets) }}
     env:
       CGO_ENABLED: '0'
       GOTOOLCHAIN: local
