@@ -111,6 +111,7 @@ One caller must not starve the others:
 | One organization's requests, all its principals together | 1,000 at once, then 100 a second | `-organization-burst`, `-organization-rate` | `429 organization_rate_limited` |
 | Failed authentications of one source address (an IPv4 address, or an IPv6 /64) | 60 a minute | `-authentication-failures-per-minute` | `429 authentication_rate_limited` |
 | Attachment bodies read at once, in the process and per principal | 16, and 2 | `-max-uploads`, `-max-principal-uploads` | `503 upload_capacity`, `429 too_many_uploads` |
+| Downloads of files agents returned, at once, in the process, per organization and per principal (v0.1.22); a download that takes less than 64 KiB in a minute ends | 64, 16 and 4 | `-max-downloads`, `-max-organization-downloads`, `-max-principal-downloads` | `503 download_capacity`, `429 too_many_organization_downloads`, `429 too_many_downloads` ([produced files](agents-assignments.md#produced-files)) |
 | Event subscriptions per principal and per organization | 32, and 200, under `-max-event-streams` (1,000) | `-max-principal-event-streams`, `-max-organization-event-streams` | `429 too_many_principal_streams`, `429 too_many_organization_streams` ([ADR 022](../adr/022-native-streaming.md#changes-after-the-v010-audit)) |
 
 - Each request limit is a token bucket. A refusal carries `Retry-After`: the
@@ -148,7 +149,7 @@ One caller must not starve the others:
 credential and is never limited:
 
 ```json
-{"api_major":1,"cli_protocol":1,"release":"v0.1.21","api_version":"0.1.21"}
+{"api_major":1,"cli_protocol":1,"release":"v0.1.22","api_version":"0.1.22"}
 ```
 
 `release` is the release the server was built for (`development` for an
@@ -176,6 +177,9 @@ allows `https://monapp.acme.test`.
   `Vary`. Any other preflight answers `403 cors_not_allowed` without a CORS
   header. A preflight is answered before authentication and the request
   limits, without SQL, and never counts as a failed authentication.
+- A download link needs no CORS: open it as a navigation (a link or a new
+  tab), which sends no `Origin` and gets no CORS header. A file returned by
+  an agent may hold 1 GiB: never read it into a page with `fetch`.
 - Every other answer to an allowed origin, errors, event streams and
   downloads included, carries `Access-Control-Allow-Origin` and
   `Access-Control-Expose-Headers: Retry-After, X-Request-ID,
@@ -303,8 +307,9 @@ refused with `422`, or, where the target is part of the route's receipt
 (organization disable, organization quotas, release deprecation, agent deletion, wake, sleep,
 invocation cancel and replay, held request decisions, attachment deletion),
 runs as a new request: it never gives back the first target's answer. The
-only routes other than `GET` without a key are the two download-link routes,
+only routes other than `GET` without a key are the three download-link routes,
 which store nothing ([ADR 016](../adr/016-content-links-capabilities.md)),
+`HEAD /v1/downloads/{token}`, a read,
 and `PUT /v1/me/messaging-settings`, of the closed legacy domain. A test
 checks all of it on every route. A revocation is checked before an old
 receipt is read again. Personal tokens are stored as hashes; their replayable
@@ -530,11 +535,14 @@ once a year by default, and at once if a key file may have leaked.
    stores content fails in between, and commits nothing: its client retries
    it.
 4. Old content stays readable with its own key. Watch
-   `agentcapsule-admin transit-key-usage`: for each key, the unpurged payloads
-   and attachments it seals, how many have no purge date yet (not delivered,
-   or attached to a running invocation), and the latest purge date of the
-   others. Delivered content is purged 7 days after its delivery.
-5. Once `v1` seals nothing (`payloads` and `attachments` at 0), remove it from
+   `agentcapsule-admin transit-key-usage`: for each key, the unpurged payloads,
+   attachments and files returned by agents it seals, how many have no purge
+   date yet (not delivered, attached to a running invocation, or a returned
+   file not yet named by its outcome), and the latest purge date of the
+   others. Delivered content is purged 7 days after its delivery; a returned
+   file 7 days after its invocation completed.
+5. Once `v1` seals nothing (`payloads`, `attachments` and `produced_files` at
+   0), remove it from
    both configurations and restart them. Delete the file on the hosts. Keep the
    safe's copy for 4 weeks more: a database restored from an older backup still
    holds content sealed with it, and the API refuses to start without it.
@@ -695,9 +703,9 @@ in step with the server:
 
 **Versions.**
 
-1. `info.version` is the release the contract ships in: `0.1.21` in
-   v0.1.21. The SDK package's version is that release:
-   `@agentcapsule/sdk@0.1.21` is generated from v0.1.21.
+1. `info.version` is the release the contract ships in: `0.1.22` in
+   v0.1.22. The SDK package's version is that release:
+   `@agentcapsule/sdk@0.1.22` is generated from v0.1.22.
 2. Before its first request with a credential, each SDK client reads
    `GET /v1/version` once and refuses a server whose `api_major` is not 1.
    `cli_protocol` is the CLI's, and the SDK ignores it.
@@ -725,9 +733,11 @@ not a problem, such as a proxy's 502 or the plain-text 431 of a header block
 past 16 KiB, has no code: a client handles it by its status.
 
 **Pages.** `GET /v1/agents`, `GET /v1/agents/{id}/invocations`,
-`GET /v1/agents/{id}/held-requests` and
+`GET /v1/agents/{id}/held-requests`, `GET /v1/agents/{id}/received-requests`,
+`GET /v1/sent-requests` and
 `GET /v1/applications/{id}/activations` answer `{"items": [...]}` without a
-cursor. The next page starts after the last item: pass its `id` as `after`.
+cursor. The next page starts after the last item: pass its `id` as `after`
+(its `conversation_id` on `GET /v1/agents/{id}/conversations`).
 The last page is the first with fewer items than `limit` (100 by default).
 On the invocations and the held requests, an `after` that names nothing the
 caller sees gives an empty page: an invocation deleted 90 days after its end

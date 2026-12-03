@@ -51,8 +51,14 @@ const updateHelp = `Usage: agentcapsule update check [--to TAG]
 Update the server on this host, or roll it back to an older signed release,
 as root (sudo) or over SSH. A plan verifies the release and the database
 history and returns its operation ID. Apply starts that operation: backup,
-drain, switch, services and a demonstration invocation. Follow it with
+drain, switch, guest, services and a demonstration invocation. Follow it with
 agentcapsule host operation wait host_ID.
+
+The guest phase gives the worker the release's Firecracker and jailer, and
+offers the release's kernel and initrd beside the pairs its agents boot.
+An agent keeps its pair until a rollout moves it to a template on the new
+one. agentcapsule host operation show host_ID prints the worker's guest
+before and after the operation (guest).
 
   --ssh USER@HOST        Connect from this workstation using SSH and sudo -n
   --to TAG               Select an exact release tag (required by rollback)
@@ -85,7 +91,7 @@ Manage the bundled Keycloak realm "agentcapsule" on the host, as root.
 
   client create NAME --redirect-uri URI [--redirect-uri URI ...] [--update]
       Create a public application client with the bundled monapp client's
-      settings: code flow with S256 PKCE only, the six application scopes on
+      settings: code flow with S256 PKCE only, the application scopes on
       request, the agentcapsule-api audience. The origins of its redirect
       URIs may call the token endpoint from a browser, and its redirect URIs
       are its post-logout redirects. An identical client reports unchanged;
@@ -95,7 +101,8 @@ Manage the bundled Keycloak realm "agentcapsule" on the host, as root.
   client list
   realm update
       Apply the bundled realm's brute-force detection and single-use
-      refresh tokens to a realm imported from an earlier release.
+      refresh tokens, and declare the application scopes it lacks, to a
+      realm imported from an earlier release.
   user create USERNAME --email EMAIL --password-file FILE|-
       [--temporary-password] [--first-name NAME --last-name NAME] [--update]
       Create an enabled member with a verified email. --temporary-password
@@ -111,6 +118,35 @@ retire-bootstrap-admin, name a permanent administrator of the master realm
 with --admin NAME --admin-password-file FILE|-. Passwords are read on this
 workstation from a private file or standard input and reach the host inside
 the helper program, never as arguments.
+`
+
+const hostCapacityHelp = `Usage: agentcapsule host capacity show [--vm-vcpus N] [--vm-memory-mib N] [--ssh USER@HOST]
+       agentcapsule host capacity set [--max-active N] [--storage-mib N] [--vm-vcpus N] [--vm-memory-mib N] [--ssh USER@HOST]
+
+Change an existing installation's capacity, as root (sudo) or over SSH,
+without an update. Show prints the installation's max_active and
+storage_mib, the vCPUs and memory set checks against (budget), and how many
+VMs of a size fit in them.
+
+  --max-active N     VMs that may run at once on this host (1 to 1000).
+                     Each slot must hold a VM of --vm-vcpus and
+                     --vm-memory-mib (default 2 and 2048, the Pi template's)
+                     with 256 MiB for its VMM, within the host's vCPUs and
+                     its available memory less 10 % of the host's memory,
+                     or the provisioning budgets of worker.json. The change
+                     restarts the worker, which reads the value at start,
+                     and waits for it to log that it started.
+  --storage-mib N    Disk the agents' volumes may reserve on this host, in
+                     MiB, at most the size of the file system that holds
+                     them and at least what they reserve now.
+
+Set runs as a host operation: it prints the operation's report, and
+agentcapsule host operation show host_ID shows it later. It also records the
+new values in the installed profile. An update plan made before the change
+is refused: run update plan again.
+
+  sudo agentcapsule host capacity show
+  sudo agentcapsule host capacity set --max-active 3 --storage-mib 40960
 `
 
 const hostEnrollmentHelp = `Usage: agentcapsule host enrollment issue --output-file FILE [--ssh USER@HOST]
@@ -261,6 +297,10 @@ func runHostCommand(ctx context.Context, args []string, in io.Reader, out, errou
 	}
 	if len(forward) >= 2 && forward[0] == "host" && forward[1] == "pi" && (len(forward) == 2 || slices.Contains(forward, "--help") || slices.Contains(forward, "-h")) {
 		_, err := io.WriteString(out, "Usage: agentcapsule host pi enable --corpus-repo OWNER/REPOSITORY [--ssh USER@HOST]\nPrompts for sudo in a local terminal. Writes an import receipt to stdout. See agentcapsule help pi.\n")
+		return true, err
+	}
+	if len(forward) >= 2 && forward[0] == "host" && forward[1] == "capacity" && (len(forward) == 2 || slices.Contains(forward, "--help") || slices.Contains(forward, "-h")) {
+		_, err := io.WriteString(out, hostCapacityHelp)
 		return true, err
 	}
 	if len(forward) >= 2 && forward[0] == "host" && (forward[1] == "oidc" || forward[1] == "enrollment") &&

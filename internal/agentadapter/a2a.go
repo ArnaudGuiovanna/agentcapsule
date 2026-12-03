@@ -306,6 +306,7 @@ func (h peerHandler) SendMessage(ctx context.Context, req *a2a.SendMessageReques
 	if err != nil {
 		return nil, err
 	}
+	brief := messageBrief(m.Metadata)
 	job := e.engine.running.Load()
 	if job == nil || job.mandate == nil {
 		return nil, a2a.NewError(a2a.ErrUnauthorized, "requests to other agents can only be sent while the agent answers an invocation")
@@ -351,8 +352,8 @@ func (h peerHandler) SendMessage(ctx context.Context, req *a2a.SendMessageReques
 		return nil, a2a.ErrInternalError
 	}
 	submit, cancel := context.WithTimeout(ctx, 30*time.Second)
-	receipt, err := e.platform.Submit(submit, key, capsuleprotocol.Submission{RecipientAgentID: peer, MandateID: job.mandate.ID,
-		ExpiresAt: job.mandate.ExpiresAt, Payload: &capsuleprotocol.PeerPayload{Content: content}})
+	receipt, err := submitWithBrief(submit, e.platform, key, capsuleprotocol.Submission{RecipientAgentID: peer, MandateID: job.mandate.ID,
+		ExpiresAt: job.mandate.ExpiresAt, Payload: &capsuleprotocol.PeerPayload{Content: content}, Brief: brief})
 	cancel()
 	if err != nil {
 		return nil, sendError(err)

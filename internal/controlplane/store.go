@@ -42,6 +42,9 @@ var (
 	ErrAttachment     = errors.New("attachment is not usable for this invocation")
 	ErrCommitUnknown  = errors.New("commit outcome unknown; retry the same idempotency key")
 	ErrUnsafeDatabase = errors.New("database durability settings are unsafe")
+	// ErrRateLimited: a guest's calls for one request came faster than the
+	// host accepts them (ADR 026 §7); it may call again later.
+	ErrRateLimited = errors.New("too many calls; call again later")
 )
 
 type State string
@@ -142,14 +145,15 @@ func (s *Store) beginWithOptions(ctx context.Context, exclusive bool, options pg
 // transaction refuses to start if one is, and a migration fails unless all
 // exist as logged tables. TestEveryTableIsDurable checks that a migration
 // that creates a table lists it here.
-var durableTables = []string{"harness_audit", "harness_imports", "attachment_segments", "attachments", "agent_idle_watch", "queue_limits", "queue_audit", "llm_budgets", "llm_usage", "llm_providers", "llm_model_aliases", "llm_audit", "service_tokens", "tenant_service_audit", "agent_assignments", "tenant_agent_audit", "placement_control_contracts", "tenant_team_audit", "tenant_http_receipts", "tenant_member_audit", "schema_migrations", "delegation_issuers", "delegation_trusts", "delegation_revocations", "delegation_admin_receipts", "delegation_audit", "platform_credentials", "organization_audit", "organizations", "principals", "memberships", "teams", "team_memberships", "users", "api_tokens", "http_receipts", "api_receipt_key", "harness_releases", "agent_specs", "platform_operations", "store_enrollments", "store_initializations", "revocation_catalogue", "store_enrollment_receipts", "agents", "agent_placements", "placement_renewals", "worker_hosts", "worker_jobs", "mandates", "agent_requests", "idempotency_keys", "agent_mailboxes", "outbox", "inbox_items", "deletion_operations", "deletion_targets", "request_closure_targets", "request_closures", "store_seals", "store_removals", "transit_keys", "transit_configuration", "transit_payloads", "transit_parties", "owner_instructions", "owner_messages", "peer_wakes", "volume_archives", "volume_restores", "volume_restore_losses", "invocation_reruns", "llm_alias_grants", "delegation_keys", "platform_audit", "capacity_waits", "instruction_replays", "access_revocations",
+var durableTables = []string{"harness_audit", "harness_imports", "attachment_segments", "attachments", "produced_files", "produced_file_segments", "agent_idle_watch", "queue_limits", "queue_audit", "llm_budgets", "llm_usage", "llm_providers", "llm_model_aliases", "llm_audit", "service_tokens", "tenant_service_audit", "agent_assignments", "tenant_agent_audit", "placement_control_contracts", "tenant_team_audit", "tenant_http_receipts", "tenant_member_audit", "schema_migrations", "delegation_issuers", "delegation_trusts", "delegation_revocations", "delegation_admin_receipts", "delegation_audit", "platform_credentials", "organization_audit", "organizations", "principals", "memberships", "teams", "team_memberships", "users", "api_tokens", "http_receipts", "api_receipt_key", "harness_releases", "agent_specs", "platform_operations", "store_enrollments", "store_initializations", "revocation_catalogue", "store_enrollment_receipts", "agents", "agent_placements", "placement_renewals", "worker_hosts", "worker_jobs", "mandates", "agent_requests", "idempotency_keys", "agent_mailboxes", "outbox", "inbox_items", "deletion_operations", "deletion_targets", "request_closure_targets", "request_closures", "store_seals", "store_removals", "transit_keys", "transit_configuration", "transit_payloads", "transit_parties", "owner_instructions", "owner_messages", "peer_wakes", "volume_archives", "volume_restores", "volume_restore_losses", "invocation_reruns", "llm_alias_grants", "delegation_keys", "platform_audit", "capacity_waits", "instruction_replays", "access_revocations",
 	"peer_redeliveries", "system_images", "deployment_hosts", "host_system_images", "agent_template_revisions", "agent_volume_growth", "deployment_audit", "agent_rollouts", "agent_rollout_steps", "agent_deployments", "agent_deployment_members", "agent_pools", "agent_pool_members", "host_takeovers", "volume_relocations", "agent_directory", "guest_failures", "failed_agents",
 	"applications", "app_policies", "app_activations", "app_invitations", "app_personal_reservations", "application_audit", "application_clients",
 	"organization_capability_policies", "agent_capability_policies", "capability_audit", "operator_audit", "audit_retention",
 	"authority_reconciliations", "tenant_refusal_audit", "trace_pseudonym_key", "organization_quotas",
 	"source_credentials", "corpus_audit", "corpora", "corpus_builds", "corpus_releases",
 	"agent_corpora", "corpus_review_files", "corpus_review_segments", "corpus_extensions", "corpus_enrichers",
-	"invocation_streams", "invocation_stream_chunks", "agent_activity", "llm_budget_windows"}
+	"invocation_streams", "invocation_stream_chunks", "agent_activity", "llm_budget_windows",
+	"request_briefs", "invocation_brief_shares", "request_activity", "request_activity_steps"}
 
 // Migrate is explicit; opening a store never changes an existing schema.
 func (s *Store) Migrate(ctx context.Context) error {

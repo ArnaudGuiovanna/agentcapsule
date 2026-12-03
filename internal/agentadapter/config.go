@@ -58,6 +58,9 @@ type Config struct {
 	A2AAddress string `json:"a2a_address,omitempty"`
 	// TimeoutSeconds bounds one run of the command (default 3600).
 	TimeoutSeconds int `json:"timeout_seconds,omitempty"`
+	// Workspace is the directory, relative to the agent's home, whose changes
+	// a request's journal reports (ADR 026); the home when empty.
+	Workspace string `json:"workspace,omitempty"`
 }
 
 // ServerConfig describes an agent that serves A2A (1.0, JSON-RPC binding) on
@@ -162,6 +165,9 @@ func ParseConfig(b []byte) (Config, error) {
 	if c.ModelAddress == c.A2AAddress {
 		return Config{}, ErrConfig
 	}
+	if c.Workspace != "" && (len(c.Workspace) > 200 || filepath.IsAbs(c.Workspace) || !filepath.IsLocal(c.Workspace) || filepath.Clean(c.Workspace) != c.Workspace) {
+		return Config{}, ErrConfig
+	}
 	if c.Server != nil {
 		u, _ := url.Parse(c.Server.URL)
 		if u.Host == c.ModelAddress || u.Host == c.A2AAddress {
@@ -240,4 +246,12 @@ func (c Config) Environment(home string, extra map[string]string) []string {
 		out = append(out, k+"="+v)
 	}
 	return out
+}
+
+// WorkspaceDir is the directory a request's journal covers.
+func (c Config) WorkspaceDir(home string) string {
+	if c.Workspace == "" {
+		return home
+	}
+	return filepath.Join(home, c.Workspace)
 }

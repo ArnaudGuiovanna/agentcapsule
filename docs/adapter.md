@@ -141,8 +141,12 @@ corpora under `/corpus`. Its `agent_discover`, `agent_ask` and
 `agent_request_status` tools call the loopback A2A endpoint. The platform
 checks the organization's and agent's permissions and the recipient's consent.
 Model settings apply to one invocation. Direct conversations persist by
-provider and alias. Incoming peer requests use a fresh session. Compaction
-diagnostics contain the outcome and token counts. [Pi profile](../examples/pi-agent/README.md)
+provider and alias, and by conversation when the control part names one.
+Incoming peer requests use a fresh session. Compaction
+diagnostics contain the outcome and token counts.
+From v0.1.22, its image also carries Python document libraries, LibreOffice,
+pandoc, FFmpeg, ImageMagick, Poppler and fonts, because the guest has no
+network. [Pi profile](../examples/pi-agent/README.md)
 
 Publishers build the release with `dagger call pi-agent`. The developer script
 `scripts/build-pi-harness.py` can exercise a local Pi installation. The earlier KVM
@@ -186,6 +190,7 @@ Strict JSON, unknown fields refused, at most 64 KiB.
 | `model_address` | Loopback address of the model endpoint (default `127.0.0.1:8411`) |
 | `a2a_address` | Loopback address of the A2A endpoint (default `127.0.0.1:8412`) |
 | `timeout_seconds` | Bound of one run, 1 to 86400 (default 3600) |
+| `workspace` | The directory, relative to the agent's home, whose changes a request's journal reports (see [Steps and journal](#steps-and-journal)); the home when absent |
 
 Without `models` or `default_model`, the model name is the alias itself. The
 simplest setup is therefore for the organization to create an alias named after
@@ -203,7 +208,9 @@ and model it chooses.
   - `AGENTCAPSULE_MODEL_URL`: the endpoint itself.
 
   Each run also gets `AGENTCAPSULE_JOB_ID` (the operation or request it answers)
-  and, with files, `AGENTCAPSULE_FILES_DIR`. `AGENTCAPSULE_A2A_URL`
+  and, with files, `AGENTCAPSULE_FILES_DIR`. A run that answers an invocation
+  gets `AGENTCAPSULE_OUTPUTS_DIR`, for the files it returns (below).
+  `AGENTCAPSULE_A2A_URL`
   (`http://127.0.0.1:8412`) is where the other agents are (see below).
 - **Memory.** Only `HOME` survives sleep and wake. An agent that keeps sessions
   or notes under `~` (for example `~/.config`) keeps them across sleep and wake,
@@ -211,6 +218,23 @@ and model it chooses.
 - **Files.** The invocation's attachments are written under
   `~/.agentcapsule/files/<operation>/` for the run, and removed afterwards. The
   text ends with an `Attached files:` list of their paths, types and sizes.
+- **Files it returns** ([ADR 025](adr/025-produced-files.md)). Each run of an
+  invocation gets a new, empty directory, `~/.agentcapsule/outputs/<operation>/`,
+  named in `AGENTCAPSULE_OUTPUTS_DIR`. When the run succeeds, the regular
+  files at the top of that directory are returned with the answer:
+  - 1 byte to 1 GiB each, at most 20 files and 2 GiB in all;
+  - names of at most 200 bytes of UTF-8, without `\`, control, bidi or
+    zero-width characters, not ending with a dot or a space, and not a
+    Windows device name (`CON`, `NUL`, `COM1`...);
+  - a hidden file (its name starts with `.`) is ignored.
+
+  A link, a folder (archive it to return it), an empty file or a file past a
+  limit is not returned: the answer ends with a `Files not returned:` part
+  that names it and says why. The adapter sends the files to the platform in
+  segments, resumes where it stopped after a restart, and removes the
+  directory once the answer is posted. Only the person who asked can download
+  them, for 7 days. A failed run returns no file. A request from another
+  agent, and an agent that serves A2A, get no directory.
 - **JSON content.** The adapter accepts JSON parts
   ([ADR 016](adr/016-content-links-capabilities.md)). A command reads each one
   as its compact JSON, in the text, after the text parts before it.
@@ -221,6 +245,56 @@ and model it chooses.
 - **Requests from other agents** (`request` events) run the same command, and
   the output is the reply. The agent sends requests itself through the A2A
   endpoint, while it answers an invocation.
+- **Steps.** Each run of a command gets a descriptor for its steps, named in
+  `AGENTCAPSULE_STEPS_FD` (see [Steps and journal](#steps-and-journal)).
+
+## Steps and journal
+
+The person who started an invocation, and the owner of an agent that works
+on another agent's request, see what the agent does, never what it handles
+([ADR 026](adr/026-request-visibility.md)).
+
+**Steps.** A command may write one JSON object per line on the descriptor
+`AGENTCAPSULE_STEPS_FD` names (3): the start and the end of each tool call.
+
+```json
+{"call":1,"tool":"write","phase":"start","path":"reports/q3.md"}
+{"call":1,"tool":"write","phase":"end","status":"ok","duration_ms":7,"path":"reports/q3.md"}
+```
+
+| Field | Value |
+|---|---|
+| `call` | The tool call's number in the run, from 1; a start and its end share it |
+| `tool` | `read`, `write`, `edit`, `bash`, `grep`, `find`, `ls`, `agent_discover`, `agent_ask`, `agent_request_status`; any other name becomes `other` |
+| `phase` | `start` or `end` |
+| `status`, `duration_ms` | On `end`: `ok` or `error`, and 0 to 86,400,000 |
+| `path` | For `read`, `write` and `edit` only: the file's path relative to the workspace. A path outside it is dropped |
+
+The adapter reads only these fields: an argument, a command or a content on
+the line is never read. A line over 1 KiB, or past the 1,000th of a run, is
+dropped. Writing nothing is fine: an agent without steps works as before.
+
+- An invocation's steps go on its output stream as `step` frames
+  ([ADR 022](adr/022-native-streaming.md)): `tool.<tool>`, `started`,
+  `done` or `failed`, the path as the label. A step that ends before its
+  start was sent costs one frame; a run sends at most 512. The requester
+  reads them as SSE `step` events.
+- A request's steps go to the platform in batches, at most one call a
+  second, on `/v1/agent-requests/{id}/activity`. The recipient's owner reads
+  them with their paths, the requester without.
+
+**Journal.** Before it runs a request, the adapter notes the workspace's
+regular files (names, sizes, modification times; links are not followed, the
+adapter's own `.agentcapsule` directory is skipped). It keeps that note until
+the work ends, so that a run started again after a restart compares with the
+state before the first run. After the run, it posts the journal before the
+reply: the created, modified and deleted files (at most 200 listed, the
+counts complete) and the run's outcome. Paths only, never content. A
+snapshot stops at 10,000 entries or 32 levels; the journal then says it is
+not complete. Only the recipient's owner reads it.
+
+**Older platforms.** A platform or a guest older than v0.1.22 refuses the
+activity call: the run stops reporting, and the reply goes as before.
 
 ## Read mounted corpora
 
@@ -277,6 +351,14 @@ task, _ := client.GetTask(ctx, &a2a.GetTaskRequest{ID: result.(*a2a.Task).ID})
 - **A message is a request.** `SendMessage` sends the message's text parts,
   and its data parts as JSON parts ([ADR 016](adr/016-content-links-capabilities.md)), to
   the agent through the platform (`/v1/agent-requests`, as any harness does).
+  The message's metadata may carry a brief for a person,
+  `{"agentcapsule":{"brief":"..."}}`: 1 to 500 characters of text, which the
+  recipient's owner reads only once the requester shares it
+  ([ADR 026](adr/026-request-visibility.md)). The recipient agent does not
+  receive it. The adapter makes carriage returns and line separators line
+  feeds and tabs spaces, and removes control, bidi and zero-width
+  characters. A brief that is still not 1 to 500 characters of text is
+  dropped: the request goes without it.
   The task's ID is the request's ID. The request is stored before the call
   answers; it then waits for the recipient side's consent, wakes the recipient
   if it sleeps, and is delivered. Between agents of an organization, consent is
@@ -400,7 +482,14 @@ without Docker.
   that lacks the streaming route can serve the same key through its unary route
   and the adapter encodes the complete response in the requested SSE dialect.
 - An invocation using `stream.output` forwards command stdout as UTF-8 deltas
-  as soon as the command writes it. In server mode, the adapter subscribes to
+  while the command runs. The command never waits for the platform: its output
+  is buffered and sent by the adapter. Text after a pause leaves at once. Text
+  written less than 50 ms after the previous delta joins the next one, so a
+  model that streams token by token sends at most 20 deltas a second, and the
+  32,768 frames of an attempt hold 27 minutes of uninterrupted text. After an idle close (60 s
+  without a delta), an unavailable worker or a broken connection, the adapter
+  opens the stream again with its attempt and sends again the deltas the
+  platform did not acknowledge. In server mode, the adapter subscribes to
   the submitted A2A task and forwards its text artifact updates. The invocation
   result remains the command's complete output or the server's final artifacts.
 - **Refusals** carry each API's error shape and status:
@@ -429,8 +518,9 @@ without Docker.
   posted with a key derived from the delivered event. A lost acknowledgment
   never runs the command twice. Jobs run one at a time, in delivery order.
 - **Interrupted runs.** A run interrupted by a requested sleep, a crash or a
-  forced stop of the VM is not an outcome: it starts again from the beginning
-  after the restart, so the agent's side effects can happen twice. Its model calls are separate calls, each metered. A finished
+  forced stop of the VM is not an outcome: it starts again from the beginning,
+  with an empty outputs directory, after the restart, so the agent's side
+  effects can happen twice. Its model calls are separate calls, each metered. A finished
   run is never repeated; its output is kept until the platform takes the answer.
   Idle shutdown never stops an agent while an invocation is `working`.
 - **Restores.** An agent restored from an archive loses what it did after the
@@ -449,18 +539,45 @@ without Docker.
 - **Not covered yet:**
   - agents that expose a plain HTTP server rather than A2A;
   - several jobs at once for a server agent;
-  - files as results, and files in requests to other agents;
+  - files in requests to other agents and in their replies, and files
+    returned by an agent that serves A2A;
   - logs of the agent's standard error (OPS-02);
   - translation between the OpenAI and Anthropic APIs.
+
+## Tasks of up to an hour
+
+A task runs at most one hour: the Pi harness sets `timeout_seconds` to 3600,
+which is also the adapter's default. Each bound on the way of a long
+invocation lets that hour through:
+
+| Bound | Value | Where it is set | Past it |
+|---|---|---|---|
+| One run of the command | 3600 s | `timeout_seconds` in `adapter.json` | the run is stopped and the invocation `failed`; no file is returned |
+| The invocation's work | 5400 s from the `working` acknowledgment, 60 to 86,400 | `work_timeout_seconds` of the invocation | `failed` `work_timeout`; files not yet returned are dropped |
+| Returning the files | inside the work timeout: the 30 minutes after the run's hour cover 2 GiB in 4,096 segments of 512 KiB | none of its own; each call 30 s | as above |
+| Idle policy and capacity | a `working` agent is never put to sleep, and no other work stops its VM unless it waits for another agent's answer | the platform | — |
+| One model call | 300 s, a stream included | the gateway | that call fails; the next one is separate |
+| Live output | 32,768 frames and 8 MiB per attempt: 27 minutes of uninterrupted text | `output_streams` of the worker | the live output ends `truncated`; the result stays whole |
+| One event subscription | 15 minutes, a heartbeat every 15 s | the API | the SDK's `follow()` and the CLI's `--watch` reconnect with `Last-Event-ID`; `follow()` renews an expired token |
+| Delivery | `ttl_seconds`, 3600 by default, counted from the request | the invocation | the instruction expires undelivered |
+| Requests to other agents | until the invocation's delivery deadline (`expires_at`) | the invocation's mandate | refused, or expired before the reply |
+| The streamed text | kept 10 minutes after the outcome; the result and the files are kept longer | `output_streams.retention`; [ADR 025](adr/025-produced-files.md) for files | — |
+
+The agent runs one job at a time. An invocation delivered while another one
+runs waits inside the agent, and its work timeout counts from its own
+delivery. Send long tasks to one agent one after the other, or give the later
+one a longer `work_timeout_seconds`, such as 10,800 behind one task of an
+hour. An invocation that may wait for a VM slot before a long task that asks
+other agents takes a longer `ttl_seconds` too.
 
 ## Qualification
 
 | Check | What it shows |
 |---|---|
-| `go test ./internal/agentadapter` | The protocol side: acknowledgment, order, replay, files, revocation, the real command runner. The endpoint side: forwarding, alias mapping, native streams and unary fallback, the error shapes of both APIs. The A2A side, driven by the official A2A Go SDK (v2.8.0): cards and discovery, a request followed from consent to its reply, a blocking message, outcomes without a reply, and every refusal. Server agents, built with the SDK's server: answers, failures and requests for input, a real server process supervised through a crash and a restart, and a server agent that asks another agent over A2A while it answers an invocation. |
-| `scripts/verify-adapter.py` | The official OpenAI and Anthropic Python SDKs (pinned in `scripts/adapter-sdk-requirements.txt`), with and without streaming, with tools, through the endpoint and the platform's gateway code to a real provider (a local Ollama serves both APIs). Then an unmodified agent answers an invocation from an attached file. With `--pi`, Pi does the same through both APIs and keeps its session across invocations. |
+| `go test ./internal/agentadapter` | The protocol side: acknowledgment, order, replay, files, revocation, the real command runner and its output stream through the real channel handler (opened again after an idle close or a failed chunk, unacknowledged deltas sent again, paced, never holding the command). Returned files: the collection rules, segments, a lost answer and a restart, refusals named in the answer. The endpoint side: forwarding, alias mapping, native streams and unary fallback, the error shapes of both APIs. The A2A side, driven by the official A2A Go SDK (v2.8.0): cards and discovery, a request followed from consent to its reply, a blocking message, outcomes without a reply, and every refusal. Server agents, built with the SDK's server: answers, failures and requests for input, a real server process supervised through a crash and a restart, and a server agent that asks another agent over A2A while it answers an invocation. |
+| `scripts/verify-adapter.py` | The official OpenAI and Anthropic Python SDKs (pinned in `scripts/adapter-sdk-requirements.txt`), with and without streaming, with tools, through the endpoint and the platform's gateway code to a real provider (a local Ollama serves both APIs). Then an unmodified agent answers an invocation from an attached file. With `--pi`, Pi does the same through both APIs and keeps its session across invocations, and streams a slow local provider's tokens through the adapter's output stream to the platform channel's host, each before the provider ends. |
 | `scripts/verify-postgres.py` | The platform side of `/v1/llm/forward`: placement, reservation, settlement, budget refusal, API mismatch. The reads behind the A2A endpoint: cards follow the recipient rules, a request's state is its sender's only, and both cross capsule-init's bridge. The inbound policy an organization sets on an agent. The example A2A agent, against the official SDK's client and server. |
-| `scripts/verify-product-guest.py --adapted-harness` | The example image, adapted, imported and run in a jailed microVM: its SDK reaches a host model through the loopback endpoint, reads an attached file with a tool call, answers again after sleep and wake, and every call is metered. With `--pi-harness`, Pi does the same on a real model and keeps its session across sleep and wake. With `--a2a-harness`, two example A2A agents in their own microVMs: one asks the other over A2A, refused while the other is hidden, answered once it is discoverable under the `auto` policy, and again after it went to sleep, which the request wakes. |
+| `scripts/verify-product-guest.py --adapted-harness` | The example image, adapted, imported and run in a jailed microVM: its SDK reaches a host model through the loopback endpoint, reads an attached file with a tool call, answers again after sleep and wake, and every call is metered. With `--pi-harness`, Pi does the same on a real model and keeps its session across sleep and wake. With `--files-harness`, a command agent returns files from its microVM. With `--a2a-harness`, two example A2A agents in their own microVMs: one asks the other over A2A, refused while the other is hidden, answered once it is discoverable under the `auto` policy, and again after it went to sleep, which the request wakes. |
 
 ```bash
 python -m venv /tmp/sdk && /tmp/sdk/bin/pip install --require-hashes --only-binary=:all: -r scripts/adapter-sdk-requirements.txt

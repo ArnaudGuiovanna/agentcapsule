@@ -335,7 +335,7 @@ Not reproducible yet, and why:
    published release in step 4.
 
    ```bash
-   tag=v0.1.21  # use the version the maintainer requested
+   tag=v0.1.22  # use the version the maintainer requested
    git ls-remote --tags origin "refs/tags/$tag"
    gh run list --workflow release.yml --event push --branch "$tag" --limit 1
    ```
@@ -345,8 +345,8 @@ Not reproducible yet, and why:
    This starts the full release build.
 
    The contract must name the release: `info.version` in
-   `openapi/openapi.yaml` is the tag's `MAJOR.MINOR.PATCH` (`0.1.21` for
-   `v0.1.21` and `v0.1.21-rc.1`). The workflow refuses any other tag before
+   `openapi/openapi.yaml` is the tag's `MAJOR.MINOR.PATCH` (`0.1.22` for
+   `v0.1.22` and `v0.1.22-rc.1`). The workflow refuses any other tag before
    it builds (SDK-06). The released `agentcapsule-api` answers the tag as
    `release` in `GET /v1/version`, and the contract version as `api_version`.
 
@@ -389,6 +389,20 @@ Not reproducible yet, and why:
    the published tag. Read the published dependency and vulnerability reports.
    When npm publication is on, check that npm serves the release's package
    ([The TypeScript SDK package](#the-typescript-sdk-package), step 2).
+5. Compare the guest with the previous release's. When `vmlinux` or
+   `product.initrd` differs, say in the release notes that an update offers
+   the new guest and that existing agents move to it only with a rollout to
+   a template on its system image; when `firecracker` or `jailer` differs,
+   that new boots take the new VMM. A binary rollback to the previous
+   release is then refused. [The guest after an update](cli-host.md#the-guest-after-an-update)
+
+   ```bash
+   previous=v0.1.20  # the release before $tag
+   for t in "$previous" "$tag"; do
+     gh release download "$t" -p agentcapsule-bundle.json -D "guest-$t"
+     jq -c '.sha256 | {vmlinux, initrd: .["product.initrd"], firecracker, jailer}' "guest-$t/agentcapsule-bundle.json"
+   done
+   ```
 
 If a GitHub runner was unavailable or a dependency has recovered, rerun the
 failed jobs of the existing tagged run with `gh run rerun RUN_ID --failed`.
@@ -396,7 +410,7 @@ If the tagged workflow needs a code change, fix it on `main` and use a new
 version. Preserve the original tag.
 
 A maintainer who explicitly wants a rehearsal can still dispatch `release.yml`
-on `main` with a version such as `v0.1.21-rehearsal.1`; its `MAJOR.MINOR.PATCH`
+on `main` with a version such as `v0.1.22-rehearsal.1`; its `MAJOR.MINOR.PATCH`
 must be the contract's `info.version` too. This diagnostic run
 ends after the native CLI tests. Publication starts with the version tag.
 

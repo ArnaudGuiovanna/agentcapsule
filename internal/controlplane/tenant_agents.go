@@ -638,6 +638,10 @@ type invocationAdmission struct {
 	work        time.Duration // 0 keeps the column default
 	request     any
 	resource    bool
+	// conversation is the invocation's label; empty for none.
+	conversation string
+	// shareBriefs shares the briefs of the requests the invocation sends.
+	shareBriefs bool
 }
 
 // admitTenantInvocation is shared by the historical messages route and the
@@ -674,6 +678,17 @@ func (c *AgentCatalog) admitTenantInvocation(ctx context.Context, p Principal, i
 		}
 		return APIReceipt{}, ErrNotFound
 	}
+	if opt.shareBriefs {
+		// The share's own rule (ShareInvocationBriefs): the caller reads the
+		// agent's content now.
+		reads, err := canReadContent(ctx, tx, p, id)
+		if err != nil {
+			return APIReceipt{}, err
+		}
+		if !reads {
+			return APIReceipt{}, ErrForbidden
+		}
+	}
 	operation := "agent.invoke/" + id
 	if opt.resource {
 		operation = "invocation.create/" + id
@@ -692,7 +707,7 @@ func (c *AgentCatalog) admitTenantInvocation(ctx context.Context, p Principal, i
 				return 0, nil, ErrInput
 			}
 		}
-		status, body, err := c.enqueueInstruction(ctx, tx, a, id, host, p.ID, in, opt.ttl, runAt)
+		status, body, err := c.enqueueInstruction(ctx, tx, a, id, host, p.ID, in, opt.ttl, runAt, opt.conversation)
 		if err != nil {
 			return status, body, err
 		}
@@ -707,8 +722,13 @@ func (c *AgentCatalog) admitTenantInvocation(ctx context.Context, p Principal, i
 				return 0, nil, err
 			}
 		}
+		if opt.shareBriefs {
+			if err = shareInvocationBriefs(ctx, tx, p, id, created.OperationID); err != nil {
+				return 0, nil, err
+			}
+		}
 		if opt.resource {
-			inv := Invocation{ID: created.OperationID, AgentID: id, State: "accepted", Attachments: opt.attachments}
+			inv := Invocation{ID: created.OperationID, AgentID: id, State: "accepted", Attachments: opt.attachments, ConversationID: opt.conversation}
 			if runAt != nil {
 				inv.State, inv.RunAt = "scheduled", runAt
 			}

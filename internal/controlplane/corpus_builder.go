@@ -30,9 +30,12 @@ func (s *Store) EnsureCorpusBuilder(ctx context.Context, j CorpusWork, harness H
 	if err != nil {
 		return
 	}
+	// Each release approves its own guest pair: the builder boots the newest
+	// approved image the host offers, so that a guest fix reaches it (review
+	// R2 #3). An ID's text order says nothing of its age.
 	var release, image string
 	err = tx.QueryRow(ctx, `SELECT r.id,r.artifact_digest,i.id FROM harness_releases r,system_images i JOIN host_system_images h USING(kernel_digest,initrd_digest)
- WHERE r.name=$1 AND r.version=$2 AND r.enabled AND (r.source='oci' AND r.base=$4 OR r.source='local-approved' AND r.artifact_digest=i.initrd_digest) AND h.host_id=$3 AND 'corpus.mount'=ANY(i.features) ORDER BY i.id LIMIT 1 FOR SHARE OF r,i,h`, harness.Name, harness.Version, j.Host, GuestBase2).Scan(&release, &digest, &image)
+ WHERE r.name=$1 AND r.version=$2 AND r.enabled AND (r.source='oci' AND r.base=$4 OR r.source='local-approved' AND r.artifact_digest=i.initrd_digest) AND h.host_id=$3 AND 'corpus.mount'=ANY(i.features) ORDER BY i.created_at DESC,i.id DESC LIMIT 1 FOR SHARE OF r,i,h`, harness.Name, harness.Version, j.Host, GuestBase2).Scan(&release, &digest, &image)
 	if errors.Is(err, pgx.ErrNoRows) {
 		err = ErrRelease
 	}
@@ -132,7 +135,7 @@ func (c *AgentCatalog) corpusGuestInvocation(ctx context.Context, tx pgx.Tx, age
 		if err != nil {
 			return nil, false, err
 		}
-		_, response, err := c.enqueueInstruction(ctx, tx, agents[agentID], agentID, host, requester, message, time.Duration(micros)*time.Microsecond, nil)
+		_, response, err := c.enqueueInstruction(ctx, tx, agents[agentID], agentID, host, requester, message, time.Duration(micros)*time.Microsecond, nil, "")
 		if err != nil {
 			return nil, false, err
 		}

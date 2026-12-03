@@ -584,3 +584,28 @@ from the registry's resources, and starts the jailer into it. The drives'
 I/O ceilings stay in `config.json`, which the worker writes. New runs get
 their jail under the helper's `/var/lib/agentcapsule/vmm/jails`; a run that a
 root worker started keeps its jail under the runtime root until it ends.
+
+## Changes for v0.1.22
+
+The product owner decided that a tooled Pi agent has 2 vCPUs, 2 GiB of RAM
+and a 10 GiB disk by default, and that a task runs at most one hour
+([plan](../plan-pi-outille.md)). The ceilings of this record are unchanged;
+these values move within them:
+
+| Limit | Before | From v0.1.22 | Where |
+|---|---|---|---|
+| Time of one run of an adapted agent | Pi: 900 s | Pi: 3600 s, the adapter's default | `examples/pi-agent/adapter.json` |
+| An invocation's `work_timeout` when the request names none | 3600 s | 5400 s: the run's hour, then 30 minutes to return up to 2 GiB of files ([ADR 025](025-produced-files.md)) and post the outcome | `internal/controlplane/invocation_completion.go` (`DefaultWorkTimeout`), written by `enqueueInstruction` |
+| A Pi template's resources | 1 vCPU, 1,024 MiB, 1,024 MiB of disk | 2 vCPUs, 2,048 MiB, 10,240 MiB; `pi template --vcpus`, `--memory-mib`, `--disk-mib` within the planned resources' bounds | `cmd/agentcapsule/pi.go` |
+| Running VMs (`max_active`) | set at installation only | changed in place by `host capacity set --max-active`, checked against the host's vCPUs and memory for VMs of a given size | `internal/hostops/capacity.py` |
+| The host's storage reservation | set at installation only; 8,192 MiB by default | changed in place by `host capacity set --storage-mib`; 32,768 MiB by default for a new installation | `internal/hostops/capacity.py`, `setup.py` |
+
+A guest of 2 GiB keeps its `/tmp` at a quarter of its memory (512 MiB), and
+its harness image is a read-only drive, not memory: the 1,920 MiB Pi image
+needs no more RAM. Existing agents move with `agent resize` (vCPUs and
+memory, a validation boot) and `agent grow` (the disk, archived and
+restored at the new size); both keep the volume. Tests:
+`TestDefaultWorkTimeoutOutlastsThePiTask`, `TestPiTemplateResources` (unit);
+`TestWorkingInvocationOutlastsAnHourByDefault` and
+`TestExistingAgentMovesToTheTooledSizeKeepingItsVolume` (PostgreSQL);
+`scripts/test_host_capacity.py`.

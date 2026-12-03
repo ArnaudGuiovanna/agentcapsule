@@ -44,8 +44,9 @@ func newRegistryLab(t *testing.T) *registryLab {
 	reg := registrytest.New()
 	t.Cleanup(reg.Close)
 	rule := ociregistry.Rule{Host: reg.Host(), Repositories: []string{"acme/"}, Local: true}
-	// Room for an adapted Node.js agent (Pi): its image is about 640 MiB.
-	fetcher, err := ociregistry.NewFetcher(ociregistry.Policy{Rules: []ociregistry.Rule{rule}}, 1<<30)
+	// Room for the tooled Pi, whose image is 1,920 MiB: the 2 GiB limit of
+	// official packages (releaseFetchers).
+	fetcher, err := ociregistry.NewFetcher(ociregistry.Policy{Rules: []ociregistry.Rule{rule}}, 2048<<20)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,6 +110,22 @@ func (l *registryLab) importPackage(pkg, repository, version string) ociregistry
 		t.Fatal("import not ready", imp.State, imp.ErrorCode)
 	}
 	return ref
+}
+
+// packageRelease is the harness name and version a package directory
+// declares in its harness.yaml: the release an import of it records. A
+// release candidate carries its release version (0.1.22-dev.1), not 1.0.0.
+func packageRelease(t *testing.T, pkg string) controlplane.HarnessReference {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(pkg, harnesspkg.ManifestFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := harnesspkg.ParseManifest(raw)
+	if err != nil {
+		t.Fatal(pkg, err)
+	}
+	return controlplane.HarnessReference{Name: m.Name, Version: m.Version}
 }
 
 // create makes a tenant agent on echo-oci:version, assigns it to bob and wakes it.

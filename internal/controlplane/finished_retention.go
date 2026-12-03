@@ -23,6 +23,10 @@ import (
 //   - a corpus build or extension that ran it;
 //   - for an invocation, a request it sent that is still kept.
 //
+// A finished request's steps and journal (ADR 026) go past the retention
+// whatever keeps its record: they hold paths in clear, and an audit event
+// would otherwise keep them as long as itself (review R3 #1).
+//
 // The retention must exceed the life of every archive a restore could start
 // from, so that a restore still finds every event it lost (ADR 003, 008):
 // the worker refuses one shorter than its archives' horizon, and at least
@@ -37,13 +41,16 @@ const (
 	DefaultFinishedRetention = 90 * 24 * time.Hour
 )
 
-// FinishedPurge counts what one purge deleted.
+// FinishedPurge counts what one purge deleted: records, and the activity of
+// requests whose record stays.
 type FinishedPurge struct {
-	Requests, Lifecycle, Invocations int64
+	Requests, Lifecycle, Invocations, Activities int64
 }
 
-// Total is the number of records deleted.
-func (p FinishedPurge) Total() int64 { return p.Requests + p.Lifecycle + p.Invocations }
+// Total is the number of records and activities deleted.
+func (p FinishedPurge) Total() int64 {
+	return p.Requests + p.Lifecycle + p.Invocations + p.Activities
+}
 
 // finishedRequests selects, for host $2's senders, at most $3 finished
 // requests whose deadline passed before $1 minus the retention ($4
@@ -59,6 +66,16 @@ const finishedRequests = `SELECT r.id FROM agent_requests r JOIN agent_placement
       AND NOT EXISTS(SELECT 1 FROM peer_redeliveries x WHERE x.request_id=r.id)
       AND NOT EXISTS(SELECT 1 FROM tenant_agent_audit x WHERE x.request_id=r.id)
     ORDER BY r.expires_at LIMIT $3 FOR UPDATE OF r SKIP LOCKED`
+
+// finishedRequestActivity deletes, for host $2's senders, the activity
+// (steps, by cascade, and journal) of at most $3 finished requests whose
+// deadline passed before $1 minus the retention ($4 microseconds), whatever
+// keeps their record.
+const finishedRequestActivity = `DELETE FROM request_activity WHERE request_id IN (SELECT r.id FROM agent_requests r
+        JOIN agent_placements p ON p.agent_id=r.sender_agent_id AND p.host_id=$2 JOIN request_activity x ON x.request_id=r.id
+    WHERE r.state IN ('REPLIED','DECLINED','EXPIRED','CANCELED','FAILED')
+      AND r.expires_at < ` + dbNow + `-$4::bigint*interval '1 microsecond'
+    ORDER BY r.expires_at LIMIT $3 FOR UPDATE OF x SKIP LOCKED)`
 
 // finishedLifecycle selects host $2's wakes and sleeps that ended before $1
 // minus the retention ($4 microseconds), at most $3.
@@ -85,6 +102,7 @@ const finishedInvocations = `SELECT o.id FROM platform_operations o JOIN owner_i
       AND NOT EXISTS(SELECT 1 FROM corpus_builds x WHERE x.conversion_invocation_id=o.id)
       AND NOT EXISTS(SELECT 1 FROM corpus_extensions x WHERE x.invocation_id=o.id)
       AND NOT EXISTS(SELECT 1 FROM attachments x WHERE x.operation_id=o.id AND x.status<>'purged')
+      AND NOT EXISTS(SELECT 1 FROM produced_files x WHERE x.operation_id=o.id AND NOT x.erased)
     ORDER BY o.completed_at LIMIT $3 FOR UPDATE OF o,i SKIP LOCKED`
 
 // PurgeFinished deletes, for host's agents, at most limit finished requests,
@@ -147,6 +165,11 @@ func (s *Store) PurgeFinished(ctx context.Context, host string, now *time.Time, 
 		}
 		out.Requests = tag.RowsAffected()
 	}
+	tag, err := tx.Exec(ctx, finishedRequestActivity, args...)
+	if err != nil {
+		return out, err
+	}
+	out.Activities = tag.RowsAffected()
 	lifecycle, err := selectIDs(finishedLifecycle)
 	if err != nil {
 		return out, err
@@ -174,6 +197,8 @@ func (s *Store) PurgeFinished(ctx context.Context, host string, now *time.Time, 
 			`DELETE FROM invocation_streams WHERE operation_id=ANY($1)`,
 			`DELETE FROM attachment_segments WHERE attachment_id IN (SELECT id FROM attachments WHERE operation_id=ANY($1))`,
 			`DELETE FROM attachments WHERE operation_id=ANY($1)`,
+			`DELETE FROM produced_file_segments WHERE file_id IN (SELECT id FROM produced_files WHERE operation_id=ANY($1))`,
+			`DELETE FROM produced_files WHERE operation_id=ANY($1)`,
 			`DELETE FROM outbox o USING agent_mailboxes m WHERE o.mailbox_id=m.id AND m.instruction_id=ANY($1)`,
 			`DELETE FROM agent_mailboxes WHERE instruction_id=ANY($1)`,
 		}, invocations); err != nil {

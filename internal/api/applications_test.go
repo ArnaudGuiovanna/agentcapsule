@@ -134,7 +134,7 @@ func managerPolicyFixture(t *testing.T, f *rbacFixture) map[string]string {
 const appPolicyBody = `{"application_id":"{app}","allowed_teams":["{team}"],"on_exhaustion":"wait","slots":[{"name":"support","team_id":"{team}","agent_id":"{agent}","permissions":["read_metadata","invoke","read_content"]}]}`
 const appInviteBody = `{"policy_id":"{policy}","team_id":"{team}","email":"alice@example.test","expires_at":"{expires}"}`
 
-var applicationRoutesMatrix = []rbacRoute{
+var applicationRoutesMatrix = append([]rbacRoute{
 	{Method: "GET", Path: "/v1/organizations/{org}/application-clients", Success: 200, Want: rbacPlatformOnly},
 	{Method: "POST", Path: "/v1/organizations/{org}/application-clients", Success: 201, Want: rbacPlatformOnly, body: `{"issuer":"https://login.example.test/{name}","client_id":"monapp"}`, fresh: rbacName},
 	{Method: "POST", Path: "/v1/organizations/{org}/application-clients/{approval}/withdraw", Success: 200, Want: rbacPlatformOnly, body: "{}", fresh: appFixture, revokes: "principal",
@@ -155,7 +155,7 @@ var applicationRoutesMatrix = []rbacRoute{
 	{Method: "GET", Path: "/v1/applications/{app}/activations", Success: 200, Want: "F F 403 403 403 403 403 403 403 404 401 401 403 403 F", fresh: activationListFixture, hides: []string{"{other_activation}"},
 		Note: "the application's activations only; the application columns are its member and backend"},
 	{Method: "GET", Path: "/v1/access/explain?member={user_principal}&agent={agent}", Success: 200, Want: rbacManage},
-}
+}, managerRoutesMatrix...)
 
 func TestMonAppMemberLifecycle(t *testing.T) {
 	f := newRBACFixture(t)

@@ -22,21 +22,25 @@ SPEC.loader.exec_module(GUEST)
 class WorkerScenarios(unittest.TestCase):
     def test_every_product_worker_test_is_listed(self):
         declared = GUEST.declared_worker_tests(GUEST.ROOT / "internal/worker")
-        listed = GUEST.REQUIRED_WORKER | GUEST.PI_WORKER | GUEST.SLIM_WORKER | GUEST.RCLONE_WORKER
+        listed = GUEST.REQUIRED_WORKER | GUEST.PI_WORKER | GUEST.SLIM_WORKER | GUEST.RCLONE_WORKER | GUEST.FILES_WORKER
         self.assertTrue(declared)
         self.assertEqual(sorted(declared - listed), [], "product worker tests the KVM run does not require")
         self.assertEqual(sorted(listed - declared), [], "required product worker tests that do not exist")
 
     def test_conditional_scenarios_stay_conditional(self):
-        self.assertFalse(GUEST.REQUIRED_WORKER & (GUEST.PI_WORKER | GUEST.SLIM_WORKER | GUEST.RCLONE_WORKER))
+        self.assertFalse(GUEST.REQUIRED_WORKER & (GUEST.PI_WORKER | GUEST.SLIM_WORKER | GUEST.RCLONE_WORKER | GUEST.FILES_WORKER))
+        self.assertEqual(GUEST.FILES_WORKER, {"TestProductWorkerTenantAgentReturnsFiles"})
         self.assertEqual(GUEST.RCLONE_WORKER, {"TestProductWorkerRestoresAgentFromShippedArchiveOnAnotherHost"})
-        self.assertEqual(GUEST.PI_WORKER, {"TestProductWorkerTenantRunsPiOnARealModel", "TestProductPiStreamsBeforeTheProviderFinishes"})
+        self.assertEqual(GUEST.PI_WORKER, {"TestProductWorkerTenantRunsPiOnARealModel", "TestProductPiStreamsBeforeTheProviderFinishes",
+                                           "TestProductPiAgentsShowARequestsBriefStepsAndJournal"})
         self.assertEqual(GUEST.SLIM_WORKER, {"TestProductWorkerTenantAgentsTalkOverSLIM", "TestProductWorkerTenantFlagshipJourney",
                                              "TestProductWorkerDeletionRemovesTheVolumeTheKeyAndTheDirectoryRecord"})
         # The stuck harness's tests need no optional input: every run requires them.
         self.assertLessEqual({"TestProductWorkerStopsAGuestThatNeverAnswersAnInvocation",
                               "TestProductWorkerDeletesAnAgentWhoseHarnessNeverAnswers"}, GUEST.REQUIRED_WORKER)
         self.assertLessEqual({"TestProductDeploymentCampaignKVM", "TestProductVolumeGrowthKVM"}, GUEST.REQUIRED_WORKER)
+        # The release's guest needs no input but the guest build: every run requires it.
+        self.assertIn("TestProductWorkerMovesAnAgentToTheReleaseGuest", GUEST.REQUIRED_WORKER)
 
     def test_an_unlisted_test_is_found(self):
         with tempfile.TemporaryDirectory() as tmp:

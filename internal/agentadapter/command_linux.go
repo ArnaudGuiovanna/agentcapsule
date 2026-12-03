@@ -33,8 +33,15 @@ func CommandRunner(cfg Config, home string) Runner {
 		cmd := exec.CommandContext(ctx, cfg.Command[0], args...)
 		cmd.Dir = home
 		extra := map[string]string{"AGENTCAPSULE_JOB_ID": job.ID}
+		// Steps end once the command and its group are gone, or when it
+		// never starts.
+		finishSteps := readSteps(cmd, extra, job.Step)
+		defer finishSteps()
 		if len(job.Files) > 0 {
 			extra["AGENTCAPSULE_FILES_DIR"] = filepath.Dir(job.Files[0])
+		}
+		if job.Outputs != "" {
+			extra["AGENTCAPSULE_OUTPUTS_DIR"] = job.Outputs
 		}
 		cmd.Env = cfg.Environment(home, extra)
 		if cfg.Input == "stdin" {

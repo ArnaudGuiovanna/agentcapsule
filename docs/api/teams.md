@@ -42,6 +42,12 @@ An empty list contains `"items":[]`.
 issuer, external subject, role, scope or content. Reading members' full
 identities requires the rights specific to `/v1/members`.
 
+An application's token never reaches these routes, whatever role its person
+holds. A manager named in an application's policy reads the teams that
+policy lets them manage through the application's own routes
+([applications.md](applications.md#manage-a-team-from-the-application),
+[ADR 027](../adr/027-manager-area.md)).
+
 ## Lifecycle and replay
 
 Mutations require `Idempotency-Key`. Their namespace is

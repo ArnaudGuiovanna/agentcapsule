@@ -25,6 +25,8 @@ SOURCE_ROOTS = (
     "internal/corpusmeta", "internal/guestinit", "internal/corpuspkg", "internal/corpusbuilder",
     "internal/sandbox", "internal/ext4image", "internal/harnesspkg", PACK_CLI,
 )
+# Markdown is documentation, except Pi's instructions, which the disk ships.
+SHIPPED_MARKDOWN = ("examples/pi-agent/instructions.md",)
 
 
 def output(*args):
@@ -45,7 +47,7 @@ def package_reference(report, name, tag):
 
 
 def source_entry(path, executable, data):
-    if path.endswith((".md", "_test.go", "/Dockerfile.local")):
+    if path.endswith(("_test.go", "/Dockerfile.local")) or (path.endswith(".md") and path not in SHIPPED_MARKDOWN):
         return None
     if path == PACK_CLI:
         match = re.search(rb"(?ms)^func pack\(.*?^\}\n", data)

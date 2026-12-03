@@ -257,7 +257,10 @@ runtime root. The helper itself opens `/dev/kvm`, checks the cgroups and the
 jails' file system, and pins the jailer and Firecracker at its start, and
 refuses to start otherwise (`journalctl -u agentcapsule-worker-helper`). A
 root worker without a `helper` section, as in a laboratory, checks `kvm`
-itself.
+itself. The installation writes the release's kernel, initrd, jailer and
+Firecracker in `worker.json`; each update gives the worker the new release's
+jailer and Firecracker and offers its kernel and initrd beside the pairs the
+agents boot ([The guest after an update](cli-host.md#the-guest-after-an-update)).
 
 | Check | Fails when |
 |---|---|
@@ -356,6 +359,13 @@ runtime root, archive root or trace file) needs a drop-in with
    ([recovery.md](recovery.md#reconcile-the-database)). Run the
    preflights again after each change of host, certificate or configuration.
    Then create the organizations ([bootstrap.md](bootstrap.md#4-create-the-organization-and-its-first-owner)).
+
+The host's capacity is `max_active` in the worker's configuration, read when
+the worker starts, and the storage that `agentcapsule-admin configure-host
+-storage-mib` gives the agents' volumes. On an installation made with the
+CLI, `agentcapsule host capacity set` changes both in place, checks them
+against the host's vCPUs, memory and disk, restarts the worker and records
+them in the installed profile ([cli-host.md](cli-host.md#change-the-capacity-of-an-installation)).
 
 `scripts/verify-install.py` runs steps 3, 4 (the API's certificate) and 6 to
 8 from an empty directory, without root: the authority service before the

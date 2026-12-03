@@ -838,6 +838,91 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/applications/{id}/managed-teams": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The teams the signed-in person manages through this application (ADR 027): the active allowed teams of the applied policies that name them in manager_ids, read at each request. Requires this application's access token with managed-team:read. A person who manages no team, and any other credential, gets 403; another application's ID 404. */
+        get: operations["listManagedTeams"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/applications/{id}/managed-teams/{team_id}/members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The activations of this application in a team the person manages, in ID order, whatever policy created them: who each member is (e-mail of the accepted invitation, display name, membership status, whether they manage too) and the activation's version and state. Never what they asked their agents. Requires managed-member:read. A team the person does not manage answers 404. A page ends the list when it has fewer than limit items; the next page starts after its last activation_id. */
+        get: operations["listManagedMembers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/applications/{id}/managed-teams/{team_id}/agents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The agents of a team the person manages and of its members (as listManagedMembers lists them), in ID order, with their active assignments to that team or to those members. An assignment to anyone else is not shown. Metadata only. Requires managed-team:read. A team the person does not manage answers 404. A page ends the list when it has fewer than limit items; the next page starts after its last id. */
+        get: operations["listManagedAgents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/applications/{id}/activations/{activation_id}/transfer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description A manager moves a member of a managed team to another team they manage, which the activation's policy allows: the backend's versioned team event, audited as application.member_transferred. Requires managed-member:manage. Send the activation's next version (listManagedMembers gives it); a stale version, or the member's current team, answers 409. The member must not be the caller nor a manager of the application (403). An activation outside the managed teams answers 404, so does an event with a new key once the member left them; a destination outside them 403. The answer has no admitted_work. */
+        post: operations["transferManagedMember"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/applications/{id}/activations/{activation_id}/disable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description A manager records the departure of a member of a managed team: the backend's departure event, audited as application.member_disabled. The member's organization membership and team memberships end, their tokens get 401, and they cannot be activated again; admitted work continues under its admission contract, and admitted_work counts it. Requires managed-member:manage. Send the activation's next version; a stale version answers 409. The member must not be the caller nor a manager of the application (403). An activation outside the managed teams answers 404, so does an event with a new key once the member left them. */
+        post: operations["disableManagedMember"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/access/explain": {
         parameters: {
             query?: never;
@@ -2238,6 +2323,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/agents/{id}/conversations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The caller's own conversations with an agent (agent:read), the most recently active first: the conversation labels of its invocations (`conversation_id`), with the first and last invocation of each, their count and the last one's state. Its rights are those of listing one's own invocations: a member while it still sees the agent through an assignment, a role that reads agent metadata; either way only the caller's own invocations count. An agent the caller cannot see returns 404. No content and no title: an application derives a title from an invocation it may read. A conversation leaves the list with its last retained invocation. */
+        get: operations["listAgentConversations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/queue": {
         parameters: {
             query?: never;
@@ -2482,6 +2584,125 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/agents/{id}/received-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The requests this agent received from the other agents of the organization, in any state, the newest first (ADR 026). For the agent's owner: whoever holds read_content on it now, with agent:content:read. A role or an assignee that sees the agent without that right gets 403. Each request gives its sender, requested_by, its state and times, brief_status, the brief once its requester shared it, and how far the agent's work went (steps, journal_available). Never the request's text or its reply. */
+        get: operations["listReceivedRequests"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/agents/{id}/received-requests/{request_id}/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The agent's work on one request it received (ADR 026): the request's state, the steps of its runs after the step numbered after (tool, phase, outcome, duration, and the path of a file tool, relative to the agent's workspace), steps_truncated past 1,000 steps, and the journal of the workspace's changes and the run's outcome once posted. Never a tool's arguments, a command or a content. Same rights as the list. A live view calls it again with the last seq, at most once a second. */
+        get: operations["getReceivedRequestActivity"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/sent-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The requests the caller's invocations sent to other agents, the newest first (ADR 026): the caller's own only, whatever its role, on the agents it still sees. Metadata (agent:read): the agents, the invocation, the state and times, brief_status and the number of the recipient's steps. */
+        get: operations["listSentRequests"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/sent-requests/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description One request the caller's invocation sent, with its brief and its reply while kept (reply_reason says why it is gone). Content, under the result's rule (D-02): the requester, with read_content on the sending agent now and agent:content:read. Any other request is 404. */
+        get: operations["getSentRequest"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/sent-requests/{id}/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The recipient's progress on a request the caller's invocation sent: its state and the steps of its runs without paths, never the journal of the recipient's workspace (ADR 026). Same rights as the single read. */
+        get: operations["getSentRequestActivity"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/sent-requests/{id}/share-brief": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Shares the request's brief with the recipient's owner: whoever holds read_content on the recipient then reads it (ADR 026). Only the requester, under the single read's rights. It cannot be withdrawn. A request without a brief is 409 invalid_transition. Audited (agent.request_brief_shared, with the request). The initial receipt is kept for the same Idempotency-Key. */
+        post: operations["shareRequestBrief"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/invocations/{id}/share-request-briefs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Shares the briefs of every request this invocation's mandate sends, already sent or later, with each recipient's owner (ADR 026). Only the invocation's requester, with read_content on its agent now and agent:content:read; any other invocation is 404. It cannot be withdrawn. Audited (agent.request_briefs_shared, with the invocation). The initial receipt is kept for the same Idempotency-Key. */
+        post: operations["shareInvocationRequestBriefs"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/agents/{id}/attachments": {
         parameters: {
             query?: never;
@@ -2551,6 +2772,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/invocations/{id}/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The files the invocation's agent returned with its answer (ADR 025), with the rule of the result read: its requester, while they hold read_content on the agent (agent:content:read). Any other caller gets 404 and learns no file name: the agent's administrators and auditors included. An invocation that returned no file, or not yet, lists none. A file is listed while it can be downloaded: 7 days after the invocation completed, never longer than its result. Metadata only: the bytes go through a link (POST /v1/invocations/{id}/files/{file_id}/link). */
+        get: operations["listInvocationFiles"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/invocations/{id}/files/{file_id}/link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Mints a temporary download link to a file the invocation returned (ADR 016, ADR 025), with the rule of the list: its requester, while they hold read_content. Any other caller, another invocation's identifier, or a file purged or past its expiry gets 404. Minting stores nothing, so it takes no Idempotency-Key, as for a result's link. In a browser, open the link's URL as a navigation (a link or a new tab): it needs no token and no CORS, and the file is saved, never shown. */
+        post: operations["createProducedFileLink"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/downloads/{token}": {
         parameters: {
             query?: never;
@@ -2558,13 +2813,14 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Serves what a temporary link opens, without an Authorization header. The link is sealed by the platform: it names one resource and carries the credential that minted it, narrowed to agent:content:read, and shows neither. Each download checks that credential, the membership, the assignment and the resource again, as a read with the bearer would; a revocation closes the link at once. An expired, changed or revoked link, or a resource no longer stored, is the same 404. The request log records the route pattern, never the link. */
+        /** @description Serves what a temporary link opens, without an Authorization header. The link is sealed by the platform: it names one resource and carries the credential that minted it, narrowed to agent:content:read, and shows neither. Each download checks that credential, the membership, the assignment and the resource again, as a read with the bearer would; a revocation closes the link at once. An expired, changed or revoked link, or a resource no longer stored, is the same 404. The request log records the route pattern, never the link. Since v0.1.22, a file an agent returned (ADR 025) is streamed: one range per request (Range, If-Range with the ETag; several ranges are ignored and the file comes whole), Accept-Ranges bytes, an ETag from its digest, Content-Security-Policy default-src 'none'; sandbox, and active content (HTML, XHTML, SVG, XML, JavaScript, CSS) served as application/octet-stream. Its rights are checked again every 8 MiB and after each seek: a revoked credential, member or assignment ends the answer early, a body shorter than its Content-Length. The credential's own expiry does not end a download in progress; a download lasts at most 5 hours, and a client that takes less than 64 KiB in a minute is let go: resume with Range on a new link. */
         get: operations["openDownload"];
         put?: never;
         post?: never;
         delete?: never;
         options?: never;
-        head?: never;
+        /** @description What GET /v1/downloads/{token} answers, without the body: the status, Content-Length, Content-Type, Content-Disposition, ETag and X-Content-SHA256. It checks the link and the rights as GET does, and reading a result's headers starts its retention as GET does. */
+        head: operations["headDownload"];
         patch?: never;
         trace?: never;
     };
@@ -3149,7 +3405,8 @@ export interface components {
             agents: {
                 [key: string]: string;
             };
-            admitted_work: {
+            /** @description The member's pending and running invocations. Absent from a manager's transfer (v0.1.22); every other answer has it. */
+            admitted_work?: {
                 pending: number;
                 running: number;
             };
@@ -3158,6 +3415,77 @@ export interface components {
         /** @description A page; the next one starts after the last item's id (README, pages). */
         AppActivationPage: {
             items: components["schemas"]["AppActivation"][];
+        };
+        ManagedTeam: {
+            id: string;
+            name: string;
+            /** @enum {string} */
+            status: "active";
+            /** Format: date-time */
+            created_at: string;
+            /** @description The applied policies that name the person in manager_ids and this team in allowed_teams. */
+            policy_ids: string[];
+        };
+        ManagedTeamList: {
+            items: components["schemas"]["ManagedTeam"][];
+        };
+        ManagedMember: {
+            activation_id: string;
+            principal_id: string;
+            display_name: string;
+            /** @description The address of the invitation the member accepted, which the identity provider verified at acceptance. Absent for an activation created before invitations were recorded on activations. */
+            email?: string;
+            /**
+             * @description The member's membership of the organization.
+             * @enum {string}
+             */
+            status: "active" | "revoked";
+            /** @description An applied policy of the application names the member in manager_ids: a manager cannot transfer or disable them. */
+            manager: boolean;
+            policy_id: string;
+            team_id: string;
+            /** @description The activation's event version: send the next one. */
+            version: number;
+            /** @enum {string} */
+            state: "preparing" | "ready" | "waiting_capacity" | "failed" | "disabled";
+            reason?: string;
+            retry_after_seconds?: number;
+            /** @description The activation's slots: slot name to agent ID. */
+            agents: {
+                [key: string]: string;
+            };
+        };
+        /** @description A page; the next one starts after the last item's activation_id (README, pages). */
+        ManagedMemberPage: {
+            items: components["schemas"]["ManagedMember"][];
+        };
+        /** @description An active assignment of the agent, to the managed team (team_id) or to one of its members (principal_id). */
+        ManagedAccess: {
+            assignment_id: string;
+            principal_id?: string;
+            team_id?: string;
+            permissions: ("read_metadata" | "invoke" | "read_content")[];
+            /** @description The application policy that granted it, if one did. */
+            policy_id?: string;
+        };
+        ManagedAgent: {
+            id: string;
+            name: string;
+            /** @description As TenantAgent.state. */
+            state: string;
+            access: components["schemas"]["ManagedAccess"][];
+        };
+        /** @description A page; the next one starts after the last item's id (README, pages). */
+        ManagedAgentPage: {
+            items: components["schemas"]["ManagedAgent"][];
+        };
+        ManagedTransferInput: {
+            version: number;
+            /** @description A team the manager manages, allowed by the activation's policy. */
+            team_id: string;
+        };
+        ManagedDepartureInput: {
+            version: number;
         };
         AppAccessSource: {
             assignment_id: string;
@@ -3441,8 +3769,12 @@ export interface components {
             run_at?: string;
             /** @description Files uploaded beforehand by the same principal for this agent, in the desired order. All or nothing: a single unusable file rejects the invocation (409 attachment_unavailable). */
             attachments?: string[];
-            /** @description If the agent acknowledges with 'working', time allowed (3600 by default) to post its result. Beyond that, the invocation fails with `work_timeout`. Does not bound delivery. */
+            /** @description If the agent acknowledges with 'working', time allowed (5400 by default) to post its result. Beyond that, the invocation fails with `work_timeout`. Does not bound delivery. */
             work_timeout_seconds?: number;
+            /** @description Since v0.1.22. A label that groups the requester's invocations into a conversation (GET /v1/agents/{id}/conversations). Metadata, not content: only the requester sees it, and the agent does not receive it. Part of the request for idempotency: another label with the same key answers 422. An older server refuses the field (400). */
+            conversation_id?: string;
+            /** @description Since v0.1.22. true shares, with the invocation's creation, the brief of every request its agent sends to another agent with each recipient's owner (ADR 026), as POST /v1/invocations/{id}/share-request-briefs does: one admission, never a task without its share. Needs agent:content:read and read_content on the agent (else 403, and no task starts). Audited agent.request_briefs_shared. Part of the request for idempotency. An older server refuses the field (400). */
+            share_request_briefs?: boolean;
         };
         QueueLimits: {
             max_pending_per_agent: number;
@@ -3452,6 +3784,12 @@ export interface components {
             max_attachment_bytes?: number;
             /** @description Sleeping agents the organization's agents may wake through requests in a rolling hour (0 or absent = 60). Replies, statuses, invocations by people and explicit wakes are not counted. */
             max_peer_wakes_per_hour?: number;
+            /**
+             * Format: int64
+             * @description Since v0.1.22. Bytes of the files its agents returned (ADR 025) the organization may hold, purged files aside once their segments are erased (1 MiB to 1 TiB; 0 or absent = 10 GiB). An agent's file past it is not returned, and its answer says so. An older server ignores the field.
+             * @example 10737418240
+             */
+            max_produced_file_bytes?: number;
             /** @description True while the organization has configured nothing (100 per agent, 1000 in total). */
             default?: boolean;
         };
@@ -3555,6 +3893,8 @@ export interface components {
              * @description When the newest replay put this dead letter back in its agent's queue. It stays once the replay ends, until the audit retention deletes the replay's record.
              */
             replayed_at?: string;
+            /** @description Since v0.1.22. The conversation label its requester gave it, shown to the requester only. */
+            conversation_id?: string;
         };
         Attachment: {
             id: string;
@@ -3720,6 +4060,29 @@ export interface components {
             /** Format: date-time */
             expires_at: string;
         };
+        /** @description A file an agent returned with an invocation's answer (ADR 025), since v0.1.22. Metadata only: the bytes go through a download link. */
+        ProducedFile: {
+            id: string;
+            invocation_id: string;
+            /** @description The name the agent gave it: 1 to 200 bytes of UTF-8, without slash, backslash, control, format (bidi, zero-width) or line-separator character, not ending with a dot or a space, and not a Windows device name (CON, PRN, AUX, NUL, COM1 to COM9, LPT1 to LPT9). Show it as text, never as markup. */
+            name: string;
+            /** @description The platform's, from the name's extension; application/octet-stream when unknown. The agent does not choose it. A download serves active content (HTML, XHTML, SVG, XML, JavaScript, CSS) as application/octet-stream. */
+            media_type: string;
+            /** Format: int64 */
+            size: number;
+            sha256: string;
+            /** Format: date-time */
+            created_at: string;
+            /**
+             * Format: date-time
+             * @description From then on the file can no longer be listed or downloaded: 7 days after the invocation completed, sooner when its result is purged.
+             */
+            expires_at: string;
+        };
+        /** @description Every file the invocation returned, in the agent's order; at most 20, so no page. */
+        ProducedFileList: {
+            items: components["schemas"]["ProducedFile"][];
+        };
         InboundPolicy: {
             agent_id: string;
             /** @enum {string} */
@@ -3734,6 +4097,9 @@ export interface components {
             created_at: string;
             /** Format: date-time */
             expires_at: string;
+            brief_status?: components["schemas"]["BriefStatus"];
+            /** @description Since v0.1.22. The requesting agent's brief, once its requester shared it, for a caller who holds read_content on the agent (ADR 026) */
+            brief?: string;
         };
         DirectoryEntry: {
             agent_id: string;
@@ -4014,7 +4380,7 @@ export interface components {
             subject?: string;
             correlation_id?: string;
             payload?: components["schemas"]["PeerPayload"];
-            reply?: components["schemas"]["PeerPayload"];
+            reply?: components["schemas"]["ContentResult"];
             /**
              * Format: date-time
              * @description When a restore last lost one of the request's events (ADR 008). The event may have been delivered again since; a request its recipient lost while working on it shows DELIVERING again.
@@ -4092,6 +4458,152 @@ export interface components {
         /** @description A page; the next one starts after the last item's id (README, pages). */
         InvocationPage: {
             items: components["schemas"]["Invocation"][];
+        };
+        /**
+         * @description Since v0.1.22 (ADR 026): the request carries no brief, a brief its requester has not shared, or a shared one.
+         * @enum {string}
+         */
+        BriefStatus: "none" | "private" | "shared";
+        ReceivedRequest: {
+            id: string;
+            sender_agent_id: string;
+            /** @description Principal whose invocation granted the sender's mandate */
+            requested_by?: string;
+            /** @description PENDING_APPROVAL, DELIVERING, PROCESSING, REPLIED, DECLINED, EXPIRED, CANCELED or FAILED */
+            state: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            expires_at: string;
+            /**
+             * Format: date-time
+             * @description When a person accepted or declined it
+             */
+            decided_at?: string;
+            brief_status: components["schemas"]["BriefStatus"];
+            /** @description Once shared, while the request's content is kept */
+            brief?: string;
+            steps: number;
+            /** Format: date-time */
+            last_step_at?: string;
+            journal_available: boolean;
+        };
+        /** @description A page; the next one starts after the last item's id (README, pages). */
+        ReceivedRequestPage: {
+            items: components["schemas"]["ReceivedRequest"][];
+        };
+        SentRequest: {
+            id: string;
+            sender_agent_id: string;
+            recipient_agent_id: string;
+            /** @description The invocation whose mandate sent it */
+            invocation_id: string;
+            state: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            expires_at: string;
+            /** Format: date-time */
+            decided_at?: string;
+            brief_status: components["schemas"]["BriefStatus"];
+            /** @description The single read only, while the request's content is kept */
+            brief?: string;
+            steps: number;
+            /** Format: date-time */
+            last_step_at?: string;
+            reply?: components["schemas"]["ContentResult"];
+            /**
+             * @description Why a REPLIED request has no reply
+             * @enum {string}
+             */
+            reply_reason?: "content_purged" | "content_revoked";
+        };
+        /** @description A page; the next one starts after the last item's id (README, pages). */
+        SentRequestPage: {
+            items: components["schemas"]["SentRequest"][];
+        };
+        RequestStep: {
+            seq: number;
+            /** @description The run of the recipient's work; a run starts again after a restart */
+            run: number;
+            /** @description The tool call in its run; a start and its end share it */
+            call: number;
+            /** @enum {string} */
+            tool: "read" | "write" | "edit" | "bash" | "grep" | "find" | "ls" | "agent_discover" | "agent_ask" | "agent_request_status" | "other";
+            /** @enum {string} */
+            phase: "start" | "end";
+            /**
+             * @description On end only
+             * @enum {string}
+             */
+            status?: "ok" | "error";
+            /** @description On end only */
+            duration_ms?: number;
+            /** @description A file tool's path, relative to the agent's workspace; never on the requester's side */
+            path?: string;
+            /**
+             * Format: date-time
+             * @description When the platform received it
+             */
+            at: string;
+        };
+        JournalChange: {
+            /** @enum {string} */
+            change: "created" | "modified" | "deleted";
+            path: string;
+            /** @description After the run, or before it when deleted */
+            size_bytes: number;
+        };
+        RequestJournal: {
+            run: number;
+            /** @enum {string} */
+            outcome: "completed" | "failed";
+            created: number;
+            modified: number;
+            deleted: number;
+            /** @description False when a snapshot stopped at its bound or the list was cut */
+            complete: boolean;
+            changes: components["schemas"]["JournalChange"][];
+            /** Format: date-time */
+            at: string;
+        };
+        RequestActivity: {
+            request_id: string;
+            state: string;
+            steps: components["schemas"]["RequestStep"][];
+            /** @description Steps past 1,000 were refused */
+            steps_truncated: boolean;
+            journal?: components["schemas"]["RequestJournal"];
+        };
+        BriefShare: {
+            request_id: string;
+            /** @enum {string} */
+            brief_status: "shared";
+        };
+        InvocationBriefShare: {
+            invocation_id: string;
+            /** @enum {boolean} */
+            share_request_briefs: true;
+        };
+        /** @description The caller's own invocations of an agent with one conversation label. Metadata only. */
+        Conversation: {
+            conversation_id: string;
+            agent_id: string;
+            /** @description The invocations still retained. */
+            invocation_count: number;
+            first_invocation_id: string;
+            /** Format: date-time */
+            first_invocation_at: string;
+            last_invocation_id: string;
+            /** Format: date-time */
+            last_invocation_at: string;
+            last_state: components["schemas"]["InvocationState"];
+            /** @description The position after this conversation in the list, opaque: pass it as after for the next page. */
+            cursor: string;
+        };
+        /** @description A page; the next one starts after the last item's cursor. */
+        ConversationPage: {
+            items: components["schemas"]["Conversation"][];
         };
         /** @description A page; the next one starts after the last item's id (README, pages). */
         HeldRequestPage: {
@@ -5874,6 +6386,154 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AppActivationPage"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listManagedTeams: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ManagedTeamList"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listManagedMembers: {
+        parameters: {
+            query?: {
+                /** @description The last activation ID of the previous page. */
+                after?: string;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                id: string;
+                team_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ManagedMemberPage"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listManagedAgents: {
+        parameters: {
+            query?: {
+                /** @description The last agent ID of the previous page. */
+                after?: string;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                id: string;
+                team_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ManagedAgentPage"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    transferManagedMember: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The same identity, route, key and input replay the first response for 24 hours. With the authority service, each receipt is encrypted with the daily key of its day (ADR 006 §7): a request whose day's key the service does not give answers 503 authority_unavailable before it runs; a replay whose day's key is gone answers 409 idempotency_receipt_unreadable, and the request does not run again. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: string;
+                activation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ManagedTransferInput"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    "Idempotency-Replayed": components["headers"]["Idempotency-Replayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppActivation"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    disableManagedMember: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The same identity, route, key and input replay the first response for 24 hours. With the authority service, each receipt is encrypted with the daily key of its day (ADR 006 §7): a request whose day's key the service does not give answers 503 authority_unavailable before it runs; a replay whose day's key is gone answers 409 idempotency_receipt_unreadable, and the request does not run again. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: string;
+                activation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ManagedDepartureInput"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    "Idempotency-Replayed": components["headers"]["Idempotency-Replayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppActivation"];
                 };
             };
             default: components["responses"]["Problem"];
@@ -8243,6 +8903,8 @@ export interface operations {
                 after?: string;
                 /** @description State filter. `failed` and `expired` are disjoint and make up the dead letters. `lost` lists the invocations whose outcome a restore lost and whose rerun has not ended. */
                 state?: "scheduled" | "accepted" | "working" | "completed" | "failed" | "expired" | "canceled" | "lost";
+                /** @description Since v0.1.22. Only the caller's own invocations with this conversation label, whatever its role. An older server ignores the parameter and lists every invocation: check the release first (GET /v1/version). */
+                conversation_id?: string;
                 limit?: number;
             };
             header?: never;
@@ -8302,6 +8964,36 @@ export interface operations {
             409: components["responses"]["Problem"];
             422: components["responses"]["Problem"];
             429: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listAgentConversations: {
+        parameters: {
+            query?: {
+                /** @description The previous page's last cursor. The page then holds the conversations last active before that position, even if that conversation got new activity since. A conversation_id is still accepted, for the position of its current last invocation; a label the caller has not used gives an empty page. */
+                after?: string;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Page of conversations */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationPage"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };
@@ -8829,6 +9521,221 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    listReceivedRequests: {
+        parameters: {
+            query?: {
+                /** @description Last request id received. */
+                after?: string;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Page sorted by creation, the newest first */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReceivedRequestPage"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getReceivedRequestActivity: {
+        parameters: {
+            query?: {
+                /** @description Last step seq received. */
+                after?: number;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceID"];
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request's activity */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequestActivity"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listSentRequests: {
+        parameters: {
+            query?: {
+                /** @description Only the requests this agent sent. */
+                agent_id?: string;
+                /** @description Last request id received. */
+                after?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Page sorted by creation, the newest first */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SentRequestPage"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getSentRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The sent request */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SentRequest"];
+                };
+            };
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getSentRequestActivity: {
+        parameters: {
+            query?: {
+                /** @description Last step seq received. */
+                after?: number;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request's progress */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequestActivity"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    shareRequestBrief: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The same identity, route, key and input replay the first response for 24 hours. With the authority service, each receipt is encrypted with the daily key of its day (ADR 006 §7): a request whose day's key the service does not give answers 503 authority_unavailable before it runs; a replay whose day's key is gone answers 409 idempotency_receipt_unreadable, and the request does not run again. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["ResourceID"];
+            };
+            cookie?: never;
+        };
+        requestBody: components["requestBodies"]["EmptyCommand"];
+        responses: {
+            /** @description Shared, or initial receipt replayed */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    "Idempotency-Replayed": components["headers"]["Idempotency-Replayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BriefShare"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    shareInvocationRequestBriefs: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The same identity, route, key and input replay the first response for 24 hours. With the authority service, each receipt is encrypted with the daily key of its day (ADR 006 §7): a request whose day's key the service does not give answers 503 authority_unavailable before it runs; a replay whose day's key is gone answers 409 idempotency_receipt_unreadable, and the request does not run again. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["ResourceID"];
+            };
+            cookie?: never;
+        };
+        requestBody: components["requestBodies"]["EmptyCommand"];
+        responses: {
+            /** @description Shared, or initial receipt replayed */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    "Idempotency-Replayed": components["headers"]["Idempotency-Replayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvocationBriefShare"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
     uploadAttachment: {
         parameters: {
             query?: {
@@ -8837,7 +9744,7 @@ export interface operations {
             header: {
                 /** @description The same identity, route, key and input replay the first response for 24 hours. With the authority service, each receipt is encrypted with the daily key of its day (ADR 006 §7): a request whose day's key the service does not give answers 503 authority_unavailable before it runs; a replay whose day's key is gone answers 409 idempotency_receipt_unreadable, and the request does not run again. */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
-                /** @description File name in percent-encoded UTF-8. Must not contain `/`, `\` or control characters, and must not be `.` or `..`. At most 200 bytes once decoded. */
+                /** @description File name in percent-encoded UTF-8. Must not contain `/`, `\` or control characters, and must not be `.` or `..`. At most 200 bytes once decoded. Since v0.1.22, a new name also has no format character (bidi controls, zero-width characters), no line or paragraph separator, no trailing dot or space, and is not a Windows device name (CON, PRN, AUX, NUL, COM1-9, LPT1-9, with or without an extension). */
                 "X-Attachment-Name": string;
                 /** @description Expected digest. A received file that differs is rejected (400) and not stored. */
                 "X-Content-SHA256"?: string;
@@ -8992,7 +9899,141 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    listInvocationFiles: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The returned files, in the agent's order */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "items": [
+                     *         {
+                     *           "id": "file_3f9a0c2e7b1d4a6f8e2c5b7a9d0f1e3c",
+                     *           "invocation_id": "op_8c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f",
+                     *           "name": "Rapport trimestriel.pdf",
+                     *           "media_type": "application/pdf",
+                     *           "size": 482113,
+                     *           "sha256": "9f2b5c0e8a1d4f7b3c6e9a2d5f8b1c4e7a0d3f6b9c2e5a8d1f4b7c0e3a6d9f2b",
+                     *           "created_at": "2026-12-01T10:02:11Z",
+                     *           "expires_at": "2026-12-08T10:02:14Z"
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ProducedFileList"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    createProducedFileLink: {
+        parameters: {
+            query?: {
+                /** @description How long the link works. */
+                ttl_seconds?: number;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceID"];
+                file_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A link to GET without credentials until expires_at */
+            201: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "url": "/v1/downloads/dl_q0Zf3pX1",
+                     *       "expires_at": "2026-12-01T10:07:30Z"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["DownloadLink"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
     openDownload: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Since v0.1.22, a returned file only: one byte range. */
+                Range?: string;
+                /** @description Since v0.1.22, a returned file only: its ETag; another serves the whole file. */
+                "If-Range"?: string;
+            };
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The file, with its media type, or the result as application/json. Content-Disposition attachment with the file name (a returned file: filename*=UTF-8'' and an ASCII filename), X-Content-SHA256, Referrer-Policy no-referrer, Cache-Control no-store. */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    "X-Content-SHA256"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": string;
+                };
+            };
+            /** @description Since v0.1.22, a returned file only. The range asked for, with Content-Range. */
+            206: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    "Content-Range"?: string;
+                    /** @description The whole file's digest. */
+                    "X-Content-SHA256"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": string;
+                };
+            };
+            404: components["responses"]["Problem"];
+            /** @description Since v0.1.22, a returned file only. The range lies outside the file. The body is plain text, not a problem document. */
+            416: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    "Content-Range"?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            429: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    headDownload: {
         parameters: {
             query?: never;
             header?: never;
@@ -9003,16 +10044,14 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The file, with its media type, or the result as application/json. Content-Disposition attachment with the file name, X-Content-SHA256, Referrer-Policy no-referrer, Cache-Control no-store. */
+            /** @description The headers of the download, without its body */
             200: {
                 headers: {
                     "X-Request-ID": components["headers"]["X-Request-ID"];
                     "X-Content-SHA256"?: string;
                     [name: string]: unknown;
                 };
-                content: {
-                    "*/*": string;
-                };
+                content?: never;
             };
             404: components["responses"]["Problem"];
             default: components["responses"]["Problem"];

@@ -33,9 +33,21 @@ server has no row.
   metadata only while it still sees the agent through an assignment. Roles
   that read agent metadata (`org_owner`, `org_admin`, `agent_operator`,
   `auditor`) see the metadata of every invocation and file, never the content.
+- **A request's content belongs to its requester** (ADR 026). Its brief
+  reaches the recipient's owner (`read_content` on the recipient) only once
+  the requester shares it. The recipient's owner reads the recipient's steps
+  and workspace journal; the requester reads the steps without paths, while
+  the recipient is live. An invocation created with
+  `"share_request_briefs": true` needs what the share needs as well
+  (`read_content` on the agent, `agent:content:read`), else 403.
 - **A caller that cannot see an agent learns nothing about it.** It gets 404
   on the agent and on everything under it, as if it did not exist. A caller
   that sees the agent but lacks the right gets 403.
+- **An application administers nothing but its managers' teams.** An
+  application's token reaches no role, permission, assignment, team or
+  policy route. A manager's token reaches the manager area only: the teams
+  an applied policy names them to manage, read at each request
+  ([ADR 027](../adr/027-manager-area.md)).
 
 ## Callers
 
@@ -51,7 +63,7 @@ server has no row.
 | revoked | A member who was assigned to the agent, then revoked |
 | revoked-token | A revoked token of the technical account |
 | platform | The platform operator |
-| app-member | A member activated through an application ([applications.md](applications.md)), with that application's OIDC access token and its six scopes; the application's policy gives the agent to its team with `read_metadata`, `invoke` and `read_content` |
+| app-member | A member activated through an application ([applications.md](applications.md)), with that application's OIDC access token and its six person scopes; the application's policy gives the agent to its team with `read_metadata`, `invoke` and `read_content`. On the manager area's rows, a manager named by an application's policy, with that application's token adding the three manager scopes ([ADR 027](../adr/027-manager-area.md)) |
 | app-backend | The application's backend, with its provisioning token (`application:sync`) |
 
 The agent is the same for every caller. Routes marked "the caller's own,
@@ -221,6 +233,7 @@ only its own.
 | `POST /v1/agents/{id}/messages` | 403 | 403 | 403 | 403 | yes | yes | 404 | 404 | yes | 404 | 401 | 401 | 403 | yes | 403 |
 | `POST /v1/agents/{id}/invocations` | 403 | 403 | 403 | 403 | yes | yes | 404 | 404 | yes | 404 | 401 | 401 | 400 | yes | 403 |
 | `GET /v1/agents/{id}/invocations` (a requester sees only its own) | yes | yes | yes | yes | yes | filtered | 404 | 404 | yes | 404 | 401 | 401 | 400 | yes | 403 |
+| `GET /v1/agents/{id}/conversations` (the caller's own only, whatever its role) | filtered | filtered | filtered | filtered | yes | filtered | 404 | 404 | filtered | 404 | 401 | 401 | 400 | yes | 403 |
 | `GET /v1/invocations/{id}` (the caller's own, else the user's) | yes | yes | yes | yes | yes | 404 | 404 | 404 | yes | 404 | 401 | 401 | 404 | yes | 403 |
 | `GET /v1/operations/{id}` (the caller's own, else the user's) | yes | yes | yes | yes | yes | 404 | 404 | 404 | yes | 404 | 401 | 401 | 403 | yes | 403 |
 | `GET /v1/invocations/{id}/events` (the caller's own, else the user's) | 404 | 404 | 404 | 404 | yes | 404 | 404 | 404 | 404 | 404 | 401 | 401 | 403 | yes | 403 |
@@ -233,12 +246,22 @@ only its own.
 | `GET /v1/agents/{id}/held-requests` | yes | yes | yes | 403 | yes | yes | 404 | 404 | yes | 404 | 401 | 401 | 400 | yes | 403 |
 | `POST /v1/agents/{id}/held-requests/{request_id}/accept` (a disposable held request) | yes | yes | yes | 403 | yes | yes | 404 | 404 | yes | 404 | 401 | 401 | 400 | yes | 403 |
 | `POST /v1/agents/{id}/held-requests/{request_id}/decline` (a disposable held request) | yes | yes | yes | 403 | yes | yes | 404 | 404 | yes | 404 | 401 | 401 | 400 | yes | 403 |
+| `GET /v1/agents/{id}/received-requests` | 403 | 403 | 403 | 403 | yes | yes | 404 | 404 | 403 | 404 | 401 | 401 | 400 | yes | 403 |
+| `GET /v1/agents/{id}/received-requests/{request_id}/activity` | 403 | 403 | 403 | 403 | yes | yes | 404 | 404 | 403 | 404 | 401 | 401 | 400 | yes | 403 |
+| `GET /v1/sent-requests` (the caller's own only, whatever its role) | filtered | filtered | filtered | filtered | yes | filtered | filtered | filtered | filtered | filtered | 401 | 401 | 400 | yes | 403 |
+| `GET /v1/sent-requests/{id}` (the caller's own, else the user's) | 404 | 404 | 404 | 404 | yes | 404 | 404 | 404 | 404 | 404 | 401 | 401 | 404 | yes | 403 |
+| `GET /v1/sent-requests/{id}/activity` (the caller's own, else the user's) | 404 | 404 | 404 | 404 | yes | 404 | 404 | 404 | 404 | 404 | 401 | 401 | 404 | yes | 403 |
+| `POST /v1/sent-requests/{id}/share-brief` (the caller's own, else the user's) | 404 | 404 | 404 | 404 | yes | 404 | 404 | 404 | 404 | 404 | 401 | 401 | 404 | yes | 403 |
+| `POST /v1/invocations/{id}/share-request-briefs` (the caller's own, else the user's) | 404 | 404 | 404 | 404 | yes | 404 | 404 | 404 | 404 | 404 | 401 | 401 | 404 | yes | 403 |
 | `POST /v1/agents/{id}/attachments` | 403 | 403 | 403 | 403 | yes | yes | 404 | 404 | yes | 404 | 401 | 401 | 404 | yes | 403 |
 | `GET /v1/attachments/{id}` (the caller's own, else the user's) | yes | yes | yes | yes | yes | 404 | 404 | 404 | yes | 404 | 401 | 401 | 404 | yes | 403 |
 | `DELETE /v1/attachments/{id}` (a disposable file of the user, the application member's own for it) | 404 | 404 | 404 | 404 | yes | 404 | 404 | 404 | 404 | 404 | 401 | 401 | 404 | yes | 403 |
 | `POST /v1/attachments/{id}/link` (the caller's own, else the user's) | 404 | 404 | 404 | 404 | yes | 404 | 404 | 404 | 404 | 404 | 401 | 401 | 404 | yes | 404 |
 | `POST /v1/invocations/{id}/result/link` (the caller's own, else the user's) | 404 | 404 | 404 | 404 | yes | 404 | 404 | 404 | 404 | 404 | 401 | 401 | 404 | yes | 404 |
+| `GET /v1/invocations/{id}/files` (the caller's own invocation that returned a file, else the user's) | 404 | 404 | 404 | 404 | yes | 404 | 404 | 404 | 404 | 404 | 401 | 401 | 404 | yes | 404 |
+| `POST /v1/invocations/{id}/files/{file_id}/link` (the caller's own returned file, else the user's) | 404 | 404 | 404 | 404 | yes | 404 | 404 | 404 | 404 | 404 | 401 | 401 | 404 | yes | 404 |
 | `GET /v1/downloads/{token}` (the link is the credential: a bearer opens nothing) | 404 | 404 | 404 | 404 | 404 | 404 | 404 | 404 | 404 | 404 | 404 | 404 | 404 | 404 | 404 |
+| `HEAD /v1/downloads/{token}` (the link is the credential: a bearer opens nothing) | 404 | 404 | 404 | 404 | 404 | 404 | 404 | 404 | 404 | 404 | 404 | 404 | 404 | 404 | 404 |
 | `GET /v1/users` (historical owner domain) | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 401 | 401 | 403 | 403 | 403 |
 | `POST /v1/users` (historical owner domain) | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 401 | 401 | 403 | 403 | 403 |
 | `POST /v1/users/{id}/tokens` (historical owner domain) | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 401 | 401 | 403 | 403 | 403 |
@@ -268,6 +291,11 @@ only its own.
 | `PUT /v1/applications/{id}/activations/{activation_id}` (the application columns are its member and backend) | yes | yes | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 404 | 401 | 401 | 403 | 403 | yes |
 | `GET /v1/applications/{id}/activations` (the application's activations only; the application columns are its member and backend) | filtered | filtered | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 404 | 401 | 401 | 403 | 403 | filtered |
 | `GET /v1/access/explain` | yes | yes | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 404 | 401 | 401 | 403 | 403 | 403 |
+| `GET /v1/applications/{id}/managed-teams` (the application member is a manager of the application, with the manager scopes) | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 401 | 401 | 403 | yes | 403 |
+| `GET /v1/applications/{id}/managed-teams/{team_id}/members` (a team the application member manages) | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 401 | 401 | 403 | yes | 403 |
+| `GET /v1/applications/{id}/managed-teams/{team_id}/agents` (a team the application member manages) | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 401 | 401 | 403 | yes | 403 |
+| `POST /v1/applications/{id}/activations/{activation_id}/transfer` (a disposable member of a team the application member manages, to another one) | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 401 | 401 | 403 | yes | 403 |
+| `POST /v1/applications/{id}/activations/{activation_id}/disable` (a disposable member of a team the application member manages) | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 401 | 401 | 403 | yes | 403 |
 <!-- rbac-matrix:end -->
 
 ## What the matrix does not show

@@ -198,8 +198,9 @@ func TestProductWorkerTenantRunsPiOnARealModel(t *testing.T) {
 	// Pi asks for "pi-model" (its models.json); the organization decides what it is.
 	l.request(l.owner(), "POST", "/v1/llm/aliases", "alias", controlplane.CreateLLMAliasInput{Alias: "pi-model", ProviderID: p.ID, UpstreamModel: model}, 201, nil)
 
-	ref := l.importPackage(pkg, "acme/pi-agent", "1.0.0")
-	agent := l.createWith("pi", "pi-agent", "1.0.0", 1024).AgentID
+	pi := packageRelease(t, pkg)
+	ref := l.importPackage(pkg, "acme/"+pi.Name, pi.Version)
+	agent := l.createWith("pi", pi.Name, pi.Version, 1024).AgentID
 	l.bootsFrom(agent, ref, 1)
 
 	// ask sends bob's text (and files) and waits for Pi's answer: one run of Pi,

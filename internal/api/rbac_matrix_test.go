@@ -49,7 +49,9 @@ import (
 //     policy gives it the agent with read_metadata, invoke and read_content
 //     through a team. It acts on its own invocations and files. On a route
 //     whose disposable target is an application, it is that application's
-//     member (docs/api/applications.md);
+//     member (docs/api/applications.md). On the manager area's rows, it is
+//     a manager named by an application's policy, with that application's
+//     token adding the manager scopes (ADR 027);
 //   - app-backend: the application's backend, with its provisioning token
 //     (application:sync); on a route whose disposable target is an
 //     application, that application's.
@@ -236,6 +238,7 @@ var rbacRoutes = append([]rbacRoute{
 	{Method: "POST", Path: "/v1/agents/{agent}/messages", Success: 202, Want: rbacInvoke, body: `{"content":[{"type":"text","text":"matrix"}]}`},
 	{Method: "POST", Path: "/v1/agents/{agent}/invocations", Success: 202, Want: "403 403 403 403 S S 404 404 S 404 401 401 400 S 403", body: `{"content":[{"type":"text","text":"matrix"}]}`},
 	{Method: "GET", Path: "/v1/agents/{agent}/invocations", Success: 200, Want: "S S S S S F 404 404 S 404 401 401 400 S 403", hides: []string{"{inv}"}, Note: "a requester sees only its own"},
+	{Method: "GET", Path: "/v1/agents/{agent}/conversations", Success: 200, Want: "F F F F S F 404 404 F 404 401 401 400 S 403", hides: []string{"{conv}"}, Note: "the caller's own only, whatever its role"},
 	{Method: "GET", Path: "/v1/invocations/{inv}", Success: 200, Want: rbacRequester, Note: "the caller's own, else the user's"},
 	{Method: "GET", Path: "/v1/operations/{inv}", Success: 200, Want: "S S S S S 404 404 404 S 404 401 401 403 S 403", Note: "the caller's own, else the user's"},
 	{Method: "GET", Path: "/v1/invocations/{inv}/events", Success: 200, Want: rbacContent, Note: "the caller's own, else the user's"},
@@ -249,13 +252,23 @@ var rbacRoutes = append([]rbacRoute{
 	{Method: "GET", Path: "/v1/agents/{agent}/held-requests", Success: 200, Want: rbacDecideHeld},
 	{Method: "POST", Path: "/v1/agents/{agent}/held-requests/{held}/accept", Success: 200, Want: rbacDecideHeld, body: `{}`, fresh: rbacFreshHeld, Note: "a disposable held request"},
 	{Method: "POST", Path: "/v1/agents/{agent}/held-requests/{held}/decline", Success: 200, Want: rbacDecideHeld, body: `{}`, fresh: rbacFreshHeld, Note: "a disposable held request"},
+	{Method: "GET", Path: "/v1/agents/{agent}/received-requests", Success: 200, Want: rbacOwnAgentContent},
+	{Method: "GET", Path: "/v1/agents/{agent}/received-requests/{held}/activity", Success: 200, Want: rbacOwnAgentContent, fresh: rbacFreshHeld},
+	{Method: "GET", Path: "/v1/sent-requests", Success: 200, Want: "F F F F S F F F F F 401 401 400 S 403", hides: []string{"{sent}"}, Note: "the caller's own only, whatever its role"},
+	{Method: "GET", Path: "/v1/sent-requests/{sent}", Success: 200, Want: rbacSender, Note: "the caller's own, else the user's"},
+	{Method: "GET", Path: "/v1/sent-requests/{sent}/activity", Success: 200, Want: rbacSender, Note: "the caller's own, else the user's"},
+	{Method: "POST", Path: "/v1/sent-requests/{sent}/share-brief", Success: 200, Want: rbacSender, body: `{}`, Note: "the caller's own, else the user's"},
+	{Method: "POST", Path: "/v1/invocations/{inv}/share-request-briefs", Success: 200, Want: rbacSender, body: `{}`, Note: "the caller's own, else the user's"},
 
 	{Method: "POST", Path: "/v1/agents/{agent}/attachments", Success: 201, Want: "403 403 403 403 S S 404 404 S 404 401 401 404 S 403", body: "matrix file", upload: true},
 	{Method: "GET", Path: "/v1/attachments/{file}", Success: 200, Want: rbacRequester, Note: "the caller's own, else the user's"},
 	{Method: "DELETE", Path: "/v1/attachments/{fresh}", Success: 200, Want: rbacSender, fresh: rbacFreshFile, Note: "a disposable file of the user, the application member's own for it"},
 	{Method: "POST", Path: "/v1/attachments/{file}/link", Success: 201, Want: rbacLink, Note: "the caller's own, else the user's"},
 	{Method: "POST", Path: "/v1/invocations/{inv}/result/link", Success: 201, Want: rbacLink, Note: "the caller's own, else the user's"},
+	{Method: "GET", Path: "/v1/invocations/{made}/files", Success: 200, Want: rbacLink, Note: "the caller's own invocation that returned a file, else the user's"},
+	{Method: "POST", Path: "/v1/invocations/{made}/files/{produced}/link", Success: 201, Want: rbacLink, Note: "the caller's own returned file, else the user's"},
 	{Method: "GET", Path: "/v1/downloads/dl_matrix", Success: 200, Want: "404 404 404 404 404 404 404 404 404 404 404 404 404 404 404", Note: "the link is the credential: a bearer opens nothing"},
+	{Method: "HEAD", Path: "/v1/downloads/dl_matrix", Success: 200, Want: "404 404 404 404 404 404 404 404 404 404 404 404 404 404 404", Note: "the link is the credential: a bearer opens nothing"},
 
 	{Method: "GET", Path: "/v1/users", Success: 200, Want: rbacLegacyOnly, Note: "historical owner domain"},
 	{Method: "POST", Path: "/v1/users", Success: 201, Want: rbacLegacyOnly, body: `{"display_name":"X"}`, Note: "historical owner domain"},
@@ -514,7 +527,7 @@ func (f *rbacFixture) assign(t *testing.T, target string, team bool, perms ...st
 func (f *rbacFixture) invoke(t *testing.T, actor string) string {
 	t.Helper()
 	var inv controlplane.Invocation
-	f.must(t, actor, "POST", "/v1/agents/"+f.ids["agent"]+"/invocations", `{"content":[{"type":"text","text":"private question"}]}`, 202, &inv)
+	f.must(t, actor, "POST", "/v1/agents/"+f.ids["agent"]+"/invocations", `{"conversation_id":"matrix-`+actor+`","content":[{"type":"text","text":"private question"}]}`, 202, &inv)
 	return inv.ID
 }
 
@@ -536,6 +549,17 @@ func (f *rbacFixture) complete(t *testing.T, op string) {
 	if err = f.transit.AcknowledgeInstruction(ctx, mailbox, attempt.Token, []byte(`{"content":[{"type":"text","text":"private answer"}]}`)); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// produce has the actor invoke the agent, which returns a file (ADR 025):
+// the invocation and the file. The agent's VM stops again afterwards.
+func (f *rbacFixture) produce(t *testing.T, actor string) (string, string) {
+	t.Helper()
+	vm := producedVM(t, f.l.store, f.ids["agent"])
+	op := f.invoke(t, actor)
+	id := returnFiles(t, f.l.store, f.transit, vm, op, producedFile{"matrix.txt", []byte("private file")})[0]
+	stopProducedVM(t, f.l.store, vm)
+	return op, id
 }
 
 func (f *rbacFixture) upload(t *testing.T, actor string) string {
@@ -919,7 +943,7 @@ func newRBACFixture(t *testing.T) *rbacFixture {
 
 	// The former assignee invokes and uploads, then loses the assignment.
 	former := f.assign(t, f.ids["former_principal"], false, all...)
-	f.own["former"] = map[string]string{"inv": f.invoke(t, "former"), "file": f.upload(t, "former")}
+	f.own["former"] = map[string]string{"inv": f.invoke(t, "former"), "file": f.upload(t, "former"), "conv": "matrix-former"}
 	f.complete(t, f.own["former"]["inv"])
 	var lost struct {
 		Revocations []controlplane.AccessRevocation `json:"revocations"`
@@ -931,9 +955,11 @@ func newRBACFixture(t *testing.T) *rbacFixture {
 	f.ids["revocation"] = lost.Revocations[0].ID
 
 	f.assign(t, f.ids["user_principal"], false, all...)
-	f.own["user"] = map[string]string{"inv": f.invoke(t, "user"), "file": f.upload(t, "user")}
+	f.own["user"] = map[string]string{"inv": f.invoke(t, "user"), "file": f.upload(t, "user"), "conv": "matrix-user"}
 	f.complete(t, f.own["user"]["inv"])
-	f.ids["inv"], f.ids["file"] = f.own["user"]["inv"], f.own["user"]["file"]
+	f.ids["inv"], f.ids["file"], f.ids["conv"] = f.own["user"]["inv"], f.own["user"]["file"], f.own["user"]["conv"]
+	f.own["user"]["made"], f.own["user"]["produced"] = f.produce(t, "user")
+	f.ids["made"], f.ids["produced"] = f.own["user"]["made"], f.own["user"]["produced"]
 
 	// The revoked member was assigned too; its organization then revoked it.
 	f.assign(t, f.ids["revoked_principal"], false, all...)
@@ -999,8 +1025,10 @@ func newRBACFixture(t *testing.T) *rbacFixture {
 	app := activationFixture(t, f)
 	f.appIssuer, f.jwt = app["issuer"], nil
 	f.static["app-backend"] = app["backend"]
-	f.own["app-member"] = map[string]string{"inv": f.invoke(t, "app-member"), "file": f.upload(t, "app-member")}
+	f.own["app-member"] = map[string]string{"inv": f.invoke(t, "app-member"), "file": f.upload(t, "app-member"), "conv": "matrix-app-member"}
 	f.complete(t, f.own["app-member"]["inv"])
+	f.own["app-member"]["made"], f.own["app-member"]["produced"] = f.produce(t, "app-member")
+	rbacSentRequests(t, f)
 	return f
 }
 

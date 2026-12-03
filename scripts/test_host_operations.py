@@ -542,7 +542,7 @@ class HostOperationTests(unittest.TestCase):
         fixtures=dict(preflight=no_action,current=lambda:"v0.0.1",stage=no_action,prepare_release=no_action,
                       backup=lambda *_,**__:calls.append("backup"),install_dependencies=no_action,
                       activate=no_action,configure=migrate,start_services=no_action,smoke=no_action,
-                      pending_operations=lambda _:0,run=no_action)
+                      pending_operations=lambda _:0,run=no_action,follow_release_guest=no_action)
         with patch.dict(self.api,**fixtures):
             with self.assertRaisesRegex(ValueError,"test migration failure"):
                 self.api["execute"](op)
@@ -613,7 +613,7 @@ class HostOperationTests(unittest.TestCase):
         fixtures=dict(preflight=no_action,current=lambda:"v0.0.1",stage=no_action,prepare_release=no_action,
                       backup=lambda *args,**kwargs:backups.append(kwargs),install_dependencies=no_action,
                       activate=no_action,configure=configure,start_services=no_action,smoke=no_action,
-                      pending_operations=lambda _:0,run=no_action)
+                      pending_operations=lambda _:0,run=no_action,follow_release_guest=no_action)
         with patch.dict(self.api,**fixtures):
             with self.assertRaisesRegex(ValueError,"test migration failure"):
                 self.api["execute"](op)

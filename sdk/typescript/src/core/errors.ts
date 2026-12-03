@@ -39,6 +39,7 @@ export const ProblemCode = {
    */
   CORS_NOT_ALLOWED: "cors_not_allowed",
   DEPLOYMENT_CAPACITY_EXCEEDED: "deployment_capacity_exceeded",
+  DOWNLOAD_CAPACITY: "download_capacity",
   EXPIRED: "expired",
   FORBIDDEN: "forbidden",
   HARNESS_UNAVAILABLE: "harness_unavailable",
@@ -73,6 +74,8 @@ export const ProblemCode = {
   STORAGE_PRESSURE: "storage_pressure",
   STREAM_CAPACITY: "stream_capacity",
   TEMPORARILY_UNAVAILABLE: "temporarily_unavailable",
+  TOO_MANY_DOWNLOADS: "too_many_downloads",
+  TOO_MANY_ORGANIZATION_DOWNLOADS: "too_many_organization_downloads",
   TOO_MANY_ORGANIZATION_STREAMS: "too_many_organization_streams",
   TOO_MANY_PRINCIPAL_STREAMS: "too_many_principal_streams",
   TOO_MANY_STREAMS: "too_many_streams",

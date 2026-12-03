@@ -32,6 +32,8 @@ func TestDeploymentAndConfigurationSyntax(t *testing.T) {
 		{[]string{"access", "explain", "--member", "alice", "--agent", "support"}, "", "/v1/access/explain?agent=support&member=alice", nil},
 		{[]string{"invocation", "watch", "op_3"}, "", "/v1/invocations/op_3/events", nil},
 		{[]string{"invocation", "list", "pi1", "--state", "failed", "--limit", "4"}, "", "/v1/agents/pi1/invocations?limit=4&state=failed", nil},
+		{[]string{"invocation", "list", "pi1", "--conversation", "conv_1"}, "", "/v1/agents/pi1/invocations?conversation_id=conv_1", nil},
+		{[]string{"conversation", "list", "pi1", "--after", "conv_1", "--limit", "5"}, "", "/v1/agents/pi1/conversations?after=conv_1&limit=5", nil},
 		{[]string{"operation", "show", "--type", "revocation", "arv_1"}, "", "/v1/access-revocations/arv_1", nil},
 		{[]string{"operation", "wait", "--type", "revocation", "arv_1"}, "", "/v1/access-revocations/arv_1", nil},
 	} {

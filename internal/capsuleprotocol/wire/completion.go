@@ -33,12 +33,14 @@ func IsWorkingResult(b []byte) bool {
 }
 
 // InvocationCompletion is the later outcome of a "working" invocation. A
-// completed one carries the answer the requester will read; a failed one says
-// only that the agent gave up.
+// completed one carries the answer the requester will read, and may name the
+// files the agent stored for it (ADR 025); a failed one says only that the
+// agent gave up.
 type InvocationCompletion struct {
 	OperationID string        `json:"operation_id"`
 	Outcome     string        `json:"outcome"`
 	Content     []ContentPart `json:"content,omitempty"`
+	Files       []string      `json:"files,omitempty"`
 }
 
 func (c InvocationCompletion) Validate() error {
@@ -47,9 +49,12 @@ func (c InvocationCompletion) Validate() error {
 	}
 	switch c.Outcome {
 	case "completed":
+		if !validProducedList(c.Files) {
+			return ErrProtocol
+		}
 		return OwnerMessage{Content: c.Content}.Validate()
 	case "failed":
-		if len(c.Content) != 0 {
+		if len(c.Content) != 0 || len(c.Files) != 0 {
 			return ErrProtocol
 		}
 		return nil

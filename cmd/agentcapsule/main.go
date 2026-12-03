@@ -70,12 +70,19 @@ func (cli console) print(v any, id string) error {
 // finishCredentialOutput removes only the file this command reserved. The
 // destination can be renamed or replaced while a network request is in flight.
 func finishCredentialOutput(f *os.File, result error) error {
+	return finishOwnedOutput(f, result, "credential")
+}
+
+// finishOwnedOutput syncs and closes f, and on failure removes its path only
+// while the path still names f. A path renamed or replaced meanwhile is an
+// error, and is left alone.
+func finishOwnedOutput(f *os.File, result error, what string) error {
 	path := f.Name()
 	opened, statErr := f.Stat()
 	current, pathErr := os.Lstat(path)
 	same := statErr == nil && pathErr == nil && os.SameFile(opened, current)
 	if !same {
-		result = errors.Join(result, fmt.Errorf("credential destination changed: %s", path), statErr, pathErr)
+		result = errors.Join(result, fmt.Errorf("%s destination changed: %s", what, path), statErr, pathErr)
 	}
 	if result == nil {
 		result = f.Sync()
@@ -193,9 +200,12 @@ func run(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 	if piStatus {
 		pos[0], pos[1] = "agent", "invoke"
 	}
-	var piAlias string
+	var piAlias, conversation string
 	if !piStatus && len(pos) >= 2 && pos[0] == "agent" && pos[1] == "invoke" {
 		piAlias = o.take("pi-profile")
+	}
+	if len(pos) >= 2 && pos[0] == "agent" && pos[1] == "invoke" {
+		conversation = o.take("conversation")
 	}
 	watch := len(pos) >= 2 && (pos[0] == "invocation" && pos[1] == "watch" || pos[0] == "agent" && pos[1] == "invoke" && o.take("watch") != "")
 	textOnly := false
@@ -228,9 +238,17 @@ func run(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 	if err != nil {
 		return usageError{err}
 	}
+	if a.name == "invocation download" && cli.outputFile == "" {
+		return usageError{errors.New("invocation download saves the file to --output-file PATH")}
+	}
 	if piStatus || piAlias != "" {
 		a.body, err = piInvocation(a.body, c, piAlias, piStatus)
 		if err != nil {
+			return usageError{err}
+		}
+	}
+	if conversation != "" {
+		if a.body, err = conversationInvocation(a.body, conversation, piStatus); err != nil {
 			return usageError{err}
 		}
 	}
@@ -273,6 +291,15 @@ func run(ctx context.Context, args []string, in io.Reader, out, errout io.Writer
 	}
 	if a.name == "invocation watch" || a.name == "corpus-build watch" {
 		return cli.watchInvocation(ctx, api, a.path, textOnly)
+	}
+	if a.name == "invocation download" {
+		token := func() (string, error) {
+			if c.SigningKey == "" {
+				return c.Token, nil
+			}
+			return signPersonal(c.SigningKey, c.Organization)
+		}
+		return cli.downloadProducedFile(ctx, api, token, a, cli.outputFile)
 	}
 	if a.method != "GET" {
 		for _, r := range key {

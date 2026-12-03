@@ -114,10 +114,14 @@ var commands = map[string]string{
 
 	"invocation cancel": "POST /invocations/{id}/cancel",
 	"invocation list":   "GET /agents/{agent}/invocations",
+	"conversation list": "GET /agents/{agent}/conversations",
 	"invocation replay": "POST /invocations/{id}/replay",
 	"invocation result": "GET /invocations/{id}/result",
 	"invocation watch":  "GET /invocations/{id}/events",
 	"invocation show":   "GET /invocations/{id}",
+
+	"invocation files":    "GET /invocations/{id}/files",
+	"invocation download": "POST /invocations/{id}/files/{file}/link",
 
 	"key issue":  "POST /service-accounts/{account}/tokens",
 	"key list":   "GET /service-accounts/{account}/tokens",
@@ -414,6 +418,11 @@ func buildAction(pos []string, o options, in io.Reader) (action, error) {
 				q.Set("state", v)
 			}
 		}
+		if a.name == "invocation list" {
+			if v := o.take("conversation"); v != "" {
+				q.Set("conversation_id", v)
+			}
+		}
 		if a.name == "corpus-build list" || a.name == "corpus-release list" {
 			if v := o.take("corpus"); v != "" {
 				a.corpusRef = v
@@ -530,7 +539,9 @@ context use NAME | context list | context show NAME
 identity create|show --key-file PATH --display-name NAME
 corpus init DIR [--title TEXT] [--language TAG] | corpus lint DIR (local, no API)
 login --enrollment-file FILE|- | login --key-file PATH | login --token-file FILE|- | session renew | logout
-invocation watch ID [--text] | agent invoke AGENT --file FILE --watch [--text]
+invocation watch ID [--text] | agent invoke AGENT --file FILE --watch [--text] [--conversation ID]
+invocation list AGENT [--state STATE] [--conversation ID] | conversation list AGENT
+invocation files ID | invocation download ID FILE_ID --output-file PATH
 status [--watch] | doctor | support export --output-file FILE
 operation show|wait ID [--type operation|deployment|rollout|harness-import|invocation|volume-growth|activation|revocation|corpus-build] [--app APP_ID]
 install [--ssh USER@HOST] [--plan-only] (see install --help)
@@ -543,6 +554,7 @@ host pi enable --corpus-repo OWNER/REPOSITORY
 host oidc client create NAME --redirect-uri URI [--update] | host oidc client list | host oidc realm update (see host oidc --help)
 host oidc user create USERNAME --email EMAIL --password-file FILE|- [--temporary-password] | host oidc user disable USERNAME
 host enrollment issue --output-file FILE [--ssh USER@HOST]
+host capacity show|set [--max-active N] [--storage-mib N] (see host capacity --help)
 app register NAME --config FILE [--issuer-ca PEM_FILE] [--key-fingerprint SHA256:...]
 For named routes supply identifiers in route order or as named flags.`)
 	keys := make([]string, 0, len(commands))

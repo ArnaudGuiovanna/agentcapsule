@@ -1,0 +1,7 @@
+# Every Ubuntu package of the Pi image comes from this dated snapshot of the
+# signed archive. APT checks the archive signature and each file's hash.
+Types: deb
+URIs: https://snapshot.ubuntu.com/ubuntu/20261113T000000Z
+Suites: resolute resolute-updates resolute-security
+Components: main universe
+Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg

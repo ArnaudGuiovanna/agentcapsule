@@ -74,6 +74,17 @@ codes 3 (authentication or authorization) and 4 (other HTTP errors).
 
 For the signed Pi harness, the PDF converter, per-model settings and a peer request with manual consent, follow the [two-agent CLI walkthrough](pi.md).
 
+## Download the files an agent returned
+
+From v0.1.22 an agent may return files with its answer, up to 1 GiB each ([produced files](api/agents-assignments.md#produced-files)). The member who invoked it lists them and saves one:
+
+```sh
+agentcapsule invocation files "$invocation"
+agentcapsule invocation download "$invocation" file_3f9a0c2e7b1d4a6f8e2c5b7a9d0f1e3c --output-file report.pdf
+```
+
+`invocation files` prints each file's `id`, `name`, `media_type`, `size`, `sha256` and `expires_at`. `invocation download` reads the file's size and SHA-256 from that list, mints a download link, and streams the body to a new private file (mode 0600): it never overwrites a file, and never prints the file's bytes or the link. A cut or stalled connection (2 minutes without a byte) resumes on a new link with a `Range` request from the bytes already saved. At the end the CLI checks the size and the SHA-256, then prints `{"invocation_id","id","name","media_type","size","sha256","path"}`. A digest that differs, a 4xx answer or four attempts in a row without progress remove the partial file and exit non-zero. The partial file is removed only while the destination path still names it: a file moved or put there meanwhile is left alone, and the command fails. Run it again to start over.
+
 ## Select inference and provision a pool
 
 1. From the verified release manifest, publish the kernel and initrd pair that the organization will use. The reference in this example is `ubuntu@1`. Check that the worker reports the approved image.
@@ -120,7 +131,7 @@ The starter echoes text. For inference use an imported model-capable harness, re
 
 MonApp is the example client application for the fictional organization Acme. In this scenario a member signs in to MonApp and can use a personal assistant and the team's shared Support assistant. Substitute your application's name, issuer and callback URI when configuring your own environment. The command-line acceptance client exercises this user journey over HTTPS. [Acceptance client](../examples/monapp/verify.py)
 
-With the bundled identity provider, the platform operator creates MonApp's client and its members from the workstation, without the Keycloak console. The client gets the settings of the bundled `monapp` client: a public client, code flow with S256 PKCE, the six application scopes, the `agentcapsule-api` audience, and the exact redirect URIs. Their origins may call the token endpoint from a browser. `user create` gives the member an enabled account and a verified email; `--temporary-password` asks for a new password at first sign-in. The CLI reads passwords on the workstation from a private file or standard input, never from the command line. Rerunning either command with the same settings reports `unchanged`. [Host commands](cli-host.md#identity-provider)
+With the bundled identity provider, the platform operator creates MonApp's client and its members from the workstation, without the Keycloak console. The client gets the settings of the bundled `monapp` client: a public client, code flow with S256 PKCE, the nine application scopes, the `agentcapsule-api` audience, and the exact redirect URIs. Their origins may call the token endpoint from a browser. `user create` gives the member an enabled account and a verified email; `--temporary-password` asks for a new password at first sign-in. The CLI reads passwords on the workstation from a private file or standard input, never from the command line. Rerunning either command with the same settings reports `unchanged`. [Host commands](cli-host.md#identity-provider)
 
 ```sh
 agentcapsule host oidc client create monapp --redirect-uri https://monapp.acme.test/signin/callback \
@@ -184,12 +195,14 @@ Lint reads only headers and indexes. A measure it cannot read cheaply counts as 
 | Container images after an install or update | `host diagnose images` | Check `verified` and each service's container state, immutable image ID and expected OCI configuration digest. The schema initializer must have exited with code zero. |
 | Filtered service events | `host diagnose journal --service api --request-id ID` | Timestamp and event names for the request |
 | Find a failed invocation | `invocation list AGENT --state failed`, then `invocation show ID` | Recorded error code and, for organization agent managers, peer requests submitted during that invocation |
+| Follow your conversations with an agent | `conversation list AGENT`, then `invocation list AGENT --conversation ID` | Your own conversations, the most recently active first, and the invocations of one. `agent invoke AGENT --conversation ID` adds a message to it ([conversations](api/agents-assignments.md#conversations)) |
 | Held or delayed exchange | `communication explain RECIPIENT_AGENT REQUEST_ID` | Directory state, visibility at submission, current mandate, consent, outward delivery, attempts and return delivery |
 | Backup status | `host diagnose backups` | Repository status and latest successful backup time |
 | Export for support | `support export --output-file report.tar.gz` | Versioned aggregate `diagnostics.json` with an observation timestamp |
 | Resize one agent | `agent resize AGENT --vcpus 2 --memory-mib 512` | Follow its authenticated validation boot with `rollout show ID` or `operation wait --type rollout ID` |
 | Deploy a new guest revision | `rollout start DEPLOYMENT --template support@2 --max-unavailable 1` | `rollout members ID` reports requested and last verified revisions. Fix a canary failure and run `rollout resume ID` |
 | Change data volume size | `agent grow AGENT_ID --size-mib 192` | Follow `operation show --type volume-growth ID` for the archive, restore and stage |
+| Change the host's capacity | `host capacity show`, `host capacity set --max-active 3 --storage-mib 40960`, as root on the host | VMs that fit the host's vCPUs and memory, then `host operation show host_ID`. [Host capacity](cli-host.md#change-the-capacity-of-an-installation) |
 | Update the server or recover | `update plan`, `update apply`, `host operation wait`, `restore test`, `restore apply` | Verify the backup repositories and maintenance results in the host operation |
 
 ## Script contract

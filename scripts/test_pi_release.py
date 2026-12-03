@@ -43,6 +43,28 @@ class PiDistributionTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "differ from the qualified disks"):
                 pi_release.check_qualified_sources(lock, root)
 
+    def test_pi_instructions_are_a_qualified_source_and_its_readme_is_not(self):
+        # instructions.md is copied into the Pi disk; other Markdown files are documentation.
+        files = {"examples/pi-agent/instructions.md": b"tools", "examples/pi-agent/README.md": b"guide"}
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            subprocess.run(["git", "init", "--quiet", root], check=True)
+            archive = root/"inputs.tar"
+            with tarfile.open(archive, "w") as tar:
+                for name, data in files.items():
+                    (root/name).parent.mkdir(parents=True, exist_ok=True)
+                    (root/name).write_bytes(data)
+                    member = tarfile.TarInfo(name)
+                    member.size = len(data)
+                    tar.addfile(member, io.BytesIO(data))
+            lock = pi_release.qualified_source_archive(archive)
+            pi_release.check_qualified_sources(lock, root)
+            (root/"examples/pi-agent/README.md").write_bytes(b"edited guide")
+            pi_release.check_qualified_sources(lock, root)
+            (root/"examples/pi-agent/instructions.md").write_bytes(b"other tools")
+            with self.assertRaisesRegex(ValueError, "differ from the qualified disks"):
+                pi_release.check_qualified_sources(lock, root)
+
     def test_promote_keeps_verified_disk_and_changes_only_version_and_checksum(self):
         name = "pi-agent"
         reference = f"{pi_release.REGISTRY}/{pi_release.REPOSITORY}@sha256:" + "a" * 64

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/ArnaudGuiovanna/agentcapsule/internal/corpusmeta"
+	"github.com/ArnaudGuiovanna/agentcapsule/internal/hostops"
 	"github.com/ArnaudGuiovanna/agentcapsule/internal/ociregistry/reference"
 )
 
@@ -22,20 +24,27 @@ On the Linux host, authorize the GitHub source and get the signed package refere
   agentcapsule host pi enable --corpus-repo OWNER/REPOSITORY > pi-host.json
 Use a platform operator context to import both packages and wait for verification:
   agentcapsule --context platform pi import --file pi-host.json
+Both need the CLI of the installed release (agentcapsule self update --to TAG).
 
 In the organization context, create and review the corpus with "corpus create",
 "corpus build", "corpus-build files" and "corpus-build publish". Publish the
 agent template, then use "deployment plan" and "deployment apply":
   agentcapsule pi template NAME --release TAG --alias ALIAS --corpus NAME --corpus-version N [--mount NAME] [--a2a]
-Each agent receives 1 vCPU, 1024 MiB of RAM, a writable 1024 MiB disk and a
-read-only corpus. --a2a requests discovery and delegation. The receiving
-agent's directory visibility and consent policy remain under operator control.
+      [--vcpus N] [--memory-mib N] [--disk-mib N] [--system-image NAME@VERSION]
+Each agent receives 2 vCPUs, 2048 MiB of RAM, a writable 10240 MiB disk and a
+read-only corpus, unless --vcpus (1 to 8), --memory-mib (128 to 8192) or
+--disk-mib (64 to 32768) choose otherwise. --a2a requests discovery and
+delegation. The receiving agent's directory visibility and consent policy
+remain under operator control. The agents boot pi-linux@VERSION of the
+release, or the approved image --system-image names.
 
 Choose model settings for invocations in this workstation context:
   agentcapsule pi profile set ALIAS --provider capsule-openai|capsule-anthropic --context-window N --max-output-tokens N
   agentcapsule pi profile show ALIAS
   agentcapsule agent invoke AGENT --pi-profile ALIAS --file REQUEST --watch --text
   agentcapsule pi status AGENT [--text]
+--conversation ID on either labels the invocation and selects that
+conversation's Pi session; conversation list AGENT shows your conversations.
 `
 
 // Pi profiles belong to this workstation's organization context. The control
@@ -213,7 +222,15 @@ func piTemplate(args []string, o options) ([]byte, error) {
 	version, err := strconv.Atoi(o.take("corpus-version"))
 	if len(args) != 1 || !validName(args[0]) || !piRelease.MatchString(release) || !corpusmeta.ValidAlias(alias) ||
 		!corpusmeta.ValidName(corpus) || err != nil || !corpusmeta.ValidVersion(int64(version)) {
-		return nil, errors.New("use pi template NAME --release TAG --alias ALIAS --corpus NAME --corpus-version N [--mount NAME] [--a2a]")
+		return nil, errors.New("use pi template NAME --release TAG --alias ALIAS --corpus NAME --corpus-version N [--mount NAME] [--a2a] [--vcpus N] [--memory-mib N] [--disk-mib N] [--system-image NAME@VERSION]")
+	}
+	// Another name for the release's guest, when pi-linux@VERSION was
+	// approved with another pair (docs/pi.md).
+	image := o.take("system-image")
+	if image == "" {
+		image = "pi-linux@" + release[1:]
+	} else if !systemImageReference.MatchString(image) || len(image) > 100 {
+		return nil, errors.New("--system-image takes NAME@VERSION, each of letters, digits, '.', '_' and '-', 100 characters at most")
 	}
 	mount := o.take("mount")
 	if mount == "" {
@@ -226,16 +243,33 @@ func piTemplate(args []string, o options) ([]byte, error) {
 	if o.take("a2a") != "" {
 		caps = append(caps, "agents.discover", "agents.delegate")
 	}
+	resources := map[string]int{"vcpus": 2, "memory_mib": 2048, "data_volume_mib": 10240}
+	for _, r := range []struct {
+		flag, field string
+		low, high   int
+	}{{"vcpus", "vcpus", 1, 8}, {"memory-mib", "memory_mib", 128, 8192}, {"disk-mib", "data_volume_mib", 64, 32768}} {
+		v := o.take(r.flag)
+		if v == "" {
+			continue
+		}
+		n, err := strconv.Atoi(v)
+		if err != nil || n < r.low || n > r.high {
+			return nil, fmt.Errorf("--%s takes an integer from %d to %d", r.flag, r.low, r.high)
+		}
+		resources[r.field] = n
+	}
 	if err = o.done(); err != nil {
 		return nil, err
 	}
-	return json.Marshal(map[string]any{"name": args[0], "system_image": "pi-linux@" + release[1:],
+	return json.Marshal(map[string]any{"name": args[0], "system_image": image,
 		"harness":     map[string]string{"name": "pi-agent", "version": release[1:]},
-		"resources":   map[string]int{"vcpus": 1, "memory_mib": 1024, "data_volume_mib": 1024},
+		"resources":   resources,
 		"llm_profile": alias, "capabilities": caps, "corpora": []map[string]any{{"name": corpus, "mount": mount, "version": version}}})
 }
 
 type piReleaseEntry struct{ Name, Version, Digest, Signer, Base string }
+
+var systemImageReference = regexp.MustCompile(`^[A-Za-z0-9._-]+@[A-Za-z0-9._-]+$`)
 
 type piHostReceipt struct {
 	Signer   string            `json:"signer"`
@@ -248,6 +282,34 @@ type piHostReceipt struct {
 		Initrd    string   `json:"initrd_digest"`
 		Features  []string `json:"features"`
 	} `json:"system_image"`
+
+	// The release of the CLI whose host helper made the receipt; absent
+	// before v0.1.22.
+	CLIRelease string `json:"cli_release"`
+}
+
+var receiptRelease = regexp.MustCompile(`^[A-Za-z0-9.+-]{1,64}$`)
+
+// piReceiptRelease refuses a receipt that the CLI of its release did not
+// make. An older CLI's helper named the first installation's guest in
+// pi-linux@<release>, and the approval is for good. A development CLI
+// imports what it is given.
+func piReceiptRelease(cli string, host piHostReceipt) error {
+	if !piRelease.MatchString(cli) {
+		return nil
+	}
+	if cli != host.Release {
+		return fmt.Errorf("the receipt is for %s and this CLI is %s: run agentcapsule self update --to %s, then pi import again",
+			host.Release, cli, host.Release)
+	}
+	again := "on the host, run agentcapsule self update --to " + host.Release + ", then host pi enable again"
+	if host.CLIRelease == "" {
+		return fmt.Errorf("the receipt was made by a CLI older than %s: %s", host.Release, again)
+	}
+	if host.CLIRelease != host.Release {
+		return fmt.Errorf("the receipt was made by the CLI of %s: %s", host.CLIRelease, again)
+	}
+	return nil
 }
 
 func (cli console) piImport(ctx context.Context, api *client, o options) error {
@@ -265,8 +327,12 @@ func (cli console) piImport(ctx context.Context, api *client, o options) error {
 	var host piHostReceipt
 	if json.Unmarshal(raw, &host) != nil || host.Schema != "agentcapsule.pi-host/v1" || !reference.ValidDigest(host.Signer) || !piRelease.MatchString(host.Release) ||
 		host.Image.Reference != "pi-linux@"+host.Release[1:] || !reference.ValidDigest(host.Image.Kernel) || !reference.ValidDigest(host.Image.Initrd) ||
-		!slices.Equal(host.Image.Features, []string{"corpus.mount"}) || len(host.Packages) != 2 {
+		!slices.Equal(host.Image.Features, []string{"corpus.mount"}) || len(host.Packages) != 2 ||
+		host.CLIRelease != "" && !receiptRelease.MatchString(host.CLIRelease) {
 		return usageError{errors.New("invalid host pi enable receipt")}
+	}
+	if err := piReceiptRelease(hostops.Version, host); err != nil {
+		return err
 	}
 	names := []string{"agentcapsule-corpus-builder", "pi-agent"}
 	for _, name := range names {
@@ -287,6 +353,11 @@ func (cli console) piImport(ctx context.Context, api *client, o options) error {
 		return err
 	}
 	if _, err = api.request(ctx, "POST", "/v1/system-images", "pi-image-"+host.Release, token, image); err != nil {
+		var problem *apiError
+		if errors.As(err, &problem) && (problem.Status == http.StatusConflict || problem.Status == http.StatusUnprocessableEntity) {
+			return fmt.Errorf("%s is already approved with another kernel and initrd, probably from the receipt of an older CLI: "+
+				"approve this receipt's pair under another name (docs/pi.md, \"A Pi image approved with another guest\"): %w", host.Image.Reference, err)
+		}
 		return err
 	}
 	imports := make(map[string]string)

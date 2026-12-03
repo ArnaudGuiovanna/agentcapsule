@@ -20,6 +20,11 @@ type HeldRequest struct {
 	RequestedBy   string    `json:"requested_by,omitempty"`
 	CreatedAt     time.Time `json:"created_at"`
 	ExpiresAt     time.Time `json:"expires_at"`
+	// BriefStatus says whether the request carries a brief and whether its
+	// requester shared it; Brief is its text, once shared, for a caller who
+	// holds read_content on the recipient (ADR 026).
+	BriefStatus string `json:"brief_status"`
+	Brief       string `json:"brief,omitempty"`
 }
 
 // HeldRequestDecision is the outcome of an approval: DELIVERING once accepted,
@@ -108,6 +113,9 @@ func (c *AgentCatalog) HeldRequests(ctx context.Context, p Principal, recipient,
 	}
 	rows.Close()
 	if err = rows.Err(); err != nil {
+		return nil, err
+	}
+	if err = c.addBriefs(ctx, tx, p, recipient, items); err != nil {
 		return nil, err
 	}
 	return items, commit(ctx, tx)

@@ -46,7 +46,8 @@ these shared paths it describes the tenant domain alone.
 | `PUT /v1/organizations/current/capabilities` | `quota:manage` | `org_owner`, `org_admin` |
 | `GET /v1/organizations/current/quotas` | `usage:read` | `org_owner`, `org_admin`, `auditor` |
 | `POST /v1/attachments/{id}/link`, `POST /v1/invocations/{id}/result/link` | `agent:content:read` | none: the content's own reader with `read_content` |
-| `GET /v1/downloads/{token}` | none | the link itself; see "Temporary download links" |
+| `GET /v1/invocations/{id}/files`, `POST /v1/invocations/{id}/files/{file_id}/link` | `agent:content:read` | none: original requester AND `read_content` permission; see "Produced files" |
+| `GET /v1/downloads/{token}`, `HEAD /v1/downloads/{token}` | none | the link itself; see "Temporary download links" |
 
 The matrix of every route against every role and kind of caller, checked by
 a test, is in [rbac.md](rbac.md).
@@ -191,6 +192,7 @@ an `Invocation` resource that is then tracked:
 |---|---|---|
 | `POST /v1/agents/{id}/invocations` | `agent:invoke` | `invoke` assignment |
 | `GET /v1/agents/{id}/invocations` | `agent:read` | the requester (their own) while it still sees the agent; a role reading metadata (all) |
+| `GET /v1/agents/{id}/conversations` | `agent:read` | the same callers; each lists only their own conversations |
 | `GET /v1/invocations/{id}` | `agent:read` | same |
 | `GET /v1/invocations/{id}/result` | `agent:content:read` | requester AND current `read_content` |
 
@@ -213,6 +215,62 @@ Idempotency of `/invocations` is distinct from that of `/messages`: the same key
 on the two routes never replays the response of the other form. Same key and
 same content replays the initial response; same key and different content
 answers 422 `idempotency_key_reused`.
+
+### Conversations
+
+Since v0.1.22, a requester can group its invocations of an agent into
+conversations, for example the chats of an application, on every device.
+
+- **The label.** `conversation_id` on `POST /v1/agents/{id}/invocations` is
+  1 to 64 ASCII letters, digits, `_` and `-`. The requester chooses it; an
+  application can generate a random one per new conversation
+  (`newConversationId()` in the TypeScript SDK). It is part of the request:
+  the same key with another label, or without one, answers 422
+  `idempotency_key_reused`. An empty or malformed label answers 400.
+- **Metadata, the requester's only.** The label is stored in clear beside
+  the invocation's metadata, never in its content. The invocation views show
+  it to the requester alone: a role that reads every invocation's metadata
+  does not see it and cannot group another person's invocations (D-02). Do
+  not put content in a label.
+- **The agent does not receive it.** An agent that keeps a history per
+  conversation needs the value in the content too: the Pi agent reads it from
+  its control part ([Pi conversations](../../examples/pi-agent/README.md#conversations)).
+  Such histories are separate, not private from one another: an agent's
+  tools may read all it remembers, so every person who may invoke a shared
+  agent can reach all its conversations. Only a personal agent keeps a
+  person's conversations from others ([ADR 002](../adr/002-assignment-revocation.md)).
+- **Filter.** `GET /v1/agents/{id}/invocations?conversation_id=...` lists
+  the caller's own invocations with that label, newest first, whatever its
+  role. It combines with `state`, `after` and `limit`. A server older than
+  v0.1.22 ignores the parameter and lists every invocation: check
+  `GET /v1/version` first, as the SDK does.
+- **The list.** `GET /v1/agents/{id}/conversations` lists the caller's own
+  conversations with the agent, the most recently active first. Its callers
+  are those of the invocation list, and a role that reads every invocation
+  still lists only its own conversations. An agent the caller does not see
+  answers 404. Each item is metadata:
+
+  ```json
+  {"items":[{"conversation_id":"conv_7d1f3c0a9b2e4d6f8a1c3e5b7d9f1a2c","agent_id":"agt_...",
+    "invocation_count":3,
+    "first_invocation_id":"op_...","first_invocation_at":"2026-12-01T09:12:03Z",
+    "last_invocation_id":"op_...","last_invocation_at":"2026-12-01T09:20:41Z",
+    "last_state":"completed","cursor":"c.MTc2NDU4MDg0MTAwMDAwMDpjb252XzdkMWYz..."}]}
+  ```
+
+  Pass the last item's `cursor` as `after` for the next page: it holds the
+  conversations last active before that position, even when that
+  conversation got new activity in between. The cursor is opaque. A
+  `conversation_id` is still accepted as `after`, for the position of that
+  conversation's current last invocation, so a page after a conversation
+  that got new activity repeats conversations; a label the caller has not
+  used gives an empty page. `limit` is 1 to 200 (100 by default).
+- **No title.** A title is content, so the platform stores none. An
+  application derives one from an invocation it may read, such as the first
+  one's result, and keeps it.
+- **Retention.** A conversation counts the invocations still kept. A
+  finished invocation leaves 90 days after its end (finished records), and a
+  conversation leaves the list with its last invocation.
 
 ### Text and JSON content (EXT-001)
 
@@ -439,6 +497,14 @@ Idempotency-Key: ...
 then `POST /v1/agents/{id}/invocations` with `"attachments": ["att_..."]` (at
 most 8).
 
+The name has at most 200 bytes, no `/`, `\` or control character, and is not
+`.` or `..`. Since v0.1.22, a new name also has no character that changes how
+it shows (bidi controls, zero-width characters, line and paragraph
+separators), does not end with a dot or a space, and is not a Windows device
+name (`CON`, `PRN`, `AUX`, `NUL`, `COM1` to `COM9`, `LPT1` to `LPT9`, with or
+without an extension): 400 `invalid_request`. Names stored before stay
+readable.
+
 | Route | Scope | Condition |
 |---|---|---|
 | `POST /v1/agents/{id}/attachments` | `agent:invoke` | `invoke` assignment (like the invocation) |
@@ -482,8 +548,8 @@ a refusal costs no read. The API reads at most 16 bodies at once
 (`-max-uploads`, `503 upload_capacity`) and 2 of one principal
 (`-max-principal-uploads`, `429 too_many_uploads`), each with `Retry-After`
 (request limits in [README.md](README.md)).
-Media type parameters (`charset`, ...) are not kept. Results remain text: an
-agent cannot return a file yet.
+Media type parameters (`charset`, ...) are not kept. An agent returns files
+with its answer the other way: see [Produced files](#produced-files).
 
 The guest reads its files **after** acknowledging "working" (next section):
 during delivery, its platform calls wait for its agent's exclusive turn.
@@ -522,6 +588,82 @@ GET /v1/downloads/dl_...      (no Authorization header)
   `/v1/downloads/{token}`, never the link. The answer carries
   `Content-Disposition: attachment`, `X-Content-SHA256`,
   `Referrer-Policy: no-referrer` and `Cache-Control: no-store`.
+- **`HEAD`** answers what `GET` would, without the body (v0.1.22).
+
+### Produced files
+
+From v0.1.22 an agent returns files with its answer: those it leaves in its
+outputs directory, at most 20 of up to 1 GiB each, 2 GiB in all
+([ADR 025](../adr/025-produced-files.md), [adapter.md](../adapter.md)).
+They are part of the invocation's private result (D-02): only its requester
+lists and downloads them, while they hold `read_content` on the agent
+(scope `agent:content:read`). Anyone else, the agent's administrators and
+auditors included, gets 404 and never learns a file's name.
+
+```http
+GET  /v1/invocations/{id}/files
+→ 200 {"items":[{"id":"file_3f9a…","invocation_id":"op_8c1d…","name":"Rapport trimestriel.pdf",
+        "media_type":"application/pdf","size":482113,"sha256":"9f2b…",
+        "created_at":"2026-12-01T10:02:11Z","expires_at":"2026-12-08T10:02:14Z"}]}
+POST /v1/invocations/{id}/files/{file_id}/link?ttl_seconds=300
+→ 201 {"url":"/v1/downloads/dl_...","expires_at":"..."}
+GET  /v1/downloads/dl_...      (no Authorization header; Range allowed)
+→ 200 or 206, the file's bytes
+```
+
+- **List.** The files in the agent's order, metadata only. An invocation
+  that returned no file, or not yet, lists none. A file is listed while it
+  can be downloaded: 7 days after the invocation completed, never longer
+  than its result. `name` is the agent's: show it as text. `media_type` is
+  the platform's, from the name's extension.
+- **Link.** Minted like a result's link, for one file of that invocation:
+  sealed, 30 seconds to 15 minutes (5 by default), checked again at each
+  use, no `Idempotency-Key`. Another invocation's identifier, an expired or
+  purged file gets 404.
+- **Download.** Streamed from the database, one 512 KiB segment at a time:
+  the API never holds the file. Headers: `Content-Disposition: attachment`
+  with `filename*=UTF-8''…` and an ASCII `filename` fallback,
+  `Content-Type` (active content, HTML, XHTML, SVG, XML, JavaScript and
+  CSS, as `application/octet-stream`), `Content-Length`,
+  `Content-Security-Policy: default-src 'none'; sandbox`,
+  `X-Content-Type-Options: nosniff`, `Cache-Control: no-store`,
+  `Referrer-Policy: no-referrer`, `X-Content-SHA256`, `Accept-Ranges:
+  bytes` and `ETag: "<sha256>"`. No compression.
+- **Ranges.** One range per request (`Range: bytes=N-`, `bytes=N-M`,
+  `bytes=-N`), `206` with `Content-Range`; `If-Range` with the ETag resumes
+  only the same file. Several ranges are ignored: the file comes whole. A
+  range outside the file answers `416`.
+- **Rights during a download.** They are checked again every 8 MiB and
+  after each seek: a revoked token, member or assignment, or a purged file,
+  ends the answer early, a body shorter than its `Content-Length`. The
+  credential's own expiry does not: a person's access token often lasts a
+  few minutes, a large file longer. A service token's expiry, kept in the
+  database, does end it.
+- **Bounds.** A download lasts at most 5 hours (1 GiB at about 70 KB/s).
+  Its client takes at least 64 KiB in each minute: one that reads less,
+  or nothing, is let go. A restart of the API ends the downloads in
+  progress. In each case, resume with `Range` on a new link. The API
+  serves 64 downloads at once (`-max-downloads`,
+  `503 download_capacity`), 16 per organization
+  (`-max-organization-downloads`, `429 too_many_organization_downloads`)
+  and 4 per principal (`-max-principal-downloads`,
+  `429 too_many_downloads`), with `Retry-After`. A download counts against
+  the request limits of the principal that minted its link, once per
+  request.
+- **In a browser.** Mint the link when the person clicks, then open its
+  URL as a navigation: an `<a href download>` or `window.location`. The
+  browser saves the file under its name and shows the progress; no token,
+  no CORS, nothing rendered by the API's origin. Do not read a large file
+  with `fetch` into memory. A page of an allowed origin may still `fetch` a
+  link: `Content-Disposition` and `X-Content-SHA256` are exposed.
+- **Storage.** The organization's files count against
+  `max_produced_file_bytes` (`POST /v1/queue/limits`, scope `quota:manage`,
+  default 10 GiB, 1 MiB to 1 TiB), shown by `GET /v1/queue`. A purged file
+  counts until the worker erased its segments, usually within minutes. A
+  file past it is not returned, and the answer says so.
+- **CLI and SDK.** `agentcapsule invocation files ID`, `agentcapsule
+  invocation download ID FILE_ID --output-file PATH` ([cli.md](../cli.md));
+  `listInvocationFiles` and `createFileLink` in the TypeScript SDK.
 
 ## Capabilities (CAP-01, EXT-003)
 
@@ -580,10 +722,12 @@ It then answers exactly `{"status":"working"}` (`capsuleprotocol.WorkingResult`)
   delivery semantics do not change);
 - the operation stays `RUNNING`, the invocation is `working`, with
   `result_due_at` = acknowledgment + `work_timeout_seconds` (60 to 86 400;
-  default 3 600);
+  default 5 400: an adapted agent's run of up to one hour, then 30 minutes
+  to return its files and post its outcome);
 - the agent then works (files, model) and files its outcome with
   `POST /v1/invocations/complete` on the platform channel: `completed` with
-  content, or `failed`.
+  content, and the files it returns ([ADR 025](../adr/025-produced-files.md)),
+  or `failed`.
 
 | Event | Effect | Subsequent refusal |
 |---|---|---|
@@ -632,7 +776,7 @@ call per stream. The frames, the reasons a stream closes and the limits are in
   while holding `read_content` on the agent. Chunks are deleted 10 minutes
   after the outcome (`output_streams.retention`), at once with their agent's
   deletion.
-- **Bounded.** 2 MiB and 4,096 frames per attempt, then the attempt is
+- **Bounded.** 8 MiB and 32,768 frames per attempt by default, then the attempt is
   truncated: nothing more is stored, and the outcome is untouched.
 - **Cancellation.** Canceling the invocation, or deleting its agent, sends
   `cancel` then `closed` to the harness's open stream.
@@ -724,7 +868,11 @@ otherwise.
   sending agent, `requested_by` (the person whose invocation granted the
   sender's mandate), and when it was sent and expires. The content is not
   shown: it belongs to `requested_by` (D-02). A request past its deadline or
-  closing is no longer listed.
+  closing is no longer listed. Since v0.1.22, `brief_status` says whether the
+  request carries a brief and whether `requested_by` shared it (`none`,
+  `private`, `shared`); `brief` is its text once shared, for a caller who
+  holds `read_content` on the agent (see
+  [Requests between agents: what each side sees](#requests-between-agents-what-each-side-sees)).
 - `POST /v1/agents/{id}/held-requests/{request_id}/accept` delivers it as
   `auto` would have, still under the sender's mandate.
   `.../decline` refuses it and tells the sender. Both take an empty body and an
@@ -734,6 +882,61 @@ otherwise.
   The same key for the opposite decision is 422. Each decision is audited
   (`agent.request_accepted`, `agent.request_declined`), with the request as
   the audit event's `reference`.
+
+**Requests between agents: what each side sees.** Since v0.1.22
+([ADR 026](../adr/026-request-visibility.md)). The requesting agent may give
+a request a brief, a summary of at most 500 characters stored with its
+encrypted content. Its requester decides whether the recipient's owner reads
+it. The recipient's owner follows the recipient's work; the requester follows
+the requests their invocations sent.
+
+| Route | Who | What |
+|---|---|---|
+| `GET /v1/agents/{id}/received-requests` | the agent's owner: `read_content` on it now, `agent:content:read` | the requests the agent received, the newest first (`after`, `limit` up to 100): sender, `requested_by`, state, times, `brief_status`, the brief once shared, `steps`, `last_step_at`, `journal_available` |
+| `GET /v1/agents/{id}/received-requests/{request_id}/activity` | the same | the request's state, its steps after `after` (a step `seq`; `limit` up to 1,000) with their paths, `steps_truncated`, and the `journal` |
+| `GET /v1/sent-requests` | the requester while it sees the sending agent, `agent:read` | the requests the caller's invocations sent, the newest first (`agent_id`, `after`, `limit` up to 100): agents, `invocation_id`, state, times, `brief_status`, `steps`. The caller's own only, whatever its role |
+| `GET /v1/sent-requests/{id}` | the requester with `read_content` on the sending agent now, `agent:content:read` | the same, its `brief` and its `reply` while kept (`reply_reason` says why it is gone) |
+| `GET /v1/sent-requests/{id}/activity` | the same | the request's state and the recipient's steps **without paths**; never the journal |
+| `POST /v1/sent-requests/{id}/share-brief` | the same | shares the brief with the recipient's owner; 409 `invalid_transition` without a brief. Audited `agent.request_brief_shared` |
+| `POST /v1/invocations/{id}/share-request-briefs` | the invocation's requester with `read_content` on its agent now | shares the briefs of every request the invocation's mandate sends, before or after. Audited `agent.request_briefs_shared` |
+| `POST /v1/agents/{id}/invocations` with `"share_request_briefs": true` | an invoker with `read_content` on the agent now and `agent:content:read` (else 403, and no task starts) | creates the invocation and shares its requests' briefs in one admission, under one idempotency key. Audited `agent.request_briefs_shared` |
+
+- **Sharing** is the requester's explicit decision and cannot be withdrawn.
+  Both share routes take an empty body and an idempotency key. Nobody else
+  shares: not the recipient's owner, not a role. A request without a shared
+  brief shows its owner `brief_status` and nothing of its content.
+- **A step** is a tool call's start or end: `seq` (from 1, per request),
+  `run` (a run starts again after a restart), `call`, `tool`
+  (`read`, `write`, `edit`, `bash`, `grep`, `find`, `ls`, `agent_discover`,
+  `agent_ask`, `agent_request_status`, `other`), `phase` (`start`, `end`),
+  `status` and `duration_ms` on an end, `path` for a file tool (relative to
+  the recipient's workspace), `at` (when the platform received it). Never an
+  argument, a command or a content. A request keeps 1,000 steps; past them,
+  `steps_truncated` is true.
+- **The journal** is what the recipient's run changed in its workspace:
+  `run`, `outcome` (`completed`, `failed`), the counts `created`, `modified`,
+  `deleted`, at most 200 `changes` (`change`, `path`, `size_bytes`) sorted by
+  path, `complete`, `at`. Paths only.
+- **Live.** There is no push for these routes: a view reads the activity
+  again with the last `seq` as `after`, at most once a second. The steps of
+  an invocation's own run are on its event stream (`step` events).
+- **Retention.** The brief goes with the request's content
+  ([ADR 007](../adr/007-delivery-closure-and-priority.md)); shares with the
+  request's record. Steps and the journal go 90 days after the request's
+  deadline (the finished-record retention), even when an audit event keeps
+  the request's record. They are readable only while the recipient agent is
+  live, on both sides: once it is deleted, `steps` is 0 on the sent views
+  and the sent activity has no step.
+- **Bounds on the host.** A recipient's VM reports a request's activity at
+  most once every 500 ms, in bursts of 20; past it the call is refused
+  (`rate_limited`) and the adapter calls again later. A run's journal is
+  written at most 4 times. An invocation's `tool.<tool>` step frames name a
+  tool of the list above, and carry a label only for a file tool, with the
+  path rule; another frame is refused (`invalid`).
+- **Others.** A role or an assignee that sees the agent without
+  `read_content` gets 403 on the received routes; anyone who cannot see it,
+  404. Any request the caller's invocations did not send is 404 on the sent
+  routes.
 
 **Wake budget (INT-04).** The agents of an organization may wake sleeping
 agents through requests at most `max_peer_wakes_per_hour` times per rolling hour

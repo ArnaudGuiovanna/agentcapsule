@@ -53,6 +53,33 @@ def observe_service_images(version, observe, timeout=120):
         time.sleep(2)
 
 
+def check_guest(report, version, releases="/opt/agentcapsule-releases"):
+    """Check an update's or a rollback's guest record (ADR 025): Firecracker
+    and the jailer are the release's; its kernel and initrd are the default
+    pair or a pair of system_images, which names the release's files; the
+    default pair and every pair offered before stay. Return whether the
+    release brought another kernel and initrd than those offered before."""
+    guest = report.get("guest") or {}
+    before, after = guest.get("before"), guest.get("after")
+    if not before or not after:
+        raise ValueError("the operation did not record the worker's guest")
+    release = f"{releases}/{version}/"
+    if any(not after[name]["path"].startswith(release) for name in ("firecracker", "jailer")):
+        raise ValueError("the worker's Firecracker or jailer is not the release's")
+    def pair(p):
+        return p["kernel"]["sha256"], p["initrd"]["sha256"]
+    if pair(after) != pair(before):
+        raise ValueError("the worker's default kernel and initrd changed")
+    offered = [after, *after["system_images"]]
+    ours = [p for p in offered if p["kernel"]["path"].startswith(release) and p["initrd"]["path"].startswith(release)]
+    if len(ours) != 1:
+        raise ValueError("the worker does not offer the release's kernel and initrd once")
+    kept = {pair(p) for p in (before, *before["system_images"])}
+    if not kept <= {pair(p) for p in offered}:
+        raise ValueError("a kernel and initrd offered before the operation are gone")
+    return pair(ours[0]) not in kept
+
+
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--cli",nargs="+",required=True,help="CLI command or wrapper that enters the target namespace")
@@ -66,6 +93,7 @@ def main():
     p.add_argument("--development-key")
     p.add_argument("--trusted-root")
     p.add_argument("--output",type=Path,required=True)
+    p.add_argument("--rollback",action="store_true",help="end with a rollback plan to --version: refused when the guest changed, else applied")
     a=p.parse_args()
     if a.version==a.upgrade_version:
         p.error("the upgrade requires two different builds")
@@ -90,7 +118,7 @@ def main():
         step=dict(name=name,**{k:v for k,v in data.items() if k in {
             "state","phase","operation_id","completed","target","installed","services_started","invocation_verified",
             "off_host_backup_verified","volume_shipping_verified","database_backups_verified","backup_status","probe_agent","probe_invocation","reason",
-            "boot_before","boot_after"}})
+            "boot_before","boot_after","guest"}})
         if "storage_result" in data:
             step["storage_result"]={k:v for k,v in data["storage_result"].items() if k in {
                 "id","size","agent_id","restore_id","archive_id","archive_store","archive_incarnation","incarnation","checked","losses",
@@ -168,6 +196,9 @@ def main():
         if (not upgraded["invocation_verified"] or upgraded["probe_agent"]!=installed["probe_agent"]
                 or upgraded["probe_invocation"]==installed["probe_invocation"]):
             raise ValueError("starter agent identity or invocation changed unexpectedly")
+        # The probe has no system image: it answered on the default pair.
+        guest_changed=check_guest(upgraded,a.upgrade_version)
+        report["guest_changed"]=guest_changed
         if not a.development_key and not upgraded["off_host_backup_verified"]:
             raise ValueError("release qualification needs verified off-host backups")
         agent=upgraded["probe_agent"]
@@ -199,6 +230,25 @@ def main():
         if (not applied["invocation_verified"] or applied["probe_agent"] != agent or
                 applied["probe_invocation"] in (installed["probe_invocation"], upgraded["probe_invocation"])):
             raise ValueError("restored installation agent did not return a new echo")
+        if a.rollback:
+            # A binary rollback needs the same guest and VMM in both builds.
+            argv=[*a.cli,"rollback","plan","--offline",a.offline,"--profile",a.profile,"--to",a.version,*trust]
+            if a.ssh:
+                argv+=["--ssh",a.ssh]
+            planned=subprocess.run(argv,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,timeout=3600)
+            refused=planned.returncode!=0
+            if refused and "coordinated restoration" not in planned.stderr:
+                raise ValueError("rollback plan failed for another reason than compatibility")
+            if guest_changed and not refused:
+                raise ValueError("a rollback across a guest change was planned")
+            report["steps"].append(dict(name="rollback plan",refused=refused))
+            save()
+            if not refused:
+                rolled=wait(call(["rollback","apply"],["--plan",json.loads(planned.stdout)["operation_id"]]))
+                record("rolled back",rolled)
+                check_guest(rolled,a.version)
+                if not rolled["invocation_verified"] or rolled["probe_agent"]!=agent:
+                    raise ValueError("the starter did not answer after the rollback")
         report["status"]="passed"
     finally:
         if report["status"]=="running":

@@ -65,6 +65,8 @@ var auditedRoutes = map[string]auditedRoute{
 	"PUT /v1/agents/{id}/capabilities":                          {"agent.capabilities_changed", "id", ""},
 	"POST /v1/agents/{id}/held-requests/{request_id}/accept":    {"agent.request_accepted", "id", "request_id"},
 	"POST /v1/agents/{id}/held-requests/{request_id}/decline":   {"agent.request_declined", "id", "request_id"},
+	"POST /v1/sent-requests/{id}/share-brief":                   {"agent.request_brief_shared", "", "id"},
+	"POST /v1/invocations/{id}/share-request-briefs":            {"agent.request_briefs_shared", "", "id"},
 	"POST /v1/agents/{id}/attachments":                          {"attachment.uploaded", "id", ""},
 	"DELETE /v1/attachments/{id}":                               {"attachment.deleted", "id", ""},
 	"POST /v1/agents/{id}/assignments":                          {"assignment.created", "id", ""},
@@ -110,6 +112,10 @@ var auditedRoutes = map[string]auditedRoute{
 	// The platform operator's approvals of application clients (S-10).
 	"POST /v1/organizations/{id}/application-clients":                        {"application_client.approved", "id", ""},
 	"POST /v1/organizations/{id}/application-clients/{approval_id}/withdraw": {"application_client.withdrawn", "id", "approval_id"},
+
+	// A manager's events on an application's activation (ADR 027).
+	"POST /v1/applications/{id}/activations/{activation_id}/transfer": {"application.member_transferred", "activation_id", "id"},
+	"POST /v1/applications/{id}/activations/{activation_id}/disable":  {"application.member_disabled", "activation_id", "id"},
 }
 
 // refusedStatuses are the answers that refuse an attempt: authorization

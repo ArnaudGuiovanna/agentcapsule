@@ -12,7 +12,7 @@ microVM uses the [harness SDK](../python/README.md).
 ## Install
 
 The package is versioned with the platform: install the SDK of your
-installation's release, `@agentcapsule/sdk@0.1.21` for v0.1.21. Each release
+installation's release, `@agentcapsule/sdk@0.1.22` for v0.1.22. Each release
 ships it as `agentcapsule-sdk-X.Y.Z.tgz`, covered by the release's signed
 checksums and build provenance. When the maintainer publishes it to npm,
 npm serves the same file, with npm provenance.
@@ -20,7 +20,7 @@ npm serves the same file, with npm provenance.
 From npm:
 
 ```sh
-npm install @agentcapsule/sdk@0.1.21
+npm install @agentcapsule/sdk@0.1.22
 npm audit signatures # registry signatures and provenance of what is installed
 ```
 
@@ -28,7 +28,7 @@ From the release, once the file is verified
 ([Verify the SDK package](../../docs/release.md#the-typescript-sdk-package)):
 
 ```sh
-npm install ./agentcapsule-sdk-0.1.21.tgz
+npm install ./agentcapsule-sdk-0.1.22.tgz
 ```
 
 The package has no runtime dependency: nothing else is installed. In the
@@ -103,8 +103,9 @@ call rejects with the signal's reason.
 browser or on the application's server. Its token is the person's OIDC
 access token. It reaches what an application token may reach: the person's
 organization, the agents assigned to them, their invocations and files,
-invitations, and the requests their agents hold for approval.
-Administration (roles, teams, assignments, agents) stays in the CLI.
+invitations, the requests their agents hold for approval, and, for a
+manager, the teams they manage. Administration (roles, permissions, teams,
+assignments, agents) stays in the CLI.
 
 ### Configuration
 
@@ -139,10 +140,19 @@ each policy's `allowedTeams` and `managerIds` (`policies`).
 | `agent:content:read` | results, live events, download links |
 | `member:accept` | accepting an invitation |
 | `member:invite` | inviting members: managers only |
+| `managed-team:read` | a manager's teams, their agents and access (v0.1.22) |
+| `managed-member:read` | the members of a manager's teams (v0.1.22) |
+| `managed-member:manage` | moving a manager's member to another of their teams, or recording their departure (v0.1.22) |
 
 `PERSON_SCOPES` holds the first seven, and every sign-in asks for them.
 `startSignIn({ manager: true })` adds `MANAGER_SCOPE`, `member:invite`; the
 API also requires the manager in the policy's `manager_ids`.
+`startSignIn({ managerArea: true })` adds `MANAGER_AREA_SCOPES`, the last
+three, which the API honours only for a person an applied policy names in
+`manager_ids`. Scopes listed in `scopes` or in the app connection wait for
+those sign-ins. The identity provider must offer them to the client
+(`host oidc realm update`, then `host oidc client create NAME --update`,
+with the bundled realm).
 
 ### Sign-in in a browser
 
@@ -289,11 +299,13 @@ source address, shared by everyone behind one NAT.
 | `listAgents()`, `listAgentsPage()`, `getAgent(id)` | `GET /v1/agents`, `GET /v1/agents/{id}` |
 | `getAgentCapabilities(id)`, `getAgentDirectory(id)`, `getAgentInbound(id)` | `GET /v1/agents/{id}/capabilities`, `/directory`, `/inbound` |
 | `invoke(agentId, input)` | `POST /v1/agents/{id}/invocations` |
-| `getInvocation(id)`, `listInvocations(agentId, {state})`, `listInvocationsPage(...)` | `GET /v1/invocations/{id}`, `GET /v1/agents/{id}/invocations` |
+| `getInvocation(id)`, `listInvocations(agentId, {state, conversationId})`, `listInvocationsPage(...)` | `GET /v1/invocations/{id}`, `GET /v1/agents/{id}/invocations` |
+| `listConversations(agentId)`, `listConversationsPage(...)` | `GET /v1/agents/{id}/conversations` (v0.1.22) |
 | `cancelInvocation(id)` | `POST /v1/invocations/{id}/cancel` |
 | `waitForInvocation(id)` | polls `GET /v1/invocations/{id}` |
 | `getResult(id)`, `createResultLink(id)` | `GET /v1/invocations/{id}/result`, `POST .../result/link` |
 | `follow(id)` | `GET /v1/invocations/{id}/events` |
+| `listInvocationFiles(id)`, `createFileLink(id, fileId)` | `GET /v1/invocations/{id}/files`, `POST .../files/{file_id}/link` (v0.1.22) |
 | `uploadAttachment(agentId, file)` | `POST /v1/agents/{id}/attachments` |
 | `getAttachment(id)`, `deleteAttachment(id)`, `createAttachmentLink(id)` | `GET`, `DELETE /v1/attachments/{id}`, `POST .../link` |
 | `downloadUrl(link)` | the absolute URL of `/v1/downloads/{token}` |
@@ -301,6 +313,9 @@ source address, shared by everyone behind one NAT.
 | `acceptInvitation(proof)`, `getActivation(id)`, `waitForActivation(id)` | `POST /v1/applications/{id}/accept`, `GET .../activations/{aid}` |
 | `listHeldRequests(agentId)`, `acceptHeldRequest(...)`, `declineHeldRequest(...)` | `GET /v1/agents/{id}/held-requests`, `POST .../{rid}/accept`, `/decline` |
 | `getRequestDiagnostics(agentId, requestId)` | `GET /v1/agents/{id}/requests/{rid}/diagnostics` |
+| `listReceivedRequests(agentId)`, `getReceivedRequestActivity(...)`, `followReceivedRequestActivity(...)` | `GET /v1/agents/{id}/received-requests`, `GET .../{rid}/activity` (v0.1.22) |
+| `listSentRequests()`, `getSentRequest(id)`, `getSentRequestActivity(id)`, `followSentRequestActivity(id)` | `GET /v1/sent-requests`, `GET .../{id}`, `GET .../{id}/activity` (v0.1.22) |
+| `shareRequestBrief(id)`, `shareRequestBriefs(invocationId)`, `invokeSharingRequestBriefs(agentId, input)` | `POST /v1/sent-requests/{id}/share-brief`, `POST /v1/invocations/{id}/share-request-briefs`, `POST /v1/agents/{id}/invocations` with `share_request_briefs: true` (v0.1.22) |
 
 The application calls take the client's `applicationId` (set by
 `fromConnection`), or `{ applicationId }`. Every mutation sends an
@@ -319,8 +334,45 @@ for await (const event of stream) {
 ```
 
 `invoke` takes text, or `{content, attachments, ttl_seconds, run_at,
-work_timeout_seconds}` with text and JSON parts. 202 means durably accepted,
-never processed.
+work_timeout_seconds, conversation_id}` with text and JSON parts. 202 means
+durably accepted, never processed.
+
+### Conversations
+
+From v0.1.22, a label groups the person's invocations of an agent into
+conversations that every device of the person lists. `newConversationId()`
+makes a new, unguessable label; pass it as `conversation_id` with each
+message of the conversation. A Pi agent also needs the label in its control
+part, a JSON part before the text: without it, every message continues the
+agent's single default session, whatever its `conversation_id`.
+
+```ts
+const conversation = newConversationId();
+await client.invoke(agentId, {
+  conversation_id: conversation,
+  content: [
+    { type: "json", json: { agentcapsule_pi: { action: "invoke", conversation } } }, // Pi agents only
+    { type: "text", text: "Hello" },
+  ],
+});
+for await (const c of client.listConversations(agentId)) sidebar.add(c.conversation_id, c.last_invocation_at, c.last_state);
+for await (const inv of client.listInvocations(agentId, { conversationId: conversation })) history.add(inv);
+```
+
+The list is metadata: the label, the first and last invocation, their count
+and the last one's state, never content or a title. Derive a title from an
+invocation the person may read, such as the first one's result, and keep it.
+The agent does not receive the label: an agent that keeps one history per
+conversation reads it from the content, as the Pi agent does
+([Pi conversations](../../examples/pi-agent/README.md#conversations)).
+Conversations are separate histories, not a privacy boundary between
+people: the platform shows a label to its requester alone, but an agent's
+tools may read all it remembers. Pi's can read every conversation's
+session, so every person who may invoke a shared Pi agent can reach all its
+conversations. Only a personal agent keeps a person's conversations from
+others.
+On an older installation, a label, the `conversationId` filter and the
+conversation list raise `FeatureUnavailableError` before sending anything.
 
 `follow` reads the stream with `fetch` and gives typed events: `state` (a
 repeated one is given once), `delta`, `step`, `reset`, `truncated` and
@@ -359,6 +411,34 @@ The upload sends the file's name, media type and SHA-256. A link works for
 30 seconds to 15 minutes, never past the token's expiry, without a token.
 Never retry a link that answers 404: it expired or was revoked.
 
+### Files an agent returns
+
+From v0.1.22, an agent may return files with its answer: up to 20, of up
+to 1 GiB each. Only the person who invoked it lists and downloads them,
+while they hold `read_content`, for 7 days after the invocation completed.
+
+```ts
+for (const file of await client.listInvocationFiles(invocationId)) {
+  row.add(file.name, file.size, file.media_type); // text, never markup
+}
+// When the person clicks "Download":
+const link = await client.createFileLink(invocationId, file.id);
+const a = document.createElement("a");
+a.href = link.href;
+a.download = "";
+a.click();
+```
+
+Mint the link when the person asks: it works for a few minutes. Open it as
+a navigation, as above or with `window.location.assign(link.href)`: the
+browser downloads the file itself, streamed, under its name, and shows the
+progress; it needs no token and no CORS, and never shows the file in the
+page. Do not `fetch()` a large file into memory. The answer carries the
+file's SHA-256 in `X-Content-SHA256`. A download in progress stops if the
+person loses the right; it survives the token's own expiry, at most 5
+hours. On an older installation both calls raise `FeatureUnavailableError`
+before sending anything.
+
 ### Invitations and activation
 
 A manager invites:
@@ -381,6 +461,32 @@ const ready = await client.waitForActivation(activation.id, { onUpdate: (a) => p
 `waiting_capacity`, and throws `ActivationFailedError` for `failed` or
 `disabled`.
 
+### Manager area
+
+Since v0.1.22 ([ADR 027](../../docs/adr/027-manager-area.md)). A person named
+in an applied policy's `manager_ids` manages that policy's allowed teams,
+for this application. After a sign-in with `managerArea: true`:
+
+```ts
+const teams = await client.listManagedTeams(); // 403 for a person who manages none
+for await (const member of client.listManagedMembers(teams[0].id)) {
+  show(member.email, member.state, member.manager);
+}
+for await (const agent of client.listManagedAgents(teams[0].id)) {
+  show(agent.name, agent.state, agent.access); // the team's and its members' assignments
+}
+await client.transferMember(member.activation_id, { version: member.version + 1, team_id: otherTeamId });
+await client.disableMember(member.activation_id, { version: member.version + 1 }); // the member's departure
+```
+
+The API reads the managed teams at each request. A team or an activation
+outside them answers 404. A manager cannot act on themself or on another
+manager (`member.manager`), and moves a member only to a team they manage
+(403). Send the activation's next `version`: a 409 means another event came
+first, so read the members again. A departure cannot be undone. No method
+shows an invocation, a result or a file of a member. Pages hold 1 to 100
+items. An older installation throws `FeatureUnavailableError`.
+
 ### Held requests
 
 When an agent's inbound policy is `manual`, requests from other agents wait
@@ -393,6 +499,41 @@ for await (const request of client.listHeldRequests(agentId)) {
 ```
 
 There is no list across agents: read each agent the person may invoke.
+
+Since v0.1.22 each held request has `brief_status` (`none`, `private`,
+`shared`). Its `brief` is there once the requester shared it, for a person who
+holds `read_content` on the agent.
+
+### Requests between agents
+
+Since v0.1.22 ([ADR 026](../../docs/adr/026-request-visibility.md)). The
+owner of an agent (who holds `read_content` on it) follows what it does for
+other agents; the person who started a task follows what their agents asked.
+Neither reads the other's content: the requester's brief only once shared,
+and the steps without arguments or content.
+
+```ts
+// The recipient's owner: what the agent received, and its work on one.
+for await (const request of client.listReceivedRequests(agentId)) {
+  console.log(request.sender_agent_id, request.state, request.brief_status, request.brief);
+}
+for await (const page of client.followReceivedRequestActivity(agentId, requestId)) {
+  for (const step of page.steps) console.log(step.tool, step.phase, step.path ?? "");
+  if (page.journal) console.log(page.journal.outcome, page.journal.changes);
+}
+
+// The requester: a task whose requests show their brief (one request: the
+// task and its share are admitted together, or neither), then its requests.
+const invocation = await client.invokeSharingRequestBriefs(agentId, "Ask the finance agent to check Q3.");
+for await (const sent of client.listSentRequests({ agentId })) {
+  if (sent.brief_status === "private") await client.shareRequestBrief(sent.id);
+  const detail = await client.getSentRequest(sent.id); // brief and reply
+}
+```
+
+A follow reads at most once a second and ends once the request is final
+(and, on the recipient's side, its journal came). A release older than
+v0.1.22 gets `FeatureUnavailableError`.
 
 ### Errors of the person client
 

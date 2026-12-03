@@ -127,6 +127,63 @@ result. The single-host authority can be paired to a replica using the
 recovery procedure. Verify custody of the receipt key, transit keys and
 authority recovery material independently. [Recovery](recovery.md)
 
+`max_active` (2 by default) is how many VMs run at once on the host.
+`storage_mib` is the disk that the agents' volumes may reserve on the host:
+32,768 MiB by default from v0.1.22, 8,192 MiB before. An installation keeps
+the values of its profile; change them with `host capacity set`, never by
+an update.
+
+`update plan` and `rollback plan` use the installed profile. With
+`--profile FILE`, a key the file leaves out keeps its installed value, so the
+file an installation was made with still works after a default changes. A
+key the file changes is refused, and the error names it. Only an update may
+change `pgbackrest_config` and `rclone_config`.
+
+### Change the capacity of an installation
+
+Run as root on the host, or with `--ssh USER@HOST`:
+
+```sh
+sudo agentcapsule host capacity show
+sudo agentcapsule host capacity set --max-active 3
+sudo agentcapsule host capacity set --storage-mib 40960
+```
+
+`show` prints `max_active`, `storage_mib`, the budget `set` checks against
+(`budget`), and how many VMs of a size fit in it: 2 vCPUs and 2,048 MiB by
+default, the Pi template's, or `--vm-vcpus` and `--vm-memory-mib`. The
+budget is the `provisioning.deployment_vcpus` and `deployment_memory_mib` of
+`worker.json` when they are set. Otherwise it is the CPUs the worker may use
+and the memory available now less 10 % of the host's memory
+(`available_mib`, `reserve_mib`). Without a configured budget, the worker
+itself gives VMs the whole memory available when it starts.
+
+`set` checks each new value, then runs as a host operation, like an update:
+
+- `--max-active N` (1 to 1,000): N VMs of the given size, each with 256 MiB
+  for its VMM, must fit the host's vCPUs and its available memory less 10 %
+  of the host's memory, or the `provisioning.deployment_vcpus` and
+  `deployment_memory_mib` of `worker.json` when they are set. The operation
+  writes `max_active` in `worker.json` and restarts the worker, which reads
+  it when it starts and gives it to the planner. Running VMs keep running.
+  The operation waits up to 2 minutes for that start of the worker to log
+  `maintenance_started`, which it does once it is set up. If the worker
+  exits before, or does not log it in time, the previous `worker.json` is
+  put back.
+  The worker measures the available memory when it starts: change
+  `max_active` while the agents sleep, or set the provisioning budgets.
+- `--storage-mib N`: at most the size of the file system that holds the
+  volumes. `agentcapsule-admin configure-host` sets it, and refuses a value
+  below what the volumes already reserve.
+
+The operation records both values in the installed profile. It refuses
+during a maintenance and while an update or rollback is unfinished. It prints
+its report; `agentcapsule host operation show host_ID` shows it later, and
+`journalctl -u agentcapsule-host@host_ID` its log. A failed operation can be
+resumed with `host operation resume`. An update or rollback plan made before
+a capacity change is refused when applied: run `update plan` again, which
+takes the new values from the installed profile.
+
 ## Identity provider
 
 Keycloak listens on loopback only: its public port is served by
@@ -139,11 +196,11 @@ needed to link an application.
 
 | Command | Effect |
 |---|---|
-| `host oidc client create NAME --redirect-uri URI [--redirect-uri URI ...] [--update]` | Creates a public application client with the bundled `monapp` client's settings: code flow with S256 PKCE only, no direct or implicit grant, the six application scopes on request, `email` by default, the `agentcapsule-api` audience and the subject in access tokens. Its web origins and post-logout redirect URIs are `+`: the origins of its exact HTTPS redirect URIs may call the token endpoint from a browser, and logout may return to a redirect URI. The answer gives the issuer and each signing key's `kid` and fingerprint for `app register --key-fingerprint`. |
+| `host oidc client create NAME --redirect-uri URI [--redirect-uri URI ...] [--update]` | Creates a public application client with the bundled `monapp` client's settings: code flow with S256 PKCE only, no direct or implicit grant, the nine application scopes on request (three of them for a manager's area, [ADR 027](adr/027-manager-area.md)), `email` by default, the `agentcapsule-api` audience and the subject in access tokens. Its web origins and post-logout redirect URIs are `+`: the origins of its exact HTTPS redirect URIs may call the token endpoint from a browser, and logout may return to a redirect URI. The answer gives the issuer and each signing key's `kid` and fingerprint for `app register --key-fingerprint`. |
 | `host oidc client list` | Lists the realm's clients; `application_profile` says whether a client has these settings. |
 | `host oidc user create USERNAME --email EMAIL --password-file FILE\|- [--temporary-password] [--first-name NAME --last-name NAME] [--update]` | Creates an enabled member with a verified email, which the PaaS checks when the member accepts an invitation. `--temporary-password` asks for a new password at first sign-in. Without names, Keycloak asks the member for them at first sign-in. |
 | `host oidc user disable USERNAME` | Disables the member and ends its Keycloak sessions. Revoke its PaaS access separately. |
-| `host oidc realm update` | Applies the realm's brute-force detection and single-use refresh tokens. |
+| `host oidc realm update` | Applies the realm's brute-force detection and single-use refresh tokens, and declares the application scopes the realm lacks (`client_scopes_added`). An application's client offers a new scope after `client create NAME --redirect-uri URI --update`. |
 | `host oidc retire-bootstrap-admin` | Deletes the bootstrap administrator once another administrator exists. |
 
 A command whose result already holds reports `unchanged`. A client or member
@@ -172,8 +229,40 @@ before these settings keeps reusable refresh tokens: after updating it, run
 `agentcapsule host oidc realm update --ssh admin@host` once. Its `monapp`
 client already answers its redirect origin, as Keycloak derived its web
 origins from its redirect URI; `host oidc client create monapp --redirect-uri
-URI --update` records the current profile. The realm and discovery URL are
-described in the identity provider guide. [OIDC provider](../deploy/oidc/README.md)
+URI --update` records the current profile. An installation set up before
+v0.1.22 lacks the manager area's scopes: run `realm update` once, then
+`client create NAME --redirect-uri URI --update` for each application client,
+with its current redirect URIs (`client list` shows them). The realm and
+discovery URL are described in the identity provider guide. [OIDC provider](../deploy/oidc/README.md)
+
+### Keycloak does not start after an abrupt stop
+
+A power cut or a forced stop of the host can leave the `agentcapsule-oidc`
+container in Podman's database without its storage layer: `podman container
+inspect agentcapsule-oidc` then fails with `layer not known`, and the unit
+cannot start. The container is disposable: Keycloak keeps its data in
+PostgreSQL. From v0.1.22, the unit's helper reads the container's full ID
+from `podman ps` and removes the container by that ID when the unit's private
+ID file or the journal's Podman creation record from this unit shows that the
+platform created it. It keeps and reports any other container. The unit
+retries every 5 seconds until Keycloak starts.
+
+On v0.1.21, systemd stops retrying after five failed starts and sign-in stays
+down. On a portable installation, run the commands below in the private
+userspace: `L` is its init process, the parent of the API process. Remove the
+container only when inspect reports the missing layer and nothing else on the
+host uses the name `agentcapsule-oidc`.
+
+```sh
+L=$(ps -o ppid= -p "$(pgrep -o -f 'agentcapsule-api -listen')" | tr -d ' ')
+sudo nsenter -t "$L" -a -r -w podman container inspect agentcapsule-oidc
+sudo nsenter -t "$L" -a -r -w podman rm --force agentcapsule-oidc
+sudo nsenter -t "$L" -a -r -w systemctl reset-failed agentcapsule-oidc.service
+sudo nsenter -t "$L" -a -r -w systemctl restart agentcapsule-oidc.service
+```
+
+On a native installation, run the same `podman` and `systemctl` commands as
+root, without `nsenter`.
 
 ## Verify and load offline assets
 
@@ -258,12 +347,60 @@ checksum check deferred to the database migration. An incompatible service
 protocol or migration mode stops the plan.
 It closes admissions, waits for existing work, stops affected services,
 switches the installation symlink, applies the new binary's exact schema
-history, and sends an invocation. The worker retains the configured kernel,
-VMM and initrd paths of its existing guests. A failed migration leaves a
+history, gives the worker the release's guest ([below](#the-guest-after-an-update)),
+and sends an invocation. A failed migration leaves a
 named operation to resume. A restore uses the current authority and durable
 restore ID and retains destruction and revocation state. The service
 returns the observed result of the restore. The SQL database also holds the
 OIDC realm when both are on the managed cluster. [Recovery](recovery.md)
+
+### The guest after an update
+
+An agent boots the kernel and initrd pair it is pinned to. An agent of a
+template is pinned to its system image's pair. An agent without a system
+image, such as the installation's probe, boots the worker's default pair;
+its built-in harness release is that initrd. The worker keeps a verified
+copy of each pair and refuses another file under the same name. So an
+update never replaces the default pair.
+
+The `guest` phase runs after `configure`, with the worker and its helper
+stopped. It changes `/etc/agentcapsule/worker.json` as follows:
+
+- `firecracker` and `jailer` name the release's files under
+  `/opt/agentcapsule-releases/TAG`, with the SHA-256 of its `bundle.json`.
+  When a digest changes, the phase deletes the pinned copy
+  (`/var/lib/agentcapsule/vmm/bin/firecracker` or `jailer`); the helper
+  copies the new file at its start. A running VM keeps the copy in its jail.
+- When the release's kernel and initrd have the default pair's digests, the
+  default pair names the release's files. Otherwise the release's pair is
+  added to `system_images`. The worker copies and reports every pair at its
+  start.
+- The default pair and every pair offered before stay. Release directories
+  are never deleted.
+
+No agent changes its guest during the update. A VM running at the switch
+keeps its guest; a sleeping agent boots its own pair at its next start. To
+move agents to the release's guest, approve a system image with the
+release's pair, publish a template revision on it, and run
+`rollout start DEPLOYMENT --template NAME@N`. The rollout drains, stops and
+validates each agent with a boot, and keeps its volume. `agent release` and
+`agent resize` keep the agent's pair. For Pi, `host pi enable` names the
+release's pair in `pi-linux@TAG` ([Pi](pi.md#upgrade-two-existing-pi-agents)).
+
+A rollback runs the same phase after the switch, for the release it returns
+to. A binary rollback requires the same kernel, initrd, Firecracker and
+jailer in both releases, so the phase only renames the files. Without them,
+the rollback plan asks for a coordinated restoration.
+
+`host operation show host_ID` prints the record: `guest.before` and
+`guest.after` (`kernel`, `initrd`, `firecracker`, `jailer` and
+`system_images`, each with its path and SHA-256), and `guest.repinned`, the
+pinned copies deleted. Use the CLI of the release you update to: an older
+CLI runs an older helper, which has no `guest` phase. To finish an operation
+that an older CLI started and that failed, resume it with
+`host operation resume host_ID --refresh-helper` from the newer CLI. The
+`guest` phase then runs with the services stopped, and the `services` phase
+and the probe run again after it, even if the older helper had completed them.
 
 ### Back up on the host of a single-machine test installation
 
@@ -355,7 +492,11 @@ reports `binary_rollback_compatible: true` and `database_ledger_verified`.
 The active build must have an authenticated activation receipt. Both signed
 builds must identify the same platform state and authority compatibility epoch,
 server protocol, complete SQL history, host packages, OCI images, service
-definitions, guest kernel, initrd, VMM and jailer. The helper verifies each
+definitions, configuration files, guest kernel, initrd, VMM and jailer. The
+Pi catalog (`config/pi-catalog.json`) is the exception: each release's names
+that release and its packages, and no service reads it. After a rollback,
+`host pi enable` reads the catalog of the release rolled back to, with that
+release's CLI. The helper verifies each
 tag's signing identity and requires the same signing authority across the
 switch. For locally signed development builds, pass `--offline` and
 `--development-key` to the plan. Apply takes its operation ID.
@@ -411,6 +552,11 @@ CLI, an installation profile with backup repositories and a command that
 reboots only that instance. The report records the guest boot IDs during the
 interrupted installation and after the upgrade, the recovered checkpoints,
 the encrypted-volume checks and a fresh invocation on the restored agent.
+It checks the update's guest record and reports `guest_changed`. With
+`--rollback`, it ends with a rollback plan to the first build. The plan must
+be refused when the guest changed. Otherwise it is applied, or refused for
+another difference, and an applied rollback's guest record and invocation
+are checked.
 
 Run `agentcapsule host diagnose images` to compare the service containers with the active release's image inventory. The report names each service and its immutable image ID. With Docker's containerd image store, the helper exports the image by that ID to a temporary file and checks the OCI configuration digest inside it. The disk space is released after each image. The qualification checks this report after installation and again after the upgraded guest reboots.
 

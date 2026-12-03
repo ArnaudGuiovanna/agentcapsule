@@ -55,8 +55,11 @@ class BinaryRollbackTests(unittest.TestCase):
         self.state.mkdir()
         self.active = self.root / "active"
         self.releases = self.root / "releases"
+        self.etc = self.root / "etc"
+        self.etc.mkdir()
+        (self.root / "vmm").mkdir()
         self.api.update(STATE=self.state, ACTIVE=self.active, RELEASES=self.releases,
-                        OPERATIONS=self.state / "operations")
+                        OPERATIONS=self.state / "operations", ETC=self.etc, HELPER_BIN=self.root / "vmm")
         self.profile = self.api["normalize_profile"]({"api_name":"rollback.test"})
         self.api["save"](self.state / "profile.json", self.profile)
         self.ledger = [dict(version=1, name="baseline", sha256=digest(b"baseline"))]
@@ -72,18 +75,21 @@ class BinaryRollbackTests(unittest.TestCase):
                         smoke=lambda *_: self.calls.append("invocation"),
                         install_dependencies=lambda *_: self.fail("unexpected dependency installation"),
                         configure=lambda *_: self.fail("unexpected schema/authority initialization"),
+                        # The drain above is a stand-in: the guest phase finds no gate.
+                        suspend_services=lambda: None,
                         postgres_scalar=lambda *_: json.dumps(self.ledger))
 
     def keypair(self, key, pub):
         subprocess.run(["openssl","genpkey","-algorithm","ed25519","-out",key],check=True)
         subprocess.run(["openssl","pkey","-pubout","-in",key,"-out",pub],check=True)
 
-    def media(self, version, **changes):
+    def media(self, version, extra=None, **changes):
         assets = self.root / version
         assets.mkdir(exist_ok=True)
         files = {name: name.encode() for name in ("firecracker","jailer","vmlinux","product.initrd",
                                                   "host-packages.json","offline-images.json","agentcapsule-worker")}
         files["agentcapsule-api"] = version.encode()
+        files.update(extra or {})
         if hasattr(self, "binaries"):
             files["agentcapsule-admin"] = self.binaries[version].read_bytes()
             files["agentcapsule-api"] = self.apis[version].read_bytes()
@@ -108,12 +114,25 @@ class BinaryRollbackTests(unittest.TestCase):
                         "-out",assets/"SHA256SUMS.dev.sig"],check=True)
         return assets
 
-    def install_new(self):
-        path = self.media(NEW)
+    def install_new(self, extra=None):
+        path = self.media(NEW, extra)
         request = dict(action="install", version=NEW, offline=str(path), development_key=str(self.pub))
         dist = self.api["stage"](request)
         self.api["prepare_release"](self.releases / NEW, dist, NEW)
         self.api["activate_verified"](Path("original-install"), request, self.releases / NEW, dist)
+        # The worker's guest, as the installation wrote it.
+        self.guest_files = {"kernel": "vmlinux", "initrd": "product.initrd", "firecracker": "firecracker", "jailer": "jailer"}
+        self.api["save"](self.etc / "worker.json", {"root": str(self.root / "host"), **self.guest(NEW)})
+
+    def guest(self, version):
+        release = self.releases / version
+        return {name: {"path": str(release / file), "sha256": digest((release / file).read_bytes())}
+                for name, file in self.guest_files.items()}
+
+    def worker_guest(self):
+        cfg = self.api["read"](self.etc / "worker.json")
+        self.assertNotIn("system_images", cfg)
+        return {name: cfg[name] for name in self.guest_files}
 
     def plan(self, version=OLD, key=None, action="rollback"):
         args = [action, "plan", "--to", version, "--offline", str(self.root / version),
@@ -137,6 +156,10 @@ class BinaryRollbackTests(unittest.TestCase):
         self.assertEqual(result["state"], "succeeded")
         self.assertEqual((self.active / "agentcapsule-api").read_text(), OLD)
         self.assertFalse((self.state / "downloads" / OLD / self.api["DEBS"]).exists())
+        # The guest is the same (else the plan is refused): the worker names
+        # the files of the release it returns to.
+        self.assertEqual(self.worker_guest(), self.guest(OLD))
+        self.assertEqual(result["guest"]["before"]["initrd"], self.guest(NEW)["initrd"])
         self.assertEqual(self.apply(plan), result)
         self.assertEqual(self.calls, ["backup","drain","services","invocation"])
 
@@ -166,6 +189,27 @@ class BinaryRollbackTests(unittest.TestCase):
         pinned.unlink()
         with self.assertRaisesRegex(ValueError, "lacks a verified activation receipt"):
             self.plan()
+
+    def test_each_release_may_ship_its_own_pi_catalog(self):
+        # The release workflow puts config/pi-catalog.json in every bundle. It
+        # names its release and that release's packages, so it always
+        # differs; only host pi enable reads it, from the active release.
+        def catalog(version, digest_char):
+            return json.dumps({"schema": "agentcapsule.pi/v1", "release": version, "publisher_key": "key",
+                               "packages": {"pi-agent": "ghcr.io/x@sha256:" + digest_char * 64}}).encode()
+        self.install_new({"config/pi-catalog.json": catalog(NEW, "b"), "config/worker.json": b"{}"})
+        self.media(OLD, {"config/pi-catalog.json": catalog(OLD, "a"), "config/worker.json": b"{}"})
+        plan = self.plan()
+        self.assertTrue(plan["binary_rollback_compatible"])
+        result = self.apply(plan)
+        self.assertEqual(result["state"], "succeeded")
+        self.assertEqual(result["completed"], self.api["phases"]("rollback"))
+        self.assertEqual(json.loads((self.active / "config/pi-catalog.json").read_bytes())["release"], OLD)
+        # Any other configuration of the bundle must still be the same.
+        version = "v0.0.1-dev.20"
+        self.media(version, {"config/pi-catalog.json": catalog(version, "c"), "config/worker.json": b'{"other":1}'})
+        with self.assertRaisesRegex(ValueError, "dependencies.*Writes after"):
+            self.plan(version)
 
     def test_stale_plan_and_implicit_downgrade_refused(self):
         self.install_new()
@@ -204,10 +248,12 @@ class BinaryRollbackTests(unittest.TestCase):
         self.api.update(install_dependencies=lambda *_: None, configure=lambda *_: None)
         upgrade = self.plan(NEW, action="update")
         self.assertEqual(self.apply(upgrade, "update")["state"], "succeeded")
+        self.assertEqual(self.worker_guest(), self.guest(NEW))
         second = self.plan()
         self.assertNotEqual(first["operation_id"], second["operation_id"])
         self.assertEqual(self.apply(second)["state"], "succeeded")
         self.assertEqual(self.api["current"](), OLD)
+        self.assertEqual(self.worker_guest(), self.guest(OLD))
 
     def test_interrupted_switch_requires_its_owner_and_recovers(self):
         self.install_new()

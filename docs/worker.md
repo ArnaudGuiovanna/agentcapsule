@@ -373,6 +373,17 @@ activates no key. During a rotation, also provide all the keys needed for the
 contents still retained. Each pass purges at most
 `min(dispatch_batch * 4, 1000)` expired contents.
 
+**Files returned by agents** ([ADR 025](adr/025-produced-files.md)). The
+same pass purges, at most `min(dispatch_batch * 4, 1000)` at a time, the files
+nobody may read any more: 7 days after their invocation completed, with their
+result, as soon as their invocation ended without naming them, or with their
+agent. It then deletes the stored segments of purged files, at most 256
+(128 MiB) per pass: about 25 MiB/s with the shipped `poll_interval` of 5 s,
+more when notified work starts extra passes. A purged file counts against its
+organization's `max_produced_file_bytes` until its segments are gone, so the
+backlog stays within the organizations' quotas. A finished invocation's record
+waits for them.
+
 **Finished records** (since the v0.1.0 audit, P-04). Once its content is gone,
 a finished invocation, wake, sleep or request between agents, and what hangs on
 it (its mailbox entries, idempotency key, inbox items, closure, mandate and
@@ -385,7 +396,10 @@ a full batch. A record stays while something needs it:
   invocation; nor is one whose input is still held;
 - a delivery still queued, or a closure still fencing;
 - an audit event that names it (an invocation's replay, a request's
-  decision): it goes once the audit's retention removed the event;
+  decision, a share of a request's brief): it goes once the audit's
+  retention removed the event. The steps and the journal of a request kept
+  this way still go past the retention: they hold paths in clear
+  ([ADR 026](adr/026-request-visibility.md));
 - a restore's record of a loss, a rerun or a redelivery, or an owner's message
   bound to a request: these are permanent;
 - a corpus build or extension that ran it; for an invocation, a request it
@@ -699,23 +713,28 @@ Every key is optional; to change one, add to the configuration (every worker
 of a host the same):
 
 ```json
-"output_streams": {"coalesce_window": "150ms", "coalesce_bytes": 4096, "max_bytes": 2097152,
-                   "max_frames": 4096, "retention": "10m", "idle_timeout": "60s"}
+"output_streams": {"coalesce_window": "150ms", "coalesce_bytes": 4096, "max_bytes": 8388608,
+                   "max_frames": 32768, "retention": "10m", "idle_timeout": "60s"}
 ```
 
 | Key | Default | Bounds | Meaning |
 |---|---|---|---|
 | `coalesce_window` | `150ms` | 10 ms to 1 s | A chunk is committed this long after its oldest frame at the latest |
 | `coalesce_bytes` | 4096 | 512 to 65,536 | ... or once its frames reach this size; a larger frame is a chunk alone |
-| `max_bytes` | 2097152 (2 MiB) | 64 KiB to 16 MiB | Frames stored per attempt, in their encoded size; then the attempt is truncated |
-| `max_frames` | 4096 | 64 to 65,536 | Frames stored per attempt; then the attempt is truncated |
+| `max_bytes` | 8388608 (8 MiB) | 64 KiB to 16 MiB | Frames stored per attempt, in their encoded size; then the attempt is truncated |
+| `max_frames` | 32768 | 64 to 65,536 | Frames stored per attempt; then the attempt is truncated |
 | `retention` | `10m` | 1 min to 24 h | How long chunks are kept after the invocation's outcome |
 | `idle_timeout` | `60s` | 10 s to 300 s | A stream with no frame from the harness this long closes `idle` |
 
 A value out of its bounds, or an unknown key, refuses the configuration at
 start (`configuration_invalid`). Each output stream holds one of its VM's 16
 platform channel slots while it is open. PostgreSQL gains about seven commits
-a second per active stream. The metrics are
+a second per active stream. The defaults hold 27 minutes of uninterrupted text at
+capsule-adapter's pace of one frame every 50 ms, for agents that talk during
+tasks of up to an hour (before v0.1.22: 2 MiB and 4,096 frames, 204 s). The
+limits change how long a stream writes, not how fast: an attempt keeps at
+most 8 MiB of sealed chunks, about 11,000 at that pace, until 10 minutes after its
+outcome. The metrics are
 `agentcapsule_worker_streams_open`, `agentcapsule_worker_stream_frames_total`
 and `agentcapsule_worker_stream_first_delta_seconds`
 ([observability.md](observability.md)).
@@ -915,7 +934,10 @@ machine, the result follows what else runs. Counted at what idle VMs used,
 about 165 MiB each, the same host would have held about 30 on 2026-11-17:
 an upper bound for idle agents, not a setting. CPU is not in the rule: each VM may use its whole vCPU, and the benchmark does not
 load them. On another host, measure the available memory the same way
-before setting `max_active`.
+before setting `max_active`. `agentcapsule host capacity set --max-active N` applies this rule,
+with the vCPUs as well, for VMs of 2 vCPUs and 2,048 MiB by default (the
+tooled Pi agent), and changes the value of an existing installation
+([cli-host.md](cli-host.md#change-the-capacity-of-an-installation)).
 
 ## Limits and restart budgets
 

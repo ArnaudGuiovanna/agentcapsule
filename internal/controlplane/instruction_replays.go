@@ -170,7 +170,7 @@ func (c *AgentCatalog) ReplayInvocation(ctx context.Context, p Principal, id, ke
 		if _, err := replayDeadInstruction(ctx, tx, a, id, ttl, replayActor{principal: p.ID}, key); err != nil {
 			return 0, nil, err
 		}
-		v, err := scanInvocation(tx.QueryRow(ctx, invocationSelect+`WHERE o.id=$1`, id), true)
+		v, err := scanInvocation(tx.QueryRow(ctx, invocationSelect+`WHERE o.id=$1`, id), true, p.ID)
 		return 202, v, err
 	})
 	if err != nil {

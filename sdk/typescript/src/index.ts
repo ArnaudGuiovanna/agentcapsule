@@ -4,7 +4,7 @@
  * browser bundle never includes it.
  */
 export * from "./core/index.js";
-export { AgentCapsule, type AgentCapsuleOptions } from "./person/client.js";
+export { AgentCapsule, newConversationId, type AgentCapsuleOptions } from "./person/client.js";
 // The person client's other exports (src/person/*) follow.
 export type {
   ActivationWaitOptions,
@@ -12,9 +12,11 @@ export type {
   AppMutationControl,
   AppRequestControl,
   AttachmentFile,
+  InvocationFilter,
   InvocationWaitOptions,
   LinkOptions,
   ListOptions,
+  ManagedListOptions,
   PageOptions,
   UploadOptions,
 } from "./person/client.js";
@@ -34,3 +36,6 @@ export {
 } from "./person/follow.js";
 export type * from "./person/types.js";
 export * from "./oidc/index.js";
+// Requests between agents, as each side sees them (ADR 026).
+export { FINAL_REQUEST_STATES } from "./person/requests.js";
+export type * from "./person/requests.js";

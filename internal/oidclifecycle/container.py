@@ -9,6 +9,8 @@ NAME = "agentcapsule-oidc"
 UNIT = NAME + ".service"
 CID = Path("/var/lib/agentcapsule-oidc/container-id")
 PODMAN = "/usr/bin/podman"
+# Podman's database alone answers this listing; --size would read the layer.
+LIST = (PODMAN, "ps", "--all", "--no-trunc", "--filter", "name=^" + NAME + "$", "--format", "{{.ID}}")
 
 
 def run(*args, **kwargs):
@@ -37,7 +39,19 @@ def occupant():
     if result.returncode == 1:
         return None
     result.check_returncode()
-    ident = run(PODMAN, "container", "inspect", "--format", "{{.Id}}", NAME, capture_output=True).stdout.strip()
+    inspected = subprocess.run([PODMAN, "container", "inspect", "--format", "{{.Id}}", NAME],
+                               capture_output=True, text=True)
+    if inspected.returncode == 0:
+        ident = inspected.stdout.strip()
+    else:
+        # Podman writes the storage records of a --rm container without
+        # fsync. After an abrupt host stop its database can still hold the
+        # container while the layer is gone, and inspect fails. The same
+        # ownership proof then applies to the ID that the listing gives.
+        print("OIDC container storage unreadable, reading its ID from the container list", file=sys.stderr)
+        ident = run(*LIST, capture_output=True).stdout.strip()
+        if not ident:
+            return None
     if not re.fullmatch("[0-9a-f]{64}",ident):
         raise ValueError("invalid container ID")
     recorded = CID.read_text().strip() if CID.is_file() else ""

@@ -40,6 +40,13 @@ type Job struct {
 	Content []capsuleprotocol.ContentPart
 	Files   []string     // absolute paths of the received files, if any
 	Delta   func(string) // optional incremental invocation output
+	// Step takes the run's steps (ADR 026), if any: the steps descriptor of
+	// a command.
+	Step func(Step)
+	// Outputs is the run's new, empty directory for the files it returns
+	// (ADR 025); empty when the job returns none (a request from another
+	// agent).
+	Outputs string
 }
 
 // Output is what a run produced. Completed is false when the program failed.
@@ -67,6 +74,9 @@ type Engine struct {
 	// running is the job whose command runs now, if any. The A2A endpoint
 	// sends requests to other agents under its mandate, and only then.
 	running atomic.Pointer[runningJob]
+	// workspace is the directory a request's journal covers (ADR 026); the
+	// home when empty.
+	workspace string
 }
 
 // runningJob is what the A2A endpoint needs of the job that runs now.
@@ -120,6 +130,18 @@ CREATE TABLE IF NOT EXISTS adapter_work(
  attempts INTEGER NOT NULL DEFAULT 0,
  next_ns INTEGER NOT NULL DEFAULT 0,
  reason TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS adapter_files(
+ work TEXT NOT NULL,
+ seq INTEGER NOT NULL,
+ position INTEGER NOT NULL,
+ name TEXT NOT NULL,
+ size INTEGER NOT NULL,
+ sha256 TEXT NOT NULL,
+ state TEXT NOT NULL CHECK(state IN ('pending','sent','skipped')),
+ file_id TEXT NOT NULL DEFAULT '',
+ reason TEXT NOT NULL DEFAULT '',
+ PRIMARY KEY(work,seq)
 );`
 
 type input struct {
@@ -326,14 +348,24 @@ func (h *Engine) Step(ctx context.Context) (bool, error) {
 		return err
 	})
 	if errors.Is(err, harnessstore.ErrFenced) {
+		if kind == "invocation" {
+			_ = os.RemoveAll(h.outputsDir(target))
+		}
 		return true, h.finish(ctx, id, "local_revocation")
 	}
 	if err != nil {
 		return false, err
 	}
+	// end stops the work; the files of its run go with it.
+	end := func(reason string) error {
+		if kind == "invocation" {
+			_ = os.RemoveAll(h.outputsDir(target))
+		}
+		return h.finish(ctx, id, reason)
+	}
 	if !completed.Valid {
 		h.running.Store(&runningJob{work: id, subjects: subjects, mandate: in.Mandate})
-		out, err := h.execute(ctx, kind, target, in)
+		out, produced, err := h.execute(ctx, kind, target, in)
 		h.running.Store(nil)
 		if ctx.Err() != nil {
 			// Stopping (sleep, shutdown): the interrupted run is not an
@@ -353,21 +385,47 @@ func (h *Engine) Step(ctx context.Context) (bool, error) {
 			}
 		}
 		err = h.store.Local(ctx, subjects, func(tx harnessstore.SQL) error {
-			if _, err := tx.ExecContext(ctx, `UPDATE adapter_work SET completed=?,output=? WHERE id=? AND state='pending'`, completed.Bool, output.String, id); err != nil {
+			tag, err := tx.ExecContext(ctx, `UPDATE adapter_work SET completed=?,output=? WHERE id=? AND state='pending'`, completed.Bool, output.String, id)
+			if err != nil {
+				return err
+			}
+			// The run's files are recorded with its output: a restart sends
+			// them, and never runs the command again.
+			if n, err := tag.RowsAffected(); err != nil || n != 1 {
+				return err
+			}
+			if err = recordOutputs(ctx, tx, id, produced); err != nil {
 				return err
 			}
 			if structured == nil {
 				return nil
 			}
-			_, err := tx.ExecContext(ctx, `INSERT INTO adapter_outputs(id,content) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET content=excluded.content`, id, structured)
+			_, err = tx.ExecContext(ctx, `INSERT INTO adapter_outputs(id,content) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET content=excluded.content`, id, structured)
 			return err
 		})
 		if errors.Is(err, harnessstore.ErrFenced) {
-			return true, h.finish(ctx, id, "local_revocation")
+			return true, end("local_revocation")
 		}
 		if err != nil {
 			return false, err
 		}
+	}
+	var files []string
+	var note string
+	if kind == "invocation" && completed.Bool {
+		entries, err := h.sendOutputs(ctx, subjects, id, target)
+		var ended errOutputsEnded
+		switch {
+		case errors.As(err, &ended):
+			return true, end(ended.code)
+		case errors.Is(err, harnessstore.ErrFenced):
+			return true, end("local_revocation")
+		case err != nil && ctx.Err() != nil:
+			return true, ctx.Err()
+		case err != nil:
+			return true, nil // sent again later, from where the platform stopped
+		}
+		files, note = sentFiles(entries), outputsNote(entries)
 	}
 	callCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
@@ -377,8 +435,9 @@ func (h *Engine) Step(ctx context.Context) (bool, error) {
 	} else if structured != nil {
 		content = structured
 	}
+	content = withNote(content, output.String, note)
 	if kind == "invocation" {
-		done := capsuleprotocol.InvocationCompletion{OperationID: target, Outcome: "completed", Content: content}
+		done := capsuleprotocol.InvocationCompletion{OperationID: target, Outcome: "completed", Content: content, Files: files}
 		if !completed.Bool {
 			done = capsuleprotocol.InvocationCompletion{OperationID: target, Outcome: "failed"}
 		}
@@ -397,16 +456,16 @@ func (h *Engine) Step(ctx context.Context) (bool, error) {
 		if errors.As(err, &remote) {
 			switch remote.Code {
 			case "not_found", "mandate", "expired", "invalid", "conflict":
-				return true, h.finish(ctx, id, remote.Code)
+				return true, end(remote.Code)
 			case "transition":
 				if kind == "invocation" { // canceled, or already ended
-					return true, h.finish(ctx, id, remote.Code)
+					return true, end(remote.Code)
 				}
 			}
 		}
 		return true, nil // retried later with the same key
 	}
-	return true, h.finish(ctx, id, "")
+	return true, end("")
 }
 
 // structuredOutput is the recorded answer with its JSON parts, or nil when
@@ -437,9 +496,37 @@ func (h *Engine) structuredOutput(ctx context.Context, id, kind string) ([]capsu
 }
 
 // execute fetches the job's files, runs the command once and removes the files.
-// An error means the files could not be read yet.
-func (h *Engine) execute(ctx context.Context, kind, target string, in input) (Output, error) {
+// An invocation's run gets a new outputs directory; after a successful run,
+// its files are collected (ADR 025). An error means the files could not be
+// read yet, or the outputs directory could not be made.
+func (h *Engine) execute(ctx context.Context, kind, target string, in input) (Output, []producedEntry, error) {
 	job := Job{Kind: kind, ID: target, Text: in.Text, Content: in.Content}
+	if kind == "invocation" {
+		job.Outputs = h.outputsDir(target)
+		if err := freshOutputs(job.Outputs); err != nil {
+			return Output{}, nil, err
+		}
+	}
+	out, err := h.run1(ctx, job, in)
+	if err != nil || job.Outputs == "" {
+		return out, nil, err
+	}
+	if !out.Completed || ctx.Err() != nil {
+		_ = os.RemoveAll(job.Outputs)
+		return out, nil, nil
+	}
+	// The run is over: a directory that cannot be read returns no file, and
+	// the answer says so, rather than running the command again.
+	entries, err := collectOutputs(job.Outputs)
+	if err != nil {
+		entries = []producedEntry{{position: -1, name: "outputs directory", state: "skipped", reason: skipUnreadable}}
+	}
+	return out, entries, nil
+}
+
+// run1 runs the command once for job, with its attached files.
+func (h *Engine) run1(ctx context.Context, job Job, in input) (Output, error) {
+	kind, target := job.Kind, job.ID
 	if len(in.Attachments) > 0 {
 		dir := filepath.Join(h.home, ".agentcapsule", "files", safeName(target, "job"))
 		if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -472,44 +559,22 @@ func (h *Engine) execute(ctx context.Context, kind, target string, in input) (Ou
 			job.Content = append(job.Content[:len(job.Content):len(job.Content)], capsuleprotocol.ContentPart{Type: "text", Text: files})
 		}
 	}
-	opener, ok := h.platform.(interface {
-		OpenOutputStream(context.Context, string) (*capsuleprotocol.OutputStreamWriter, error)
-	})
-	if !ok || kind != "invocation" {
+	if kind == "request" {
+		return h.runRequest(ctx, target, job), nil
+	}
+	streams, ok := h.platform.(outputStreams)
+	if !ok {
 		return h.run(ctx, job), nil
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	var stream *capsuleprotocol.OutputStreamWriter
-	var once sync.Once
-	job.Delta = func(text string) {
-		if text == "" {
-			return
-		}
-		once.Do(func() {
-			stream, _ = opener.OpenOutputStream(ctx, target)
-			if stream != nil {
-				go func(w *capsuleprotocol.OutputStreamWriter) {
-					select {
-					case <-w.Canceled():
-						cancel()
-					case <-ctx.Done():
-					}
-				}(stream)
-			}
-		})
-		if stream != nil && stream.Delta(text) != nil {
-			stream.Abort()
-			stream = nil
-		}
-	}
+	live := startLiveOutput(ctx, streams, target, cancel)
+	job.Delta = live.write
+	job.Step = live.step
 	result := h.run(ctx, job)
-	if stream != nil {
-		closeCtx, stop := context.WithTimeout(ctx, 15*time.Second)
-		_, _ = stream.Close(closeCtx)
-		stop()
-		stream.Abort()
-	}
+	closeCtx, stop := context.WithTimeout(ctx, 15*time.Second)
+	live.close(closeCtx)
+	stop()
 	return result, nil
 }
 
@@ -534,13 +599,17 @@ func safeName(name, fallback string) string {
 	return s
 }
 
+// finish ends a work; the record of its run's files goes with it.
 func (h *Engine) finish(ctx context.Context, id, reason string) error {
 	err := h.store.Local(ctx, []string{"agent/" + h.agent}, func(tx harnessstore.SQL) error {
 		state := "done"
 		if reason != "" {
 			state = "stopped"
 		}
-		_, err := tx.ExecContext(ctx, `UPDATE adapter_work SET state=?,reason=? WHERE id=? AND state='pending'`, state, reason, id)
+		if _, err := tx.ExecContext(ctx, `UPDATE adapter_work SET state=?,reason=? WHERE id=? AND state='pending'`, state, reason, id); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, `DELETE FROM adapter_files WHERE work=?`, id)
 		return err
 	})
 	if errors.Is(err, harnessstore.ErrFenced) {
@@ -553,6 +622,9 @@ func (h *Engine) finish(ctx context.Context, id, reason string) error {
 // that a delivery's handler holds past its busy timeout is waited out: the
 // job is tried again at the next tick.
 func (h *Engine) Run(ctx context.Context) error {
+	if err := h.sweepOutputs(ctx); err != nil && !harnessstore.Busy(err) && !errors.Is(err, harnessstore.ErrFenced) {
+		return err
+	}
 	ticker := time.NewTicker(250 * time.Millisecond)
 	defer ticker.Stop()
 	for {

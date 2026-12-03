@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
-import { AgentCapsuleError, MANAGER_SCOPE, OidcClient, PERSON_SCOPES, parseAppConnection } from "@agentcapsule/sdk";
+import { AgentCapsuleError, MANAGER_AREA_SCOPES, MANAGER_SCOPE, OidcClient, PERSON_SCOPES, parseAppConnection } from "@agentcapsule/sdk";
 
 const hex = (c: string) => c.repeat(32);
 
@@ -69,7 +69,7 @@ describe("app connection", () => {
     const schema = JSON.parse(readFileSync(new URL("../../../../docs/api/app-connection.schema.json", import.meta.url), "utf8"));
     const connection = schema.$defs.connection;
     // Every scope the CLI may hand over is one the SDK knows.
-    assert.deepEqual([...connection.properties.scopes.items.enum].sort(), [...PERSON_SCOPES, MANAGER_SCOPE].sort());
+    assert.deepEqual([...connection.properties.scopes.items.enum].sort(), [...PERSON_SCOPES, MANAGER_SCOPE, ...MANAGER_AREA_SCOPES].sort());
     // A file shaped like TestApplicationConnectionMatchesItsPublishedSchema's output (cmd/agentcapsule).
     const file = {
       version: 1,
@@ -85,7 +85,7 @@ describe("app connection", () => {
     for (const field of Object.keys(file.data)) assert.ok(field in connection.properties, `the schema has no ${field}`);
     const parsed = parseAppConnection(JSON.stringify(file));
     assert.equal(parsed.clientId, "monapp");
-    assert.deepEqual(parsed.scopes, [...PERSON_SCOPES, MANAGER_SCOPE]);
+    assert.deepEqual(parsed.scopes, [...PERSON_SCOPES, MANAGER_SCOPE, ...MANAGER_AREA_SCOPES]);
     assert.deepEqual(parsed.policies, [{ id: `pol_${hex("1")}`, allowedTeams: [{ id: `team_${hex("2")}` }], managerIds: [`prn_${hex("3")}`] }]);
     // Without policies (an API before v0.1.19), each policy ID stands alone.
     const older = parseAppConnection({ ...file, data: { ...file.data, policies: undefined } });

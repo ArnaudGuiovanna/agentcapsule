@@ -293,7 +293,7 @@ gap, a regression, an unknown field or type, a second `open` or a frame over
 | `reset` | a rerun or a replay started a newer attempt, or `open` named an old one | no, for that attempt |
 | `revoked` | the caller is no longer the agent's current boot | no |
 | `invalid` | a malformed frame, a gap in `seq` | — |
-| `truncated` | the attempt stored 2 MiB or 4,096 frames: nothing more is stored for it | no |
+| `truncated` | the attempt stored 8 MiB or 32,768 frames (the worker's `output_streams` defaults): nothing more is stored for it | no |
 | `idle` | no frame from the harness for 60 seconds | yes |
 | `unavailable` | the worker stops, or PostgreSQL failed | yes |
 
@@ -328,6 +328,89 @@ not working, answered at delivery, canceled), `expired` (409), `unavailable`
   `OutputStreamWriter`: `Delta`, `Step`, `Close` (sends `close`, waits for
   `closed`), `Acked`, `Canceled`, `Done` and `Reason`;
   `ReopenOutputStream(ctx, operationID, attempt)` opens again.
+
+### Files returned with an invocation (`POST /v1/invocations/files`)
+
+A harness that answered `working` may return files with its outcome, up to
+1 GiB each ([ADR 025](../adr/025-produced-files.md)). It declares each file,
+sends it in segments, then names the stored files in its completion. No
+capability is needed.
+
+```json
+POST /v1/invocations/files          {"produced_file":{"operation_id":"op_…","position":0,"name":"report.pdf","size":1200000,"sha256":"…"}}
+                                    → {"produced":{"file_id":"file_…","segments":3,"received":0,"state":"uploading"}}
+POST /v1/invocations/files/segment  {"produced_segment":{"file_id":"file_…","index":0,"data":"<base64>"}}
+                                    → {"produced":{"file_id":"file_…","segments":3,"received":1,"state":"uploading"}}
+POST /v1/invocations/complete       {"completion":{"operation_id":"op_…","outcome":"completed","content":[…],"files":["file_…"]}}
+```
+
+- **Limits.** A file is 1 byte to 1 GiB, at position 0 to 19 of the run's
+  list, with a name of 1 to 200 bytes of UTF-8 without `/`, `\` or control
+  characters; at most 2 GiB per invocation. Every segment holds 512 KiB but
+  the last. The platform chooses the media type from the name's extension.
+- **Order.** Segments go in order, one call at a time. A segment the host
+  holds already is acknowledged again unchanged; one past `received` is
+  `invalid`. Declaring the same file again (same position, name, size and
+  digest) finds it and says where it stands: after a lost answer or a
+  restart, the harness resumes from `received`. Another file at that
+  position is `conflict`.
+- **Integrity.** At the last segment the host compares the SHA-256 of what
+  it stored with the declared one; a difference refuses the file
+  (`conflict`) and purges it.
+- **When.** Only the invocation's agent, from its current boot, while the
+  invocation works on the same attempt and before its due time; otherwise
+  `transition`, `expired` or `not_found`, as for a completion. Past the
+  organization's storage for returned files: `quota_exceeded` (429).
+- **The outcome.** `files` names at most 20 stored files, only with
+  `completed`. They become readable by the requester alone, under the
+  result's rule; every other file of the invocation is purged. A named file
+  that is not stored refuses the completion (`invalid`). A `failed` outcome
+  purges them all.
+- **The bridge.** capsule-init checks each declaration, segment and
+  completion before it forwards it, as for every other route. An older
+  capsule-init or worker answers `not_found` to the two routes.
+- **Go.** `PlatformClient.DeclareProducedFile` and `WriteProducedSegment`;
+  `capsule-adapter` uses them for the files a command leaves in
+  `AGENTCAPSULE_OUTPUTS_DIR` ([adapter.md](../adapter.md#what-the-agent-sees)).
+
+### A request's brief and activity (`POST /v1/agent-requests/{id}/activity`)
+
+Since v0.1.22 ([ADR 026](../adr/026-request-visibility.md)). A submission
+(`/v1/agent-requests`) may carry `brief`: the requesting agent's summary for
+a person, 1 to 500 characters of text without control characters other than
+the line feed. It is stored inside the request's encrypted content; the
+recipient agent does not receive it.
+
+The recipient's harness reports its work on a request delivered to it: a
+batch of steps, or the journal of its workspace. No capability is needed.
+
+```json
+POST /v1/agent-requests/arq_…/activity  {"request_id":"arq_…","activity":{"steps":[
+  {"run":1,"seq":1,"call":1,"tool":"write","phase":"start","path":"reports/q3.md"},
+  {"run":1,"seq":2,"call":1,"tool":"write","phase":"end","status":"ok","duration_ms":7,"path":"reports/q3.md"}]}}
+POST /v1/agent-requests/arq_…/activity  {"request_id":"arq_…","activity":{"journal":{"run":1,"outcome":"completed",
+  "created":1,"modified":0,"deleted":0,"complete":true,"changes":[{"change":"created","path":"reports/q3.md","size_bytes":2048}]}}}
+```
+
+- **Form.** One call holds 1 to 50 steps or one journal, never both. A
+  step's `tool` is one of `read`, `write`, `edit`, `bash`, `grep`, `find`,
+  `ls`, `agent_discover`, `agent_ask`, `agent_request_status`, `other`; only
+  `read`, `write` and `edit` carry a `path`, relative, without `.` or `..`
+  components or control characters, at most 256 bytes. A journal lists at
+  most 200 changes, sorted by path, each path once. Anything else is
+  `invalid`, before the call reaches the host.
+- **When.** Only the request's recipient, from its current boot, while the
+  request is `DELIVERING`, `PROCESSING` or `REPLIED` and not closing;
+  otherwise `not_found` or `transition`.
+- **Idempotent.** A step is stored once per `run` and `seq`; a journal
+  replaces one of an earlier or the same run. Past 1,000 steps a request
+  takes no more, and its activity says so.
+- **The bridge.** An older capsule-init refuses the `brief` field and the
+  `activity` field as `invalid`; an older worker answers the activity call
+  `not_found`. capsule-adapter then sends the submission again without the
+  brief, and stops reporting for the run.
+- **Go.** `PlatformClient.ReportRequestActivity`; capsule-adapter reports a
+  command's steps and the journal ([adapter.md](../adapter.md#steps-and-journal)).
 
 ## Rebuilding and switching images
 

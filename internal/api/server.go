@@ -95,6 +95,7 @@ func NewForHost(store *controlplane.Store, accounts *controlplane.Accounts, host
 	s.handle("/v1/agents/{id}/messages", s.instruct)
 	s.handle("/v1/operations/{id}/result", s.instructionResult)
 	s.handle("/v1/agents/{id}/invocations", s.invocations)
+	s.handle("/v1/agents/{id}/conversations", s.conversations)
 	s.handle("/v1/invocations/{id}", s.invocation)
 	s.handle("/v1/queue", s.queue)
 	s.handle("/v1/queue/limits", s.queueLimits)
@@ -112,11 +113,20 @@ func NewForHost(store *controlplane.Store, accounts *controlplane.Accounts, host
 	s.handle("/v1/agents/{id}/held-requests", s.heldRequests)
 	s.handle("/v1/agents/{id}/held-requests/{request_id}/accept", s.acceptHeldRequest)
 	s.handle("/v1/agents/{id}/held-requests/{request_id}/decline", s.declineHeldRequest)
+	s.handle("/v1/agents/{id}/received-requests", s.receivedRequests)
+	s.handle("/v1/agents/{id}/received-requests/{request_id}/activity", s.receivedRequestActivity)
+	s.handle("/v1/sent-requests", s.sentRequests)
+	s.handle("/v1/sent-requests/{id}", s.sentRequest)
+	s.handle("/v1/sent-requests/{id}/activity", s.sentRequestActivity)
+	s.handle("/v1/sent-requests/{id}/share-brief", s.shareRequestBrief)
+	s.handle("/v1/invocations/{id}/share-request-briefs", s.shareInvocationBriefs)
 	s.handle("/v1/agents/{id}/attachments", s.attachments)
 	s.handle("/v1/attachments/{id}", s.attachment)
 	s.handle("/v1/agents/{id}/capabilities", s.agentCapabilities)
 	s.handle("/v1/attachments/{id}/link", s.attachmentLink)
 	s.handle("/v1/invocations/{id}/result/link", s.resultLink)
+	s.handle("/v1/invocations/{id}/files", s.invocationFiles)
+	s.handle("/v1/invocations/{id}/files/{file_id}/link", s.producedFileLink)
 	s.handle("/v1/downloads/{token}", s.downloadLink)
 	s.handle("/v1/me/messaging-settings", s.messagingSettings)
 	s.handle("/v1/me/inbox", s.inbox)
@@ -263,6 +273,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	timeout := 10 * time.Second
 	if r.Method == "GET" && isEventRoute(route) {
 		timeout = eventLifetime
+	}
+	if (r.Method == "GET" || r.Method == "HEAD") && route == downloadRoute {
+		// A produced file streams for as long as a download may last; the
+		// other links open within downloadOpenTimeout (downloads.go).
+		timeout = producedDownloadLifetime
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()

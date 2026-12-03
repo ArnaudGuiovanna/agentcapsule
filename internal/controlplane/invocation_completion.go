@@ -23,6 +23,11 @@ import (
 const (
 	MinWorkTimeout = time.Minute
 	MaxWorkTimeout = 24 * time.Hour
+	// DefaultWorkTimeout applies when the request names none. It outlasts
+	// capsule-adapter's default bound of one run (one hour, the longest a
+	// tooled Pi task runs) by 30 minutes: the time to return up to 2 GiB of
+	// produced files in 512 KiB segments and post the outcome (ADR 025).
+	DefaultWorkTimeout = 90 * time.Minute
 )
 
 // workingFilter selects instructions waiting for their agent's outcome.
@@ -58,11 +63,12 @@ func (t *Transit) CompleteInvocationFromVM(ctx context.Context, caller VMCaller,
 	var working, due bool
 	var oldKey *string
 	var oldHash []byte
+	var attempt int
 	err = tx.QueryRow(ctx, `SELECT o.status,coalesce(o.owner_user_id,o.requested_by_principal_id,''),i.working_since IS NOT NULL,
-            coalesce(i.result_due_at<=clock_timestamp(),false),i.completion_key,i.completion_hash
+            coalesce(i.result_due_at<=clock_timestamp(),false),i.completion_key,i.completion_hash,i.attempt
         FROM owner_instructions i JOIN platform_operations o ON o.id=i.operation_id
         WHERE i.operation_id=$1 AND o.agent_id=$2 AND o.kind='instruction' FOR UPDATE OF i,o`, in.OperationID, caller.AgentID).
-		Scan(&status, &requester, &working, &due, &oldKey, &oldHash)
+		Scan(&status, &requester, &working, &due, &oldKey, &oldHash, &attempt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return out, ErrNotFound
 	}
@@ -86,6 +92,11 @@ func (t *Transit) CompleteInvocationFromVM(ctx context.Context, caller VMCaller,
 		return wire.CompletionReceipt{}, ErrTransition // canceled
 	case due:
 		return wire.CompletionReceipt{}, ErrExpired
+	}
+	// The files it names become readable; every other file of the
+	// invocation goes (ADR 025).
+	if err = settleProducedFiles(ctx, tx, in.OperationID, attempt, in); err != nil {
+		return wire.CompletionReceipt{}, err
 	}
 	if in.Outcome == "completed" {
 		result, err := json.Marshal(wire.OwnerMessage{Content: in.Content})
