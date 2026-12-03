@@ -44,7 +44,7 @@ services:
       - directory-data:/directory-data
 
   oasf:
-    image: ghcr.io/arnaudguiovanna/agentcapsule/runtime:oasf-2.0.0-20261125@sha256:91a61dee7872c93c946b8d61741bf209d45a48378b6b2c59340117cb3d01cdfa
+    image: ghcr.io/arnaudguiovanna/agentcapsule/runtime:oasf-2.0.0-20261203@sha256:8be3e05c129f3b3f7169f8093e3723b922e5bf53863d2a9b30a7ed0b41405b7d
     <<: *hardening
     environment:
       SCHEMA_EXTENSION: ""
@@ -81,7 +81,7 @@ services:
       start_interval: 2s
 
   directory-edge:
-    image: ghcr.io/arnaudguiovanna/agentcapsule/runtime:haproxy-3.2-20261125@sha256:184496b2b57c6763926106f7ad85b1ac6357d47273c3f7471106189cf090f768
+    image: ghcr.io/arnaudguiovanna/agentcapsule/runtime:haproxy-3.2-20261203@sha256:d65a80bbce9954d51896703abdb617fb0b8dca0a087d79361429e29fc48c4fde
     <<: *hardening
     volumes:
       - ./haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro

@@ -70,9 +70,9 @@
   },
   "services": {
     "init": "ghcr.io/agntcy/oasf-schema:1.1.0@sha256:01df69976950fc321ebab2b6af069466f9524d88cfa9d5d16edac5bfc43f6294",
-    "oasf": "ghcr.io/arnaudguiovanna/agentcapsule/runtime:oasf-2.0.0-20261125@sha256:91a61dee7872c93c946b8d61741bf209d45a48378b6b2c59340117cb3d01cdfa",
+    "oasf": "ghcr.io/arnaudguiovanna/agentcapsule/runtime:oasf-2.0.0-20261203@sha256:8be3e05c129f3b3f7169f8093e3723b922e5bf53863d2a9b30a7ed0b41405b7d",
     "directory": "ghcr.io/agntcy/dir-apiserver:v1.9.1@sha256:b42c7e47692e8ce5d154660e1b153e834033371740bbed95504a6498198ab386",
-    "directory-edge": "ghcr.io/arnaudguiovanna/agentcapsule/runtime:haproxy-3.2-20261125@sha256:184496b2b57c6763926106f7ad85b1ac6357d47273c3f7471106189cf090f768",
+    "directory-edge": "ghcr.io/arnaudguiovanna/agentcapsule/runtime:haproxy-3.2-20261203@sha256:d65a80bbce9954d51896703abdb617fb0b8dca0a087d79361429e29fc48c4fde",
     "slim": "ghcr.io/agntcy/slim:3.4.6@sha256:54fde7ce0ef8efa6a61fee47996e941e87acb4e62284e5d9c00eb761295619b7"
   },
   "int01_complete": true,

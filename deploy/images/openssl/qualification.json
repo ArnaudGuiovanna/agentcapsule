@@ -14,40 +14,40 @@
         "path": "usr/bin/openssl",
         "sha256": "8300c4cbc3d355d25fb0687497239cff8105139dacfa848be1f3e40958e282ec",
         "purl": "pkg:apk/alpine/openssl@3.5.9-r20261121?arch=x86_64&distro=alpine-3.23.7",
-        "apk_sha256": "a036bea43bab5c727f9815aa04b0c19187aa4d30bfba2168eb4b71674fcbf2de"
+        "apk_sha256": "fb802f825103abcf091b169d4bae5e43fd3dfd9139326e2e49ba2190ff1261ba"
       },
       "libcrypto3": {
         "path": "usr/lib/libcrypto.so.3",
-        "sha256": "cc165f959f754526940b91ffe7f18a5a4b9075715f6afbe8d87e8160a413b519",
+        "sha256": "9adeb0c375cf1ec5d3f377a3962b820f6139f1e29b5d13327f5b95ac75dc9d6e",
         "purl": "pkg:apk/alpine/libcrypto3@3.5.9-r20261121?arch=x86_64&distro=alpine-3.23.7&upstream=openssl",
-        "apk_sha256": "c57f70312faa6adf59706004f1dfda42b2911d238dcaf7386341d490cc8abf90"
+        "apk_sha256": "b202aa72a8cc9539485f35d19b88c40da9e2037b0f6b03d623acf62d412c3c3b"
       },
       "libssl3": {
         "path": "usr/lib/libssl.so.3",
         "sha256": "c32b2669f2c0875158f327714f0654fa5a4e9c01a3dd887620c73a40053ff9bb",
         "purl": "pkg:apk/alpine/libssl3@3.5.9-r20261121?arch=x86_64&distro=alpine-3.23.7&upstream=openssl",
-        "apk_sha256": "d9bbc3def51134e729fc85bebebf1346e0a1d590968adbfd3941f4b1bb35c9a0"
+        "apk_sha256": "8ed50e4d0d85b5ec90a242cae1cea408ec32fed13fff99244f85bbdff873e54f"
       }
     },
     "alpine-3.24": {
       "libcrypto3": {
         "path": "usr/lib/libcrypto.so.3",
-        "sha256": "96e888f02ae1cdea8377d527007b519731594f5d897588efcb85b9b9792066dc",
+        "sha256": "82d5734c1bff681f54a1b5c03a5dc56df4aa8c08a9e1fa9cd0b478459da9fac6",
         "purl": "pkg:apk/alpine/libcrypto3@3.5.9-r20261121?arch=x86_64&distro=alpine-3.24.4&upstream=openssl",
-        "apk_sha256": "c2b05809f655813e186dca3e20eddcfdb5ee550aebd21eed675825c79202c1c9"
+        "apk_sha256": "5ee8c339e3cc16470840dfae4d3d2c04132acc1f87283417f26f06dc1ed18184"
       },
       "libssl3": {
         "path": "usr/lib/libssl.so.3",
         "sha256": "77ebabad3612913575dd144982df4750fc9142f12b989bfba91daee97a8694f4",
         "purl": "pkg:apk/alpine/libssl3@3.5.9-r20261121?arch=x86_64&distro=alpine-3.24.4&upstream=openssl",
-        "apk_sha256": "fdb7dc7b05e3180320769cd9dd8aecadd4673d7c165a392d54f3f0fb27839735"
+        "apk_sha256": "99d6bed1e6da19b434a52973f5070c20e2d78d1ff77326031a537ed7d89465c3"
       }
     }
   },
   "registry_images": {
-    "ghcr.io/arnaudguiovanna/agentcapsule/runtime:python-3.13-20261125@sha256:c6211d5110e5afb9b1282a13d9cc429a16c65b2e4a6f4dd1237be17f46d4bf82": "alpine-3.24",
-    "ghcr.io/arnaudguiovanna/agentcapsule/runtime:haproxy-3.2-20261125@sha256:184496b2b57c6763926106f7ad85b1ac6357d47273c3f7471106189cf090f768": "alpine-3.24",
-    "ghcr.io/arnaudguiovanna/agentcapsule/runtime:oasf-2.0.0-20261125@sha256:91a61dee7872c93c946b8d61741bf209d45a48378b6b2c59340117cb3d01cdfa": "alpine-3.23"
+    "ghcr.io/arnaudguiovanna/agentcapsule/runtime:python-3.13-20261203@sha256:e7d81ee4e7a69fc59e3c7a2292904855e6f366472f94f3302f666844285051f1": "alpine-3.24",
+    "ghcr.io/arnaudguiovanna/agentcapsule/runtime:haproxy-3.2-20261203@sha256:d65a80bbce9954d51896703abdb617fb0b8dca0a087d79361429e29fc48c4fde": "alpine-3.24",
+    "ghcr.io/arnaudguiovanna/agentcapsule/runtime:oasf-2.0.0-20261203@sha256:8be3e05c129f3b3f7169f8093e3723b922e5bf53863d2a9b30a7ed0b41405b7d": "alpine-3.23"
   },
   "harness_sboms": {
     "harness-python-echo-1.0.0.spdx.json": "alpine-3.24",
