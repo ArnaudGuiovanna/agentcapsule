@@ -1,5 +1,11 @@
 {
   "build_source_archive_sha256": "93de55a1897cd57183b511402f2f85cc8c81ae9d1a802dd09e5236aa332556ca",
+  "host_compatibility": {
+    "commit": "7fc3dc61235c6901279c2596e9a57955a16250bf",
+    "path": ".dagger/main.go",
+    "qualified_sha256": "bb18346a9afc02b6e62209e27726a18b46086dad180a21fd322001bb5f7f7051",
+    "tested_sha256": "53a6442ca1dcef2b580d44493fb8349a697fbdd559c25dac1413291563641296"
+  },
   "host_qualification_sha256": "8f0df104f29198ae536f29705d435414783643287cc354adfc3972bff315d277",
   "packages": {
     "agentcapsule-corpus-builder": {

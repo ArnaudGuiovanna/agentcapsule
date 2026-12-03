@@ -336,14 +336,15 @@ public key, the two verified ext4 digests, the source fingerprints, and the
 qualification receipt digests. Remove the previous `host_compatibility` entry
 when replacing the base with disks built from the current checkout.
 
-The recorded November 2026 qualification used disks from `v0.1.6-dev.1`
-with host commit `8a8702e82383ab5d3df63f68ab97443185ce24c1`. That host
-revision fixes permissions for the worker's sandbox inspector. The corpus
-guest invokes `/opt/corpus-builder/corpus-guest-tool` for scanning and
-packaging. The changed helper runs only when invoked as `agentcapsule-sandbox`.
-The lock records the precise qualified and tested hashes of
-`internal/sandbox/helper_linux.go` and checks all remaining source inputs
-against the original build.
+The recorded December 2026 qualification used disks from `v0.1.22-dev.1`,
+built at commit `84424c59180601c1fb679d5a7bc0ba7a1db11edc` and qualified on
+KVM on 3 December 2026. After it, `.dagger/main.go` changed in one line: the
+pinned `runtime:python-3.13` image, rebuilt with Alpine's fixed busybox, which
+only the python-echo reference harness uses. The Pi and corpus builder disks
+are not built from it. The lock records the precise qualified and tested hashes
+of `.dagger/main.go` (`host_compatibility`, commit
+`7fc3dc61235c6901279c2596e9a57955a16250bf`) and checks all remaining source
+inputs against the original build.
 
 ## GitHub Actions
 
