@@ -339,7 +339,7 @@ Not reproducible yet, and why:
    published release in step 4.
 
    ```bash
-   tag=v0.1.24  # use the version the maintainer requested
+   tag=v0.1.25  # use the version the maintainer requested
    git ls-remote --tags origin "refs/tags/$tag"
    gh run list --workflow release.yml --event push --branch "$tag" --limit 1
    ```
@@ -349,8 +349,8 @@ Not reproducible yet, and why:
    This starts the full release build.
 
    The contract must name the release: `info.version` in
-   `openapi/openapi.yaml` is the tag's `MAJOR.MINOR.PATCH` (`0.1.24` for
-   `v0.1.24` and `v0.1.24-rc.1`). The workflow refuses any other tag before
+   `openapi/openapi.yaml` is the tag's `MAJOR.MINOR.PATCH` (`0.1.25` for
+   `v0.1.25` and `v0.1.25-rc.1`). The workflow refuses any other tag before
    it builds (SDK-06). The released `agentcapsule-api` answers the tag as
    `release` in `GET /v1/version`, and the contract version as `api_version`.
 
@@ -414,7 +414,7 @@ If the tagged workflow needs a code change, fix it on `main` and use a new
 version. Preserve the original tag.
 
 A maintainer who explicitly wants a rehearsal can still dispatch `release.yml`
-on `main` with a version such as `v0.1.24-rehearsal.1`; its `MAJOR.MINOR.PATCH`
+on `main` with a version such as `v0.1.25-rehearsal.1`; its `MAJOR.MINOR.PATCH`
 must be the contract's `info.version` too. This diagnostic run
 ends after the native CLI tests. Publication starts with the version tag.
 
