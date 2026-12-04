@@ -56,11 +56,21 @@ env:
 
 jobs:
   pi-packages:
-    name: Verify and version the qualified Pi and converter disks
+    # A final release promotes the KVM-qualified disks of
+    # scripts/pi-qualified-base.json. A release candidate (vX.Y.Z-rc.N) builds
+    # them from its own sources with Dagger instead: they are not qualified,
+    # and the release notes say so. The final release of that version still
+    # needs a qualified base whose sources match (docs/release.md).
+    name: Pi and converter disks (qualified, or rebuilt for a release candidate)
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     permissions:
       contents: read
+    env:
+      DAGGER_VERSION: '0.21.11'
+      DAGGER_SHA256: a2d3ef96e7305abc18663a3606d9c1c592278ba3c8f48e01d6be14eef72276ef
+      DO_NOT_TRACK: '1'
+      DAGGER_NO_NAG: '1'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -70,14 +80,31 @@ jobs:
           go-version: ${{ env.GO_VERSION }}
           cache: false
 
-      - name: Import the qualified disks and sign their versioned packages
+      - name: Install Dagger for a release candidate (checksum verified)
+        if: ${{ contains(env.RELEASE_TAG, '-rc.') }}
+        run: |
+          set -euo pipefail
+          archive="dagger_v${DAGGER_VERSION}_linux_amd64.tar.gz"
+          cd "$RUNNER_TEMP"
+          curl -sSfL -o "$archive" "https://github.com/dagger/dagger/releases/download/v${DAGGER_VERSION}/${archive}"
+          echo "${DAGGER_SHA256}  ${archive}" | sha256sum -c -
+          tar xzf "$archive" dagger
+          ./dagger version
+
+      - name: Import the qualified disks, or build a candidate's, and sign their versioned packages
         run: |
           set -euo pipefail
           packages="$RUNNER_TEMP/pi-packages"
           mkdir -p "$packages"
           CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/harness" ./cmd/agentcapsule-harness
-          python3 scripts/pi_release.py prepare --tag "$RELEASE_TAG" --tool "$RUNNER_TEMP/harness" \
-            --qualified-base scripts/pi-qualified-base.json --catalog "$packages/pi-catalog.json" --packages "$packages"
+          if python3 -c 'import re, sys; sys.exit(not re.fullmatch(r"v\d+\.\d+\.\d+-rc\.\d+", sys.argv[1]))' "$RELEASE_TAG"; then
+            echo "::notice title=Release candidate::The Pi and converter disks are built from this commit with Dagger and are not KVM-qualified."
+            python3 scripts/pi_release.py prepare --tag "$RELEASE_TAG" --tool "$RUNNER_TEMP/harness" \
+              --dagger "$RUNNER_TEMP/dagger" --catalog "$packages/pi-catalog.json" --packages "$packages"
+          else
+            python3 scripts/pi_release.py prepare --tag "$RELEASE_TAG" --tool "$RUNNER_TEMP/harness" \
+              --qualified-base scripts/pi-qualified-base.json --catalog "$packages/pi-catalog.json" --packages "$packages"
+          fi
 
       - name: Keep the optional packages and their public signatures for publication
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -526,6 +553,14 @@ jobs:
           dependency-audit.json and vulnerability-scan.json; findings accepted by
           scripts/vulnerability-allowlist.json are listed there with their reason.
           EOF
+          if python3 -c 'import re, sys; sys.exit(not re.fullmatch(r"v\d+\.\d+\.\d+-rc\.\d+", sys.argv[1]))' "$TAG"; then
+            cat >> "$RUNNER_TEMP/notes.md" <<EOF
+
+          **Release candidate, for acceptance testing.** Its Pi and converter disks
+          were built from $GITHUB_SHA by this run and are not KVM-qualified. The
+          final release of this version promotes qualified disks instead.
+          EOF
+          fi
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag \
             "${prerelease[@]}" --title "Agent Capsule $TAG" --notes-file "$RUNNER_TEMP/notes.md" -- ./*
 

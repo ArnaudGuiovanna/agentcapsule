@@ -418,6 +418,33 @@ on `main` with a version such as `v0.1.25-rehearsal.1`; its `MAJOR.MINOR.PATCH`
 must be the contract's `info.version` too. This diagnostic run
 ends after the native CLI tests. Publication starts with the version tag.
 
+### Release candidates
+
+A version that changes the Pi or converter disks ships first as release
+candidates, `vMAJOR.MINOR.PATCH-rc.N`. The maintainer tests each one on a
+real installation; the disks are qualified on KVM once, at the end.
+
+- Tag a candidate as in steps 1 and 2. Its contract names the final version
+  (`0.1.26` for `v0.1.26-rc.1`).
+- The **pi-packages** job builds both disks from the tagged commit with
+  Dagger (`scripts/pi_release.py prepare --dagger`) instead of promoting
+  `scripts/pi-qualified-base.json`, and does not compare the sources with
+  it. The release notes say that the disks are not KVM-qualified. Every other
+  job is the same: double builds, audit, scans with the allowlist, signatures
+  and provenance.
+- The release is a prerelease, so the installer's default and GitHub's latest
+  release skip it. Name it: `install.sh … --version v0.1.26-rc.1`, then
+  `agentcapsule update plan --to v0.1.26-rc.1`, or `--offline DIR` with its
+  verified assets. A host takes rc.1, rc.2 and the final release as updates,
+  in semantic version order.
+- A failed candidate costs only its number: fix `main` and tag the next one.
+- Before the final tag, qualify the last candidate's disks on KVM
+  ([Renew the Pi and corpus builder disks](../scripts/README.md#renew-the-pi-and-corpus-builder-disks)),
+  commit the new `scripts/pi-qualified-base.json`, and rerun the KVM campaigns
+  with the reference harnesses if their base image changed. Then tag
+  `vMAJOR.MINOR.PATCH` as above: its **pi-packages** job refuses sources that
+  differ from the qualified ones.
+
 ### When a release dependency is unavailable
 
 On 30 November 2026, the product CI passed all 15 jobs and the two-agent
