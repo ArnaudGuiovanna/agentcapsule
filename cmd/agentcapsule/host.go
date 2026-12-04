@@ -101,14 +101,17 @@ Manage the bundled Keycloak realm "agentcapsule" on the host, as root.
   client list
   realm update
       Apply the bundled realm's brute-force detection and single-use
-      refresh tokens, and declare the application scopes it lacks, to a
-      realm imported from an earlier release.
+      refresh tokens, declare the application scopes and the members'
+      names (profile) it lacks, give them to the application clients, and
+      leave the names to administrators, in a realm imported from an
+      earlier release.
   user create USERNAME --email EMAIL --password-file FILE|-
       [--temporary-password] [--first-name NAME --last-name NAME] [--update]
       Create an enabled member with a verified email. --temporary-password
-      requires a new password at first sign-in. An identical member reports
-      unchanged and keeps its password. --update applies the email and names
-      and sets this password.
+      requires a new password at first sign-in. The names are the member's
+      name in the PaaS, which only administrators change. An identical
+      member reports unchanged and keeps its password. --update applies the
+      email and names and sets this password.
   user disable USERNAME
       Disable a member and end its sessions.
   retire-bootstrap-admin

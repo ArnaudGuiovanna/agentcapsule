@@ -31,7 +31,21 @@ RFC_THUMBPRINT = "SHA256:NzbLsXh8uDCcd-6MNwXF4W_7noWXFZAfHkxZsRGC9Xs"
 SMALL_N = base64.urlsafe_b64encode((1 << 1023 | 1).to_bytes(128, "big")).decode().rstrip("=")
 PASSWORD = "member-secret-1"  # gitleaks:allow test fixture, not a credential
 SCOPES = ("email", "profile", "org:read", "agent:read", "agent:invoke", "agent:content:read", "member:accept", "member:invite",
-          "managed-team:read", "managed-member:read", "managed-member:manage", "owned-agent:configure")
+          "managed-team:read", "managed-member:read", "managed-member:manage", "owned-agent:configure", "managed-agent:manage")
+
+
+def name_attribute(name):
+    # Keycloak's default user profile: members edit their own names, and
+    # must give them.
+    return dict(name=name, displayName="${" + name + "}", validations={"length": {"max": 255}, "person-name-prohibited-characters": {}},
+                required={"roles": ["user"]}, permissions={"view": ["admin", "user"], "edit": ["admin", "user"]}, multivalued=False)
+
+
+def default_user_profile():
+    return dict(attributes=[dict(name="username", permissions={"view": ["admin", "user"], "edit": ["admin", "user"]}),
+                            dict(name="email", required={"roles": ["user"]}, permissions={"view": ["admin", "user"], "edit": ["admin", "user"]}),
+                            name_attribute("firstName"), name_attribute("lastName")],
+                groups=[dict(name="user-metadata", displayHeader="User metadata")])
 
 
 class FakeKeycloak(http.server.BaseHTTPRequestHandler):
@@ -83,9 +97,30 @@ class FakeKeycloak(http.server.BaseHTTPRequestHandler):
                 return self.reply(409)
             s["scopes"].append(body["name"])
             s["scope_bodies"].append(body)
+            s["scope_mappers"][body["name"]] = [dict(m, id=str(uuid.uuid4())) for m in body.get("protocolMappers", [])]
             return self.reply(201)
         if rest == ["client-scopes"]:
-            return self.reply(200, [dict(id="cs-" + n, name=n) for n in s["scopes"]])
+            return self.reply(200, [dict(id="cs-" + n, name=n, protocolMappers=s["scope_mappers"].get(n, [])) for n in s["scopes"]])
+        if rest[0] == "client-scopes" and rest[2:4] == ["protocol-mappers", "models"]:
+            name = urllib.parse.unquote(rest[1]).removeprefix("cs-")
+            if name not in s["scopes"]:
+                return self.reply(404)
+            mappers = s["scope_mappers"].setdefault(name, [])
+            if self.command == "GET":
+                return self.reply(200, mappers)
+            if self.command == "POST":
+                if any(m["name"] == body["name"] for m in mappers):
+                    return self.reply(409)
+                mappers.append(dict(body, id=str(uuid.uuid4())))
+                return self.reply(201)
+            if self.command == "PUT":
+                found = [m for m in mappers if m["id"] == rest[4]]
+                found[0].update(body)
+                return self.reply(204)
+        if rest == ["users", "profile"]:
+            if self.command == "PUT":
+                s["user_profile"] = body
+            return self.reply(200, s["user_profile"])
         if rest == ["clients"] and self.command == "GET":
             name = query.get("clientId", [None])[0]
             return self.reply(200, [self.client_rep(c) for c in s["clients"].values() if name in (None, c["clientId"])])
@@ -185,7 +220,8 @@ class OIDCAdminTests(HelperTest):
         super().setUp()
         self.kc = dict(admins={"operator": "bootstrap-secret", "ops-admin": "permanent-secret"},  # gitleaks:allow test fixture
                        clients={}, users={}, calls=[], bodies=[], logouts=[], added_default_scopes=[],
-                       scopes=list(SCOPES), scope_bodies=[],
+                       scopes=list(SCOPES), scope_bodies=[], user_profile=default_user_profile(),
+                       scope_mappers={"profile": [dict(m, id=str(uuid.uuid4())) for m in self.api["PROFILE_MAPPERS"]]},
                        realm=dict(self.api["BRUTE_FORCE"], realm="agentcapsule", revokeRefreshToken=False, refreshTokenMaxReuse=0),
                        jwks=[dict(kty="RSA", use="sig", alg="RS256", kid="rfc", n=RFC_N, e="AQAB"),
                              dict(kty="RSA", use="enc", alg="RSA-OAEP", kid="enc", n=RFC_N, e="AQAB"),
@@ -241,8 +277,8 @@ class OIDCAdminTests(HelperTest):
         self.assertEqual(client["attributes"]["pkce.code.challenge.method"], "S256")
         self.assertEqual(client["attributes"]["post.logout.redirect.uris"], "+")
         self.assertEqual(client["webOrigins"], ["+"])
-        self.assertEqual(client["default"], ["email"])
-        self.assertEqual(len(client["optional"]), 10)
+        self.assertEqual(client["default"], ["email", "profile"])
+        self.assertEqual(len(client["optional"]), 11)
         self.assertEqual({m["protocolMapper"] for m in client["mappers"]}, {"oidc-audience-mapper", "oidc-sub-mapper"})
         self.kc["calls"].clear()
         again = self.run_helper(["host", "oidc", "client", "create", "web", "--redirect-uri", uris[2],
@@ -268,14 +304,14 @@ class OIDCAdminTests(HelperTest):
     def test_update_restores_scopes_and_mappers(self):
         self.api["oidc_client_create"](self.token, "web", ["https://app.example.net/cb"])
         client = next(iter(self.kc["clients"].values()))
-        client["default"].append("profile")
+        client["default"].append("roles")
         client["optional"].remove("member:invite")
         client["mappers"][0]["config"]["included.custom.audience"] = "other-api"
         with self.assertRaisesRegex(ValueError, "default_scopes, optional_scopes, protocol_mappers"):
             self.api["oidc_client_create"](self.token, "web", ["https://app.example.net/cb"])
         self.assertEqual(self.api["oidc_client_create"](self.token, "web", ["https://app.example.net/cb"], update=True)["status"],
                          "updated")
-        self.assertEqual(client["default"], ["email"])
+        self.assertEqual(client["default"], ["email", "profile"])
         self.assertIn("member:invite", client["optional"])
         self.assertEqual(sorted(m["config"].get("included.custom.audience", "") for m in client["mappers"]), ["", "agentcapsule-api"])
 
@@ -354,9 +390,73 @@ class OIDCAdminTests(HelperTest):
             self.assertEqual({k: declared[name][k] for k in ("protocol", "attributes")}, self.api["APP_SCOPE"], name)
 
     def test_scopes_keycloak_adds_to_a_new_client_are_removed(self):
-        self.kc["added_default_scopes"] = ["profile"]
+        self.kc["added_default_scopes"] = ["roles"]
         self.assertEqual(self.api["oidc_client_create"](self.token, "web", ["https://app.example.net/cb"])["status"], "created")
-        self.assertEqual(next(iter(self.kc["clients"].values()))["default"], ["email"])
+        self.assertEqual(next(iter(self.kc["clients"].values()))["default"], ["email", "profile"])
+
+    def test_realm_declares_the_members_names(self):
+        # ADR 028 §3.2: the bundled realm imports at its first start with a
+        # profile scope whose mappers write the names in the access token,
+        # a default scope of the application client.
+        realm = json.loads((ROOT / "deploy/oidc/realm.json").read_text())
+        profile = next(s for s in realm["clientScopes"] if s["name"] == "profile")
+        self.assertEqual(profile, self.api["PROFILE_SCOPE"])
+        self.assertEqual({m["config"].get("claim.name", "name") for m in profile["protocolMappers"]}, {"name", "given_name", "family_name"})
+        self.assertTrue(all(m["config"]["access.token.claim"] == "true" for m in profile["protocolMappers"]))
+
+    def test_realm_leaves_the_names_to_administrators(self):
+        # The user profile the realm imports: a member reads their names and
+        # cannot change them, nor is asked for them.
+        realm = json.loads((ROOT / "deploy/oidc/realm.json").read_text())
+        provider = realm["components"]["org.keycloak.userprofile.UserProfileProvider"]
+        self.assertEqual([p["providerId"] for p in provider], ["declarative-user-profile"])
+        config = json.loads(provider[0]["config"]["kc.user.profile.config"][0])
+        attributes = {a["name"]: a for a in config["attributes"]}
+        self.assertEqual(sorted(attributes), ["email", "firstName", "lastName", "username"])
+        for name in self.api["NAME_ATTRIBUTES"]:
+            self.assertEqual(attributes[name]["permissions"], {"view": ["admin", "user"], "edit": ["admin"]})
+            self.assertNotIn("required", attributes[name])
+        self.kc["user_profile"] = config
+        self.kc["realm"]["revokeRefreshToken"] = True
+        self.assertIs(self.api["apply_name_permissions"](self.token), False)
+
+    def test_realm_update_gives_the_members_names(self):
+        # A realm and a client from a release before ADR 028: no profile
+        # scope, and members edit their own names.
+        self.kc["realm"]["revokeRefreshToken"] = True
+        self.api["oidc_client_create"](self.token, "web", ["https://app.example.net/cb"])
+        client = next(iter(self.kc["clients"].values()))
+        client["default"].remove("profile")
+        client["optional"].remove("managed-agent:manage")
+        self.kc["scopes"] = [n for n in SCOPES if n not in ("profile", "managed-agent:manage")]
+        del self.kc["scope_mappers"]["profile"]
+        result = self.run_helper(["host", "oidc", "realm", "update"])
+        self.assertEqual((result["status"], result["client_scopes_added"], result["clients_updated"]),
+                         ("updated", ["profile", "managed-agent:manage"], ["web"]))
+        self.assertEqual(self.kc["scope_bodies"][0], self.api["PROFILE_SCOPE"])
+        self.assertEqual((client["default"], client["optional"][-1]), (["email", "profile"], "managed-agent:manage"))
+        for attribute in self.kc["user_profile"]["attributes"]:
+            if attribute["name"] in ("firstName", "lastName"):
+                self.assertEqual(attribute["permissions"], {"view": ["admin", "user"], "edit": ["admin"]})
+                self.assertNotIn("required", attribute)
+            else:
+                self.assertIn("user", attribute["permissions"]["edit"])
+        self.kc["calls"].clear()
+        again = self.run_helper(["host", "oidc", "realm", "update"])
+        self.assertEqual((again["status"], again["client_scopes_added"], again["profile_mappers_updated"]), ("unchanged", [], False))
+        self.assertEqual(self.mutations(), [])
+
+    def test_realm_update_corrects_the_profile_mappers(self):
+        # A profile scope that keeps the names out of the access token.
+        self.kc["realm"]["revokeRefreshToken"] = True
+        mappers = self.kc["scope_mappers"]["profile"]
+        given = next(m for m in mappers if m["name"] == "given name")
+        given["config"] = dict(given["config"], **{"access.token.claim": "false"})
+        mappers.remove(next(m for m in mappers if m["name"] == "family name"))
+        result = self.run_helper(["host", "oidc", "realm", "update"])
+        self.assertIs(result["profile_mappers_updated"], True)
+        self.assertEqual(given["config"]["access.token.claim"], "true")
+        self.assertEqual(sorted(m["name"] for m in mappers), ["family name", "full name", "given name"])
 
     def test_names_and_redirect_uris_are_checked_before_any_change(self):
         for name in ("admin-cli", "account", "agentcapsule-api", "../x", ""):

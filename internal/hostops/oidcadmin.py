@@ -25,12 +25,29 @@ REALM_PROFILE = dict(BRUTE_FORCE, revokeRefreshToken=True, refreshTokenMaxReuse=
 # Grants Keycloak can turn on per client; the bundled client leaves them off.
 APP_GRANTS_OFF = ("oauth2.device.authorization.grant.enabled", "oidc.ciba.grant.enabled",
                   "standard.token.exchange.enabled")
-APP_DEFAULT_SCOPES = ("email",)
+APP_DEFAULT_SCOPES = ("email", "profile")
 APP_OPTIONAL_SCOPES = ("org:read", "agent:read", "agent:invoke", "agent:content:read", "member:accept", "member:invite",
-                       "managed-team:read", "managed-member:read", "managed-member:manage", "owned-agent:configure")
+                       "managed-team:read", "managed-member:read", "managed-member:manage", "owned-agent:configure",
+                       "managed-agent:manage")
 # How the realm declares each application scope (realm.json): granted on
 # request, and named in the access token's scope claim.
 APP_SCOPE = dict(protocol="openid-connect", attributes={"include.in.token.scope": "true"})
+# The member's names in the access token (ADR 028 §3.2): the profile scope,
+# a default scope of every application client, writes OpenID Connect's
+# name, given_name and family_name, which the API reads at sign-in.
+PROFILE_CLAIMS = {"access.token.claim": "true", "id.token.claim": "true", "userinfo.token.claim": "true",
+                  "introspection.token.claim": "true"}
+PROFILE_MAPPERS = (
+    dict(name="full name", protocol="openid-connect", protocolMapper="oidc-full-name-mapper", config=dict(PROFILE_CLAIMS)),
+    dict(name="given name", protocol="openid-connect", protocolMapper="oidc-usermodel-attribute-mapper",
+         config=dict(PROFILE_CLAIMS, **{"user.attribute": "firstName", "claim.name": "given_name", "jsonType.label": "String"})),
+    dict(name="family name", protocol="openid-connect", protocolMapper="oidc-usermodel-attribute-mapper",
+         config=dict(PROFILE_CLAIMS, **{"user.attribute": "lastName", "claim.name": "family_name", "jsonType.label": "String"})),
+)
+PROFILE_SCOPE = dict(APP_SCOPE, name="profile", protocolMappers=[dict(m) for m in PROFILE_MAPPERS])
+# A member's names, which administrators alone edit: a member cannot take
+# another person's name in the account console (ADR 028 §3.2).
+NAME_ATTRIBUTES = ("firstName", "lastName")
 APP_MAPPERS = (
     dict(name="PaaS API audience", protocol="openid-connect", protocolMapper="oidc-audience-mapper",
          config={"included.custom.audience": "agentcapsule-api", "access.token.claim": "true", "id.token.claim": "false"}),
@@ -56,14 +73,16 @@ def add_oidc_admin(oidc):
     create = users.add_parser("create", help="create a member with a verified email")
     create.add_argument("username")
     create.add_argument("--email", required=True)
-    create.add_argument("--first-name", help="without names, Keycloak asks the member at first sign-in")
+    create.add_argument("--first-name", help="the member's names, which only administrators edit; without them the "
+                                             "member keeps the default name")
     create.add_argument("--last-name")
     create.add_argument("--temporary-password", action="store_true", help="require a new password at first sign-in")
     create.add_argument("--update", action="store_true", help="apply the email and password to an existing user")
     users.add_parser("disable", help="disable a member and end its sessions").add_argument("username")
     realm = oidc.add_parser("realm").add_subparsers(dest="action", required=True)
     realm.add_parser("update", help="apply the bundled realm's sign-in and refresh-token settings, declare its "
-                                    "application scopes and offer them to the application clients")
+                                    "application scopes and members' names, offer them to the application clients, "
+                                    "and leave the names to administrators")
     for parser in (*clients.choices.values(), *users.choices.values(), *realm.choices.values()):
         parser.add_argument("--admin", help="permanent administrator of the master realm")
 
@@ -288,25 +307,88 @@ def realm_differences(token):
 
 
 def missing_client_scopes(token):
-    """The application scopes the realm does not declare (email is Keycloak's own)."""
+    """The client scopes the realm does not declare: the application scopes
+    and profile (email is in every realm.json since the first)."""
     _, realm_scopes = realm_call(token, "GET", "/client-scopes", expect=(200,), what="client scope listing")
     names = {s.get("name") for s in realm_scopes or []}
-    return [name for name in APP_OPTIONAL_SCOPES if name not in names]
+    return [name for name in ("profile", *APP_OPTIONAL_SCOPES) if name not in names]
+
+
+def scope_mappers(token, scope_id):
+    _, mappers = realm_call(token, "GET", f"/client-scopes/{quoted(scope_id)}/protocol-mappers/models", expect=(200,),
+                            what="mapper listing")
+    return mappers or []
+
+
+def apply_profile_mappers(token, scope_id):
+    """Gives the realm's profile scope the mappers of the members' names
+    (PROFILE_MAPPERS), correcting one of the same name; answers whether it
+    changed one."""
+    changed = False
+    mappers = scope_mappers(token, scope_id)
+    for wanted in PROFILE_MAPPERS:
+        if any(mapper_matches(m, wanted) for m in mappers):
+            continue
+        same = [m for m in mappers if m.get("name") == wanted["name"]]
+        if same:
+            body = dict(same[0], protocol=wanted["protocol"], protocolMapper=wanted["protocolMapper"],
+                        config=dict(same[0].get("config") or {}, **wanted["config"]))
+            realm_call(token, "PUT", f"/client-scopes/{quoted(scope_id)}/protocol-mappers/models/{quoted(same[0]['id'])}",
+                       body=body, what="mapper update")
+        else:
+            realm_call(token, "POST", f"/client-scopes/{quoted(scope_id)}/protocol-mappers/models", body=dict(wanted),
+                       expect=(201,), what="mapper creation")
+        changed = True
+    mappers = scope_mappers(token, scope_id)
+    left = [w["name"] for w in PROFILE_MAPPERS if not any(mapper_matches(m, w) for m in mappers)]
+    if left:
+        raise ValueError("the identity provider kept other mappers in the profile scope: " + ", ".join(left))
+    return changed
+
+
+def apply_name_permissions(token):
+    """Lets administrators, not members, edit a member's first and last
+    names in the realm's user profile (ADR 028 §3.2). A member cannot fill
+    a name they may not edit: the names are required of no one, and a
+    member without them keeps the API's default name. Answers whether it
+    changed the user profile."""
+    _, config = realm_call(token, "GET", "/users/profile", expect=(200,), what="user profile read")
+    if not isinstance(config, dict):
+        raise ValueError("the identity provider did not give its user profile")
+    changed = False
+    for attribute in config.get("attributes") or []:
+        if attribute.get("name") not in NAME_ATTRIBUTES:
+            continue
+        permissions = attribute.get("permissions") or {}
+        if permissions.get("edit") != ["admin"]:
+            attribute["permissions"] = dict(permissions, edit=["admin"])
+            changed = True
+        if attribute.get("required"):
+            attribute.pop("required")
+            changed = True
+    if changed:
+        realm_call(token, "PUT", "/users/profile", body=config, expect=(200,), what="user profile update")
+    return changed
 
 
 def clients_lacking_scopes(token):
     """The application clients whose only difference from the profile is
-    application scopes they do not offer yet (a release added them), each
-    with the scopes it lacks. A client with other differences is left to
-    `client create NAME --update`."""
+    scopes they do not have yet (a release added them), each with the
+    default and optional scopes it lacks. A client with other differences
+    is left to `client create NAME --update`."""
     _, clients = realm_call(token, "GET", "/clients", expect=(200,), what="client listing")
     lacking = []
     for client in clients or []:
         if client.get("clientId") in RESERVED_CLIENTS:
             continue
-        optional = client_scope_names(token, client, "optional")
-        missing = [name for name in APP_OPTIONAL_SCOPES if name not in optional]
-        if missing and set(optional) <= set(APP_OPTIONAL_SCOPES) and client_differences(token, client, None) == ["optional_scopes"]:
+        current = {kind: client_scope_names(token, client, kind) for kind in ("default", "optional")}
+        missing = {kind: [n for n in wanted if n not in current[kind]]
+                   for kind, wanted in (("default", APP_DEFAULT_SCOPES), ("optional", APP_OPTIONAL_SCOPES))}
+        if not (missing["default"] or missing["optional"]):
+            continue
+        if not set(current["default"]) <= set(APP_DEFAULT_SCOPES) or not set(current["optional"]) <= set(APP_OPTIONAL_SCOPES):
+            continue
+        if set(client_differences(token, client, None)) <= {"default_scopes", "optional_scopes"}:
             lacking.append((client, missing))
     return lacking
 
@@ -314,9 +396,9 @@ def clients_lacking_scopes(token):
 def oidc_realm_update(token):
     # The realm is imported at the first start only: an installation from
     # an earlier realm.json gets these settings and scopes here, and its
-    # application clients offer the new scopes (owned-agent:configure, ADR
-    # 028). A client with other differences offers them after
-    # `client create NAME --update`.
+    # application clients get the new scopes (owned-agent:configure,
+    # managed-agent:manage and profile, ADR 028). A client with other
+    # differences gets them after `client create NAME --update`.
     diff = realm_differences(token)
     if diff:
         realm_call(token, "PUT", "", body={k: REALM_PROFILE[k] for k in diff}, what="realm update")
@@ -325,22 +407,27 @@ def oidc_realm_update(token):
             raise ValueError("the identity provider kept other realm settings: " + ", ".join(left))
     added = missing_client_scopes(token)
     for name in added:
-        realm_call(token, "POST", "/client-scopes", body=dict(APP_SCOPE, name=name), expect=(201,), what="client scope creation")
+        body = PROFILE_SCOPE if name == "profile" else dict(APP_SCOPE, name=name)
+        realm_call(token, "POST", "/client-scopes", body=body, expect=(201,), what="client scope creation")
     left = missing_client_scopes(token)
     if left:
         raise ValueError("the identity provider lacks the client scopes " + ", ".join(left))
     _, realm_scopes = realm_call(token, "GET", "/client-scopes", expect=(200,), what="client scope listing")
     scope_ids = {s.get("name"): s.get("id") for s in realm_scopes or []}
+    mappers = apply_profile_mappers(token, scope_ids["profile"])
+    names = apply_name_permissions(token)
     offered = []
     for client, missing in clients_lacking_scopes(token):
-        for name in missing:
-            realm_call(token, "PUT", f"/clients/{quoted(client['id'])}/optional-client-scopes/{quoted(scope_ids[name])}",
-                       what="scope assignment")
+        for kind, wanted in missing.items():
+            for name in wanted:
+                realm_call(token, "PUT", f"/clients/{quoted(client['id'])}/{kind}-client-scopes/{quoted(scope_ids[name])}",
+                           what="scope assignment")
         offered.append(client["clientId"])
     left = [client["clientId"] for client, _ in clients_lacking_scopes(token)]
     if left:
         raise ValueError("the identity provider kept other scopes for " + ", ".join(left))
-    return dict(status="updated" if diff or added or offered else "unchanged", changed=diff, client_scopes_added=added,
+    return dict(status="updated" if diff or added or mappers or names or offered else "unchanged", changed=diff,
+                client_scopes_added=added, profile_mappers_updated=mappers, names_editable_by_members=False,
                 clients_updated=sorted(offered), refresh_token_rotation=True, brute_force_protected=True)
 
 

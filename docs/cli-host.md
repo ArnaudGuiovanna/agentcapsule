@@ -196,11 +196,11 @@ needed to link an application.
 
 | Command | Effect |
 |---|---|
-| `host oidc client create NAME --redirect-uri URI [--redirect-uri URI ...] [--update]` | Creates a public application client with the bundled `monapp` client's settings: code flow with S256 PKCE only, no direct or implicit grant, the ten application scopes on request (three of them for a manager's area, [ADR 027](adr/027-manager-area.md), and `owned-agent:configure` for an agent's owner, [ADR 028](adr/028-directory-names-managed-agents.md)), `email` by default, the `agentcapsule-api` audience and the subject in access tokens. Its web origins and post-logout redirect URIs are `+`: the origins of its exact HTTPS redirect URIs may call the token endpoint from a browser, and logout may return to a redirect URI. The answer gives the issuer and each signing key's `kid` and fingerprint for `app register --key-fingerprint`. |
+| `host oidc client create NAME --redirect-uri URI [--redirect-uri URI ...] [--update]` | Creates a public application client with the bundled `monapp` client's settings: code flow with S256 PKCE only, no direct or implicit grant, the eleven application scopes on request (four of them for a manager's area, [ADR 027](adr/027-manager-area.md) and [ADR 028](adr/028-directory-names-managed-agents.md), and `owned-agent:configure` for an agent's owner), `email` and `profile` by default, the `agentcapsule-api` audience and the subject in access tokens. `profile` puts the member's `name`, `given_name` and `family_name` in the access token, from which the PaaS takes the member's name. Its web origins and post-logout redirect URIs are `+`: the origins of its exact HTTPS redirect URIs may call the token endpoint from a browser, and logout may return to a redirect URI. The answer gives the issuer and each signing key's `kid` and fingerprint for `app register --key-fingerprint`. |
 | `host oidc client list` | Lists the realm's clients; `application_profile` says whether a client has these settings. |
-| `host oidc user create USERNAME --email EMAIL --password-file FILE\|- [--temporary-password] [--first-name NAME --last-name NAME] [--update]` | Creates an enabled member with a verified email, which the PaaS checks when the member accepts an invitation. `--temporary-password` asks for a new password at first sign-in. Without names, Keycloak asks the member for them at first sign-in. |
+| `host oidc user create USERNAME --email EMAIL --password-file FILE\|- [--temporary-password] [--first-name NAME --last-name NAME] [--update]` | Creates an enabled member with a verified email, which the PaaS checks when the member accepts an invitation. `--temporary-password` asks for a new password at first sign-in. The first and last names are the member's name in the PaaS; only administrators edit them, never the member (ADR 028). Without them the member signs in all the same and keeps the name `Member`; give them later with `--update`. |
 | `host oidc user disable USERNAME` | Disables the member and ends its Keycloak sessions. Revoke its PaaS access separately. |
-| `host oidc realm update` | Applies the realm's brute-force detection and single-use refresh tokens, declares the application scopes the realm lacks (`client_scopes_added`), and offers them to each application client whose settings otherwise follow the profile (`clients_updated`). A client with other settings offers them after `client create NAME --redirect-uri URI --update`. |
+| `host oidc realm update` | Applies the realm's brute-force detection and single-use refresh tokens, declares the application scopes and the `profile` scope the realm lacks (`client_scopes_added`), gives `profile` the mappers of the members' names (`profile_mappers_updated`), lets administrators only edit a member's names in the realm's user profile, and gives the scopes to each application client whose settings otherwise follow the profile (`clients_updated`). A client with other settings gets them after `client create NAME --redirect-uri URI --update`. |
 | `host oidc retire-bootstrap-admin` | Deletes the bootstrap administrator once another administrator exists. |
 
 A command whose result already holds reports `unchanged`. A client or member
@@ -244,13 +244,23 @@ agentcapsule host oidc realm update --ssh admin@host --admin NAME --admin-passwo
 
 (without `--admin` while the bootstrap administrator exists). It declares
 `owned-agent:configure`, which the SDK's sign-in asks for so that a member
-renames their own agent and sets its consent ([ADR 028](adr/028-directory-names-managed-agents.md)),
-and offers it to the application clients (`clients_updated`). Until then,
-Keycloak refuses a sign-in that asks for it. `update apply` does not do it:
-once the bootstrap administrator is retired, the host holds no
-administrator's password. Another identity provider must offer the scope to
-the application's client and put the members' `name`, `given_name` and
-`family_name` in the access token.
+renames their own agent and sets its consent, and `managed-agent:manage`,
+which a manager's sign-in asks for to create and configure the team's agents
+([ADR 028](adr/028-directory-names-managed-agents.md)), and offers both to
+the application clients (`clients_updated`). Until then, Keycloak refuses a
+sign-in that asks for them. It also creates the `profile` scope, which the
+realm imported before v0.1.26 lacks, and makes it a default scope of the
+application clients: from the members' next sign-in, their access tokens
+carry their first and last names, and the PaaS shows these names instead of
+`Member`. Members no longer edit their names: an administrator sets them
+with `host oidc user create USERNAME --email EMAIL --password-file FILE
+--first-name NAME --last-name NAME --update`. `update apply` does not do any
+of it: once the bootstrap administrator is retired, the host holds no
+administrator's password. A client with other settings than the profile
+gets the scopes after `client create NAME --redirect-uri URI --update`.
+Another identity provider must offer both scopes to the application's client
+and put the members' `name`, `given_name` and `family_name` in the access
+token, and keep members from changing them.
 
 ### Keycloak does not start after an abrupt stop
 
