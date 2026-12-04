@@ -56,7 +56,7 @@ describe("app connection", () => {
     const manager = `prn_${hex("3")}`;
     const connection = parseAppConnection(
       handoff({
-        scopes: "openid email org:read agent:read agent:invoke agent:content:read member:accept member:invite",
+        scopes: "openid email org:read agent:read agent:invoke agent:content:read member:accept owned-agent:configure member:invite",
         policies: [{ id: `pol_${hex("1")}`, allowed_teams: [team, { id: `team_${hex("4")}`, name: "Sales" }], manager_ids: [manager] }],
       }),
     );

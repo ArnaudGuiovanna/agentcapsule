@@ -282,7 +282,7 @@ var rbacRoutes = append([]rbacRoute{
 	{Method: "POST", Path: "/v1/me/inbox/requests/req_matrix/decline", Success: 200, Want: rbacLegacyOnly, body: `{}`, Note: "historical owner domain"},
 	{Method: "GET", Path: "/v1/agent-requests/req_matrix", Success: 200, Want: rbacLegacyOnly, Note: "historical owner domain"},
 	{Method: "POST", Path: "/v1/agent-requests/req_matrix/cancel", Success: 202, Want: rbacLegacyOnly, body: `{}`, Note: "historical owner domain"},
-}, append(applicationRoutesMatrix, directoryRoutesMatrix...)...)
+}, append(append(append([]rbacRoute{}, applicationRoutesMatrix...), directoryRoutesMatrix...), managedAgentRoutesMatrix...)...)
 
 func TestRBACMatrixIsWellFormed(t *testing.T) {
 	seen := map[string]bool{}
@@ -762,8 +762,14 @@ func (f *rbacFixture) activeAgent(t *testing.T, name string) string {
 // holds token.
 func (f *rbacFixture) activeAgentOf(t *testing.T, lab *apiDelegationFixture, token, name string) string {
 	t.Helper()
+	return f.provision(t, apiTenantAgent(t, lab, token, name))
+}
+
+// provision completes the provisioning of reserved agent id, as the worker
+// would: it is then LIVE and asleep.
+func (f *rbacFixture) provision(t *testing.T, id string) string {
+	t.Helper()
 	ctx, s := t.Context(), f.l.store
-	id := apiTenantAgent(t, lab, token, name)
 	jobs, err := s.PendingProvisioning(ctx, "local", 200)
 	if err != nil {
 		t.Fatal(err)

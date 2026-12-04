@@ -15,6 +15,7 @@ func (s *Server) managerRoutes() {
 	s.handle("/v1/applications/{id}/managed-teams/{team_id}/agents", s.managedAgents)
 	s.handle("/v1/applications/{id}/activations/{activation_id}/transfer", s.transferMember)
 	s.handle("/v1/applications/{id}/activations/{activation_id}/disable", s.disableMember)
+	s.managedAgentRoutes()
 }
 
 func (s *Server) managedTeams(w http.ResponseWriter, r *http.Request) {
@@ -61,6 +62,13 @@ func (s *Server) managedMembers(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) managedAgents(w http.ResponseWriter, r *http.Request) {
+	if r.Method == "POST" {
+		s.createManagedAgent(w, r)
+		return
+	}
+	if !method(w, r, "GET", "POST") {
+		return
+	}
 	managedPage(s, w, r, func(p controlplane.Principal, app, team, after string, limit int) ([]controlplane.ManagedAgent, error) {
 		return s.accounts.ListManagedAgents(r.Context(), p, app, team, after, limit)
 	})

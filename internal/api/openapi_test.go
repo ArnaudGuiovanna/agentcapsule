@@ -116,27 +116,11 @@ func servedRoutes(t *testing.T) map[string]string {
 // they all pass for it, they fail until it leaves this list. The lot that
 // serves an operation adds its matrix row and removes it from here; the
 // release ships with the list empty.
-var contractAhead = map[string]string{
-	// L2: template approvals and the manager's agents (ADR 028 §7, §8).
-	"GET /v1/applications/{id}/template-approvals":                       "L2",
-	"POST /v1/applications/{id}/template-approvals":                      "L2",
-	"POST /v1/applications/{id}/template-approvals/{approval_id}/revoke": "L2",
-	"GET /v1/applications/{id}/manager-templates":                        "L2",
-	"POST /v1/applications/{id}/managed-teams/{team_id}/agents":          "L2",
-	"GET /v1/applications/{id}/managed-agents/{agent_id}":                "L2",
-	"DELETE /v1/applications/{id}/managed-agents/{agent_id}":             "L2",
-	"POST /v1/applications/{id}/managed-agents/{agent_id}/assign":        "L2",
-	"POST /v1/applications/{id}/managed-agents/{agent_id}/withdraw":      "L2",
-	"PUT /v1/applications/{id}/managed-agents/{agent_id}/name":           "L2",
-	"PUT /v1/applications/{id}/managed-agents/{agent_id}/inbound":        "L2",
-	"PUT /v1/applications/{id}/managed-agents/{agent_id}/visibility":     "L2",
-}
+var contractAhead = map[string]string{}
 
 // contractAheadCodes lists the problem codes the contract names before the
 // server writes them, with the lot that writes each (ADR 028 §15).
-var contractAheadCodes = map[string]string{
-	"approval_cap_reached": "L2",
-}
+var contractAheadCodes = map[string]string{}
 
 // aheadReport reports what a matrix check found wrong with one documented
 // operation: failures, or for an operation of contractAhead log lines while

@@ -129,12 +129,16 @@ provisioning agent that no administrator had configured (no
 
 ## Names and the owner's settings
 
-An agent has one name. Since v0.1.26 a name set by a rename follows the name
-rule: 1 to 60 characters and at most 240 bytes of UTF-8, not blank, without
-leading or trailing white space, and without control, format (bidi
-embeddings, overrides and isolates, zero-width characters, the byte-order
-mark) or line and paragraph separator characters; otherwise 400
-`invalid_request`. Names stored before stay readable.
+An agent has one name. Since v0.1.26 a name set by a rename, by
+`POST /v1/agents` or by a manager's creation ([managed agents](applications.md#create-and-manage-a-teams-agents))
+follows the name rule: 1 to 60 characters and at most 240 bytes of UTF-8, not
+blank, without leading or trailing white space, and without control, format
+(bidi embeddings, overrides and isolates, zero-width characters, the
+byte-order mark) or line and paragraph separator characters; otherwise 400
+`invalid_request`. Names stored before stay readable. The agents of a
+deployment plan are named after their template, `NAME-1` to `NAME-N`, under
+the template's rule (letters, digits, `.`, `_` and `-`, up to 82
+characters): rename them to show another name.
 `PUT /v1/agents/{id}/name` `{"name": "Pi de Melvin"}` answers the agent as
 `GET /v1/agents/{id}` does; the same name answers 200 without a change. A
 rename is audited (`agent.renamed`) and grants nothing: Agent Cards and the
@@ -147,7 +151,9 @@ in `owned`. With the scope `owned-agent:configure`, which an application's
 member signs in with, the owner renames the agent and sets its inbound policy
 (`PUT /v1/agents/{id}/inbound`), with the effects of an administrator's
 change. A team's agent has no owner: its name and consent belong to
-administrators and to its managers through the application. A caller who does
+administrators and to its managers through the application, who also set the
+name, consent and visibility of their members' personal agents when nobody
+outside the teams they manage holds them. A caller who does
 not see the agent gets 404; one who sees it without either right gets 403 (an
 auditor, a member who holds it through a team, an owner whose token lacks the
 scope, an owner of an agent a team also holds). From the CLI:

@@ -36,10 +36,13 @@ type registration struct {
 }
 
 // appScopes are the scopes a signed-in member's client may request: the
-// identity, then the nine an application token can carry, the last three
-// for a manager's area only (ADR 027).
-var appScopes = []string{"openid", "email", "org:read", "agent:read", "agent:invoke", "agent:content:read", "member:accept", "member:invite",
-	"managed-team:read", "managed-member:read", "managed-member:manage"}
+// identity, then the eleven an application token can carry: a member's,
+// with owned-agent:configure for the agents they own (ADR 028), then a
+// manager's, the last four for a manager's area only (ADR 027, ADR 028).
+// The SDK's PERSON_SCOPES and MANAGER_AREA_SCOPES and
+// docs/api/app-connection.schema.json list the same.
+var appScopes = []string{"openid", "email", "org:read", "agent:read", "agent:invoke", "agent:content:read", "member:accept", "owned-agent:configure", "member:invite",
+	"managed-team:read", "managed-member:read", "managed-member:manage", "managed-agent:manage"}
 
 func (a registration) discoveryURL() string {
 	return strings.TrimRight(a.Issuer, "/") + "/.well-known/openid-configuration"

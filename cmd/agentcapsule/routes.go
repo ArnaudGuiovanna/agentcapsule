@@ -83,6 +83,10 @@ var commands = map[string]string{
 	"app show":       "GET /applications/{id}",
 	"app verify":     "GET /applications/{id}",
 
+	"app-template approve": "POST /applications/{app}/template-approvals",
+	"app-template list":    "GET /applications/{app}/template-approvals",
+	"app-template revoke":  "POST /applications/{app}/template-approvals/{id}/revoke",
+
 	"assignment grant":    "POST /agents/{agent}/assignments",
 	"assignment list":     "GET /agents/{agent}/assignments",
 	"assignment reassign": "POST /agents/{agent}/assignments/{id}/reassign",
@@ -511,7 +515,7 @@ func buildAction(pos []string, o options, in io.Reader) (action, error) {
 		if err = buildCorpusOptions(&a, o, body, set); err != nil {
 			return a, err
 		}
-		for _, k := range []string{"template", "count", "active-count", "max-unavailable", "size-mib", "vcpus", "memory-mib", "deployment", "auth-mode", "base-url", "kind", "name", "reference", "alias", "upstream-model", "provider-id"} {
+		for _, k := range []string{"template", "count", "active-count", "max-unavailable", "size-mib", "vcpus", "memory-mib", "max-agents", "deployment", "auth-mode", "base-url", "kind", "name", "reference", "alias", "upstream-model", "provider-id"} {
 			v := o.take(k)
 			if v == "" {
 				continue
@@ -521,7 +525,7 @@ func buildAction(pos []string, o options, in io.Reader) (action, error) {
 			if k == "deployment" {
 				field = "deployment_id"
 			}
-			if k == "count" || k == "active-count" || k == "max-unavailable" || k == "size-mib" || k == "vcpus" || k == "memory-mib" {
+			if k == "count" || k == "active-count" || k == "max-unavailable" || k == "size-mib" || k == "vcpus" || k == "memory-mib" || k == "max-agents" {
 				n, e := strconv.Atoi(v)
 				if e != nil || n < 0 {
 					return a, fmt.Errorf("invalid --%s", k)
@@ -579,6 +583,7 @@ host enrollment issue --output-file FILE [--ssh USER@HOST]
 host capacity show|set [--max-active N] [--storage-mib N] (see host capacity --help)
 app register NAME --config FILE [--issuer-ca PEM_FILE] [--key-fingerprint SHA256:...]
 directory list [--search TEXT] [--after AGENT_ID] [--limit N] | directory visibility AGENT --visible true|false | agent rename AGENT NAME
+app-template approve APP --template NAME@REVISION [--max-agents N] | app-template list APP | app-template revoke APP APPROVAL
 For named routes supply identifiers in route order or as named flags.`)
 	keys := make([]string, 0, len(commands))
 	for k := range commands {

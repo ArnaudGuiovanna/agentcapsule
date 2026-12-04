@@ -2283,7 +2283,7 @@ export interface paths {
         /** @description Scope agent:read: a role org_owner, org_admin, agent_operator or auditor sees the metadata of all agents of its organization. Any other member sees only the agents on which they have an active assignment, direct or through a team. An agent of another tenant, or one that is not assigned, is absent, never denied. No content. */
         get: operations["listAgents"];
         put?: never;
-        /** @description Reserves an agent and its provisioning. No host path, UID or secret is accepted. Requires agent:create and current role org_owner, org_admin or agent_operator. The agent belongs to the authenticated organization, and a tenant can have several agents. Provisioning of the tenant agent reuses the existing worker. */
+        /** @description Reserves an agent and its provisioning. No host path, UID or secret is accepted. Requires agent:create and current role org_owner, org_admin or agent_operator. The agent belongs to the authenticated organization, and a tenant can have several agents. Provisioning of the tenant agent reuses the existing worker. Since v0.1.26 its name follows the name rule of AgentName (ADR 028); a name outside it answers 400. */
         post: operations["createAgent"];
         delete?: never;
         options?: never;
@@ -9384,7 +9384,7 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    name: string;
+                    name: components["schemas"]["AgentName"];
                     harness: {
                         name: string;
                         version: string;

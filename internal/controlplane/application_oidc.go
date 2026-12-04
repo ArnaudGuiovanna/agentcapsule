@@ -100,13 +100,14 @@ func (c appClaims) scopes() []string {
 	return c.SCP
 }
 
-// applicationScopes are the scopes an application token may carry; the
-// verifier drops any other. The six of the SDK's plan, then the three of
-// the manager area (ADR 027), which only the manager routes accept, then
-// an agent owner's settings (ADR 028), which only the owner's path of the
-// name and inbound routes accepts.
+// applicationScopes are the scopes an application token may carry, eleven
+// at most; the verifier drops any other. The six of the SDK's plan, then
+// the three of the manager area (ADR 027), which only the manager routes
+// accept, then an agent owner's settings (ADR 028), which only the owner's
+// path of the name and inbound routes accepts, and the agents a manager
+// creates and configures (ADR 028 §8), which only their routes accept.
 var applicationScopes = []string{"org:read", "agent:read", "agent:invoke", "agent:content:read", "member:accept", "member:invite",
-	scopeManagedTeamRead, scopeManagedMemberRead, scopeManagedMemberManage, scopeOwnedAgentConfigure}
+	scopeManagedTeamRead, scopeManagedMemberRead, scopeManagedMemberManage, scopeOwnedAgentConfigure, scopeManagedAgentManage}
 
 // appTokenLeeway is how far ahead of the API's clock, and of PostgreSQL's,
 // an application token's iat and nbf may be: an identity provider whose

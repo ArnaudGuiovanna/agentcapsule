@@ -161,22 +161,45 @@ func (c *AgentCatalog) SetAgentVisibility(ctx context.Context, p Principal, id, 
 		if a.Phase != "LIVE" {
 			return 0, nil, ErrUnavailable
 		}
-		tag, err := tx.Exec(ctx, "UPDATE agents SET discoverable=$2 WHERE id=$1 AND discoverable<>$2", id, visible)
-		if err != nil {
-			return 0, nil, err
-		}
-		if tag.RowsAffected() == 1 {
-			if _, err := tx.Exec(ctx, `INSERT INTO tenant_agent_audit(id,tenant_id,actor_principal_id,agent_id,action)
-                VALUES($1,$2,$3,$4,'agent.visibility_changed')`, newID("audit"), p.TenantID, p.ID, id); err != nil {
-				return 0, nil, err
-			}
-		}
-		return 200, body, nil
+		_, err := setAgentVisibility(ctx, tx, p, id, visible)
+		return 200, body, err
 	})
 	if err != nil {
 		return APIReceipt{}, err
 	}
 	return result, commit(ctx, tx)
+}
+
+// agentSettingEvent adds an event of an agent's setting to its trail, with
+// p as actor. Unlike auditTenantAgent it bumps nothing: a name or a
+// visibility grants no right, and the inbound mode bumps the policy version
+// itself (setInboundMode).
+func agentSettingEvent(ctx context.Context, tx pgx.Tx, p Principal, id, action string) error {
+	_, err := tx.Exec(ctx, `INSERT INTO tenant_agent_audit(id,tenant_id,actor_principal_id,agent_id,action) VALUES($1,$2,$3,$4,$5)`,
+		newID("audit"), p.TenantID, p.ID, id, action)
+	return err
+}
+
+// setAgentVisibility sets the flag discoverable of live agent id, locked by
+// the caller, and audits a change as agent.visibility_changed with p as
+// actor. It reports whether the value changed.
+func setAgentVisibility(ctx context.Context, tx pgx.Tx, p Principal, id string, visible bool) (bool, error) {
+	tag, err := tx.Exec(ctx, "UPDATE agents SET discoverable=$2 WHERE id=$1 AND discoverable<>$2", id, visible)
+	if err != nil || tag.RowsAffected() != 1 {
+		return false, err
+	}
+	return true, agentSettingEvent(ctx, tx, p, id, "agent.visibility_changed")
+}
+
+// renameAgentRow sets the name of live agent id, locked by the caller, and
+// audits a change as agent.renamed with p as actor. It reports whether the
+// name changed.
+func renameAgentRow(ctx context.Context, tx pgx.Tx, p Principal, id, name string) (bool, error) {
+	tag, err := tx.Exec(ctx, "UPDATE agent_specs SET name=$2 WHERE agent_id=$1 AND name<>$2", id, name)
+	if err != nil || tag.RowsAffected() != 1 {
+		return false, err
+	}
+	return true, agentSettingEvent(ctx, tx, p, id, "agent.renamed")
 }
 
 // RenameAgent sets a live organization agent's name (ADR 028 §3.1), under
@@ -205,15 +228,8 @@ func (c *AgentCatalog) RenameAgent(ctx context.Context, p Principal, id, key, na
 		if a.Phase != "LIVE" {
 			return 0, nil, ErrUnavailable
 		}
-		tag, err := tx.Exec(ctx, "UPDATE agent_specs SET name=$2 WHERE agent_id=$1 AND name<>$2", id, name)
-		if err != nil {
+		if _, err := renameAgentRow(ctx, tx, p, id, name); err != nil {
 			return 0, nil, err
-		}
-		if tag.RowsAffected() == 1 {
-			if _, err := tx.Exec(ctx, `INSERT INTO tenant_agent_audit(id,tenant_id,actor_principal_id,agent_id,action)
-                VALUES($1,$2,$3,$4,'agent.renamed')`, newID("audit"), p.TenantID, p.ID, id); err != nil {
-				return 0, nil, err
-			}
 		}
 		v, _, err := readTenantAgent(ctx, tx, p, id)
 		return 200, v, err

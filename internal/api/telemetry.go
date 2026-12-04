@@ -19,7 +19,8 @@ var problemCodes = []string{"agent_already_exists", "agent_unavailable", "applic
 	"organization_name_taken", "organization_quota_exceeded", "outcome_unknown", "pool_exhausted", "provider_address_not_allowed", "queue_full", "quota_below_agent", "request_too_large", "requester_revoked", "source_credential_name_taken", "corpus_name_taken", "corpus_incompatible", "corpus_unavailable", "version_conflict", "source_credential_unavailable", "storage_capacity_unavailable",
 	"storage_pressure", "stream_capacity", "temporarily_unavailable", "too_many_streams",
 	"rate_limited", "organization_rate_limited", "authentication_rate_limited", "too_many_principal_streams", "too_many_organization_streams",
-	"too_many_uploads", "upload_capacity", "activation_required", "cors_not_allowed", "too_many_downloads", "download_capacity", "too_many_organization_downloads"}
+	"too_many_uploads", "upload_capacity", "activation_required", "cors_not_allowed", "too_many_downloads", "download_capacity", "too_many_organization_downloads",
+	"approval_cap_reached"}
 
 var (
 	httpMethods   = []string{"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"}

@@ -146,7 +146,8 @@ func hideUnlessStillSeen(ctx context.Context, tx pgx.Tx, p Principal, role, agen
 // ReserveTenant creates a tenant-owned agent reservation. Like Reserve it only
 // records a durable provisioning operation; the worker creates the volume.
 func (c *AgentCatalog) reserveTenant(ctx context.Context, p Principal, key string, in CreateAgentInput) (APIReceipt, error) {
-	if in.OwnerUserID != "" || !displayName(in.Name) || !catalogName(in.Harness.Name) || !catalogName(in.Harness.Version) {
+	// A name set from v0.1.26 on follows the name rule (ADR 028 §3.1).
+	if in.OwnerUserID != "" || !validName(in.Name) || !catalogName(in.Harness.Name) || !catalogName(in.Harness.Version) {
 		return APIReceipt{}, ErrInput
 	}
 	r := in.Resources
@@ -623,24 +624,9 @@ func (c *AgentCatalog) deleteTenant(ctx context.Context, p Principal, id, key st
 		AgentID string `json:"agent_id"`
 	}{id}
 	result, err := c.accounts.withTenantReceipt(ctx, tx, p, "agent.delete/"+id, key, in, func() (int, any, error) {
-		if err := requestDeletion(ctx, tx, a, p.ID); err != nil {
+		op, _, err := requestTenantDeletion(ctx, tx, p, a, host)
+		if err != nil {
 			return 0, nil, err
-		}
-		var op string
-		if err := tx.QueryRow(ctx, "SELECT coalesce(operation_id,'') FROM deletion_operations WHERE agent_id=$1", id).Scan(&op); err != nil {
-			return 0, nil, err
-		}
-		if op == "" {
-			if op, err = insertTenantOperation(ctx, tx, p, id, host, "delete"); err != nil {
-				return 0, nil, err
-			}
-			if _, err := tx.Exec(ctx, "UPDATE deletion_operations SET operation_id=$2 WHERE agent_id=$1", id, op); err != nil {
-				return 0, nil, err
-			}
-			// Audited once: later requests share this operation.
-			if err := auditTenantAgent(ctx, tx, p, id, nil, "agent.delete_requested"); err != nil {
-				return 0, nil, err
-			}
 		}
 		return 202, AgentCreation{AgentID: id, OperationID: op, Status: "PENDING"}, nil
 	})
@@ -648,6 +634,32 @@ func (c *AgentCatalog) deleteTenant(ctx context.Context, p Principal, id, key st
 		return APIReceipt{}, err
 	}
 	return result, commit(ctx, tx)
+}
+
+// requestTenantDeletion requests the deletion of tenant agent a, locked by
+// the caller, on its host: the deletion barrier, then one delete operation
+// that later requests share. It answers that operation and whether this
+// request created it, which is audited once as agent.delete_requested.
+func requestTenantDeletion(ctx context.Context, tx pgx.Tx, p Principal, a agent, host string) (string, bool, error) {
+	if err := requestDeletion(ctx, tx, a, p.ID); err != nil {
+		return "", false, err
+	}
+	var op string
+	if err := tx.QueryRow(ctx, "SELECT coalesce(operation_id,'') FROM deletion_operations WHERE agent_id=$1", a.ID).Scan(&op); err != nil {
+		return "", false, err
+	}
+	if op != "" {
+		return op, false, nil
+	}
+	op, err := insertTenantOperation(ctx, tx, p, a.ID, host, "delete")
+	if err != nil {
+		return "", false, err
+	}
+	if _, err = tx.Exec(ctx, "UPDATE deletion_operations SET operation_id=$2 WHERE agent_id=$1", a.ID, op); err != nil {
+		return "", false, err
+	}
+	// Audited once: later requests share this operation.
+	return op, true, auditTenantAgent(ctx, tx, p, a.ID, nil, "agent.delete_requested")
 }
 
 func effectiveAgentPermissions(ctx context.Context, tx pgx.Tx, tenant, principal, agent string) ([]string, error) {
