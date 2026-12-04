@@ -146,7 +146,8 @@ func hideUnlessStillSeen(ctx context.Context, tx pgx.Tx, p Principal, role, agen
 // ReserveTenant creates a tenant-owned agent reservation. Like Reserve it only
 // records a durable provisioning operation; the worker creates the volume.
 func (c *AgentCatalog) reserveTenant(ctx context.Context, p Principal, key string, in CreateAgentInput) (APIReceipt, error) {
-	if in.OwnerUserID != "" || !displayName(in.Name) || !catalogName(in.Harness.Name) || !catalogName(in.Harness.Version) {
+	// A name set from v0.1.26 on follows the name rule (ADR 028 §3.1).
+	if in.OwnerUserID != "" || !validName(in.Name) || !catalogName(in.Harness.Name) || !catalogName(in.Harness.Version) {
 		return APIReceipt{}, ErrInput
 	}
 	r := in.Resources

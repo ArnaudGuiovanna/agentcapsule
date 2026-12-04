@@ -3399,7 +3399,8 @@ paths:
         accepted. Requires agent:create and
         current role org_owner, org_admin or agent_operator. The agent belongs to the authenticated organization,
         and a tenant can have several agents. Provisioning of the tenant agent
-        reuses the existing worker.
+        reuses the existing worker. Since v0.1.26 its name follows the name
+        rule of AgentName (ADR 028); a name outside it answers 400.
       security: [{delegatedBearer: []}, {serviceBearer: []}]
       parameters: [{$ref: '#/components/parameters/IdempotencyKey'}]
       requestBody:
@@ -3411,7 +3412,7 @@ paths:
               additionalProperties: false
               required: [name, harness, resources]
               properties:
-                name: {type: string, minLength: 1, maxLength: 100}
+                name: {$ref: '#/components/schemas/AgentName'}
                 harness:
                   type: object
                   additionalProperties: false
