@@ -149,7 +149,7 @@ One caller must not starve the others:
 credential and is never limited:
 
 ```json
-{"api_major":1,"cli_protocol":1,"release":"v0.1.25","api_version":"0.1.25"}
+{"api_major":1,"cli_protocol":1,"release":"v0.1.26","api_version":"0.1.26"}
 ```
 
 `release` is the release the server was built for (`development` for an
@@ -703,9 +703,9 @@ in step with the server:
 
 **Versions.**
 
-1. `info.version` is the release the contract ships in: `0.1.25` in
-   v0.1.25. The SDK package's version is that release:
-   `@agentcapsule/sdk@0.1.25` is generated from v0.1.25.
+1. `info.version` is the release the contract ships in: `0.1.26` in
+   v0.1.26. The SDK package's version is that release:
+   `@agentcapsule/sdk@0.1.26` is generated from v0.1.26.
 2. Before its first request with a credential, each SDK client reads
    `GET /v1/version` once and refuses a server whose `api_major` is not 1.
    `cli_protocol` is the CLI's, and the SDK ignores it.
