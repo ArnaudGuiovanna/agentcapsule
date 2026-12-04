@@ -45,7 +45,7 @@ var reviewedWriters = map[string]string{
 	"installRolloutTemplate":    "its caller: InstallRolloutSpec, organizations FOR UPDATE before the placement's lock",
 	"RevokeServiceToken":        "authorizeIdentityMutation: authorizeTenantAdminMutation",
 	"RotateLLMProviderSecret":   "authorizeTenantAdminMutation",
-	"SetInboundPolicy":          "authorizeAgentSetting: organizations FOR UPDATE",
+	"setInboundMode":            "its callers: SetInboundPolicy (authorizeAgentSetting) and SetManagedAgentConsent (managedSetting, authorizeManager with lock), organizations FOR UPDATE",
 	"SetLLMAliasAccess":         "authorizeTenantAdminMutation",
 	"SetLLMAliasOperations":     "authorizeTenantAdminMutation",
 	"SetLLMAliasPrices":         "authorizeTenantAdminMutation",
