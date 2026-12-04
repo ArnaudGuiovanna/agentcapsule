@@ -39,9 +39,9 @@
         "code_challenge_method": {"const": "S256"},
         "scopes": {
           "type": "array",
-          "description": "The scopes a sign-in may request. member:invite is for a manager's sign-in; managed-team:read, managed-member:read and managed-member:manage for a manager's area (ADR 027).",
-          "items": {"enum": ["openid", "email", "org:read", "agent:read", "agent:invoke", "agent:content:read", "member:accept", "member:invite",
-            "managed-team:read", "managed-member:read", "managed-member:manage"]}
+          "description": "The scopes a sign-in may request. owned-agent:configure lets a member rename the agents they own and set their consent (ADR 028); member:invite is for a manager's sign-in; managed-team:read, managed-member:read and managed-member:manage for a manager's area (ADR 027), and managed-agent:manage for the agents a manager creates and configures (ADR 028).",
+          "items": {"enum": ["openid", "email", "org:read", "agent:read", "agent:invoke", "agent:content:read", "member:accept", "owned-agent:configure", "member:invite",
+            "managed-team:read", "managed-member:read", "managed-member:manage", "managed-agent:manage"]}
         }
       }
     },

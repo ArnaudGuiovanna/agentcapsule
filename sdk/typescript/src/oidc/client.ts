@@ -17,7 +17,7 @@ import { KeySet, verifyIdToken, type IdTokenClaims } from "./jwt.js";
  * invitation is matched against, and the five application scopes a member
  * uses. Every route of the person client needs only these.
  */
-export const PERSON_SCOPES: readonly string[] = Object.freeze(["openid", "email", "org:read", "agent:read", "agent:invoke", "agent:content:read", "member:accept"]);
+export const PERSON_SCOPES: readonly string[] = Object.freeze(["openid", "email", "org:read", "agent:read", "agent:invoke", "agent:content:read", "member:accept", "owned-agent:configure"]);
 
 /**
  * The scope a manager adds to invite members (`startSignIn({ manager: true })`).
@@ -32,7 +32,7 @@ export const MANAGER_SCOPE = "member:invite";
  * applied policy names the person in `manager_ids`. The identity provider
  * must offer them to the application's client.
  */
-export const MANAGER_AREA_SCOPES: readonly string[] = Object.freeze(["managed-team:read", "managed-member:read", "managed-member:manage"]);
+export const MANAGER_AREA_SCOPES: readonly string[] = Object.freeze(["managed-team:read", "managed-member:read", "managed-member:manage", "managed-agent:manage"]);
 
 const SCOPE = /^[\x21\x23-\x5b\x5d-\x7e]+$/;
 const DEFAULT_TIMEOUT_MS = 30_000;

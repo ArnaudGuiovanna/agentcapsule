@@ -71,7 +71,7 @@ const invalid = (e: unknown) => e instanceof AgentCapsuleError && e.code === "in
 
 describe("manager area", () => {
   it("names the scopes a manager's sign-in asks for", () => {
-    assert.deepEqual([...MANAGER_AREA_SCOPES], ["managed-team:read", "managed-member:read", "managed-member:manage"]);
+    assert.deepEqual([...MANAGER_AREA_SCOPES], ["managed-team:read", "managed-member:read", "managed-member:manage", "managed-agent:manage"]);
     assert.ok(Object.isFrozen(MANAGER_AREA_SCOPES));
   });
 

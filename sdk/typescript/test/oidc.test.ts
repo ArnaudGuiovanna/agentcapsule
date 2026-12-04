@@ -106,7 +106,7 @@ describe("sign-in", () => {
     assert.equal(params.response_type, "code");
     assert.equal(params.client_id, CLIENT_ID);
     assert.equal(params.redirect_uri, REDIRECT_URI);
-    assert.equal(params.scope, "openid email org:read agent:read agent:invoke agent:content:read member:accept");
+    assert.equal(params.scope, "openid email org:read agent:read agent:invoke agent:content:read member:accept owned-agent:configure");
     assert.equal(params.scope, PERSON_SCOPES.join(" "));
     assert.equal(params.state, transaction.state);
     assert.equal(params.nonce, transaction.nonce);
