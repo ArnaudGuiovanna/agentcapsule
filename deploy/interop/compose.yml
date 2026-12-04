@@ -44,11 +44,15 @@ services:
       - directory-data:/directory-data
 
   oasf:
-    image: ghcr.io/arnaudguiovanna/agentcapsule/runtime:oasf-2.0.0-20261203@sha256:8be3e05c129f3b3f7169f8093e3723b922e5bf53863d2a9b30a7ed0b41405b7d
+    image: ghcr.io/arnaudguiovanna/agentcapsule/runtime:oasf-2.0.0-20261204@sha256:4de24b00185097e03d4b389318ac1dcd26e6ac9dadb1f9b337fdffb837bf8355
     <<: *hardening
     environment:
       SCHEMA_EXTENSION: ""
       LOG_LEVEL: warning
+      # Without it the release starts Erlang distribution (-sname) with the
+      # cookie baked into the public image, and epmd on port 4369; only HTTP
+      # on 8080 is used.
+      RELEASE_DISTRIBUTION: none
     volumes:
       - oasf-schema:/app/schema:ro
     tmpfs: ["/tmp"]
@@ -81,7 +85,7 @@ services:
       start_interval: 2s
 
   directory-edge:
-    image: ghcr.io/arnaudguiovanna/agentcapsule/runtime:haproxy-3.2-20261203@sha256:d65a80bbce9954d51896703abdb617fb0b8dca0a087d79361429e29fc48c4fde
+    image: ghcr.io/arnaudguiovanna/agentcapsule/runtime:haproxy-3.2-20261204@sha256:8f5f932a81015f43f61b524e839241704747f0bdcaf10e82d1c5727e8083ccb5
     <<: *hardening
     volumes:
       - ./haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro

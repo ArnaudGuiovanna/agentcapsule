@@ -2,7 +2,7 @@
 # contains nothing of Agent Capsule. scripts/build-adapted-harness.py builds it,
 # adds the adapter (/agentcapsule/capsule-adapter and adapter.json) to its
 # filesystem and packs it into harness.ext4: it never runs as a container.
-FROM ghcr.io/arnaudguiovanna/agentcapsule/runtime:python-3.13-20261203@sha256:e7d81ee4e7a69fc59e3c7a2292904855e6f366472f94f3302f666844285051f1
+FROM ghcr.io/arnaudguiovanna/agentcapsule/runtime:python-3.13-20261204@sha256:c4c2fc09bd613ce6596986f0b056362941b4dc54defbb1d6438404f1a7e31317
 COPY requirements.txt agent.py /opt/agent/
 RUN pip install --no-cache-dir --disable-pip-version-check --require-hashes --only-binary=:all: -r /opt/agent/requirements.txt \
  && python3 -m compileall -q /opt/agent && chmod -R a+rX /opt/agent

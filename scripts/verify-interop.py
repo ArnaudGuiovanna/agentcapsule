@@ -67,7 +67,8 @@ A2A_SLIM_TESTS = {"TestA2AOverSLIMThroughThePrivateNode"}
 # The platform's SLIM bridge (runtime/slimbridge, INT-04).
 BRIDGE_LIBRARY_TESTS = {"TestTheWorkerContractIsTheSameOnBothSides", "TestConfigurationIsCheckedBeforeConnecting",
                         "TestTheBridgeSocketOpensToAWorkerOfItsOwnAccount", "TestNames"}
-BRIDGE_SERVICE_TESTS = {"TestBridgesCarryDeliveriesThroughTheNode", "TestABridgeEndsWhenTheNodeIsLostAndANewOneWorks"}
+BRIDGE_SERVICE_TESTS = {"TestBridgesCarryDeliveriesThroughTheNode", "TestIdleProbesAndDeliveriesLeaveNoMemoryBehind",
+                        "TestABridgeEndsWhenTheNodeIsLostAndANewOneWorks"}
 # The platform's own Directory client and publisher (internal/directory).
 PLATFORM_TESTS = {"TestPublisherAgainstThePrivateDirectory"}
 # deploy/systemd. The user manager applies neither users, capabilities nor IP

@@ -62,6 +62,64 @@ type Bridge struct {
 	healthy         atomic.Bool
 	mu              sync.Mutex
 	names           map[string]*served
+	// probeMu serializes probes; probeLine is the line they share while
+	// they succeed.
+	probeMu   sync.Mutex
+	probeLine *line
+}
+
+// line is an A2A client on a SLIM RPC channel of its own. The channel opens a
+// SLIM session on its first call and keeps it until it is closed: freeing a
+// channel does not end its session. The session, its state and the tasks
+// reading it would then stay on both bridges for the life of the process
+// (about 280 KB per session, measured with bindings v3.3.9).
+type line struct {
+	client  *a2aclient.Client
+	channel *slimrpc.Channel
+}
+
+// closeTimeout bounds the end of a session whose peer does not answer.
+const closeTimeout = 2 * time.Second
+
+// dial opens a line to name. No message crosses SLIM until the first call.
+func (b *Bridge) dial(ctx context.Context, name string) (*line, error) {
+	remote, err := slim.NameFromString(name)
+	if err != nil {
+		return nil, err
+	}
+	channel := slimrpc.ChannelNewWithConnection(b.self, remote, &b.outConn)
+	card := &a2a.AgentCard{Name: name, Description: "Agent Capsule delivery endpoint", Version: "1",
+		SupportedInterfaces: []*a2a.AgentInterface{a2a.NewAgentInterface(name, a2aslimrpc.SLIMProtocol)},
+		DefaultInputModes:   []string{deliveryType}, DefaultOutputModes: []string{receiptType}}
+	transport := a2aclient.TransportFactoryFn(func(context.Context, *a2a.AgentCard, *a2a.AgentInterface) (a2aclient.Transport, error) {
+		return a2aslimrpc.NewTransport(channel), nil
+	})
+	client, err := a2aclient.NewFactory(a2aclient.WithDefaultsDisabled(), a2aclient.WithTransport(a2aslimrpc.SLIMProtocol, transport)).CreateFromCard(ctx, card)
+	if err != nil {
+		channel.Destroy()
+		return nil, err
+	}
+	return &line{client: client, channel: channel}, nil
+}
+
+// close ends the line's session on both bridges, then frees the channel.
+func (l *line) close() {
+	timeout := closeTimeout
+	_ = l.channel.CloseAsync(&timeout)
+	l.channel.Destroy()
+}
+
+// send sends one A2A message on the line and returns the task.
+func (l *line) send(ctx context.Context, part *a2a.Part) (*a2a.Task, error) {
+	result, err := l.client.SendMessage(ctx, &a2a.SendMessageRequest{Message: a2a.NewMessage(a2a.MessageRoleUser, part)})
+	if err != nil {
+		return nil, err
+	}
+	task, ok := result.(*a2a.Task)
+	if !ok {
+		return nil, errors.New("the recipient answered without a task")
+	}
+	return task, nil
 }
 
 // Connect opens the bridge's two connections to the node. The bridge sends as
@@ -163,25 +221,15 @@ func (b *Bridge) Release(idle time.Duration) int {
 
 var errInvalid = errors.New("invalid")
 
-// call sends one A2A message to name over SLIM and returns the task.
+// call sends one A2A message to name over SLIM, on a line of its own that it
+// closes, and returns the task.
 func (b *Bridge) call(ctx context.Context, name string, part *a2a.Part) (*a2a.Task, error) {
-	card := &a2a.AgentCard{Name: name, Description: "Agent Capsule delivery endpoint", Version: "1",
-		SupportedInterfaces: []*a2a.AgentInterface{a2a.NewAgentInterface(name, a2aslimrpc.SLIMProtocol)},
-		DefaultInputModes:   []string{deliveryType}, DefaultOutputModes: []string{receiptType}}
-	client, err := a2aclient.NewFactory(a2aclient.WithDefaultsDisabled(), a2aslimrpc.WithSLIMRPCTransport(b.self, &b.outConn)).CreateFromCard(ctx, card)
+	l, err := b.dial(ctx, name)
 	if err != nil {
 		return nil, err
 	}
-	defer client.Destroy()
-	result, err := client.SendMessage(ctx, &a2a.SendMessageRequest{Message: a2a.NewMessage(a2a.MessageRoleUser, part)})
-	if err != nil {
-		return nil, err
-	}
-	task, ok := result.(*a2a.Task)
-	if !ok {
-		return nil, errors.New("the recipient answered without a task")
-	}
-	return task, nil
+	defer l.close()
+	return l.send(ctx, part)
 }
 
 // Send carries one delivery to the bridge answering on to, and returns the
@@ -221,15 +269,28 @@ func (b *Bridge) Send(ctx context.Context, in SendRequest) (Receipt, int, string
 }
 
 // Probe sends the bridge a message through the node and waits for its answer.
+// Probes share one line, hence one session, while they succeed: even a closed
+// session leaves a little memory in the probe's server until it stops, which
+// it never does. A failed probe closes the line; the next one opens a new one.
 func (b *Bridge) Probe(ctx context.Context) error {
-	task, err := b.call(ctx, b.probe, &a2a.Part{Content: a2a.Raw("probe"), MediaType: probeType})
+	b.probeMu.Lock()
+	defer b.probeMu.Unlock()
+	if b.probeLine == nil {
+		l, err := b.dial(ctx, b.probe)
+		if err != nil {
+			return err
+		}
+		b.probeLine = l
+	}
+	task, err := b.probeLine.send(ctx, &a2a.Part{Content: a2a.Raw("probe"), MediaType: probeType})
+	if err == nil && task.Status.State != a2a.TaskStateCompleted {
+		err = errors.New("probe not answered")
+	}
 	if err != nil {
-		return err
+		b.probeLine.close()
+		b.probeLine = nil
 	}
-	if task.Status.State != a2a.TaskStateCompleted {
-		return errors.New("probe not answered")
-	}
-	return nil
+	return err
 }
 
 // probeWithin bounds a probe on the Go side too: once the node is gone, a

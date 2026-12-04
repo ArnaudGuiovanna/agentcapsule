@@ -258,12 +258,11 @@ class AllowlistTest(Temporary):
         self.assertEqual(out.getvalue(), "")
 
     def test_no_entry_covers_an_openssl_advisory_that_alpine_3_24_fixes(self):
-        # The Alpine 3.24 targets carry the rebuilt OpenSSL 3.5.9-r20261121
-        # (deploy/images/openssl), which keeps Alpine's patches for OpenSSL's
-        # advisory of 2026-11-10; Alpine 3.24's security data records their
-        # fix (3.5.9-r1), so grype reports none of them there. v0.1.0's
-        # release scan listed those four entries as unused. Only the OASF
-        # image, on Alpine 3.23 (no record, a match by NVD CPE), needs them.
+        # The Alpine 3.24 targets carry the rebuilt OpenSSL (deploy/images/openssl),
+        # which holds the fixes of OpenSSL's advisory of 2026-11-10; Alpine
+        # 3.24's security data records them (3.5.9-r1), so grype reports none
+        # of them there. v0.1.0's release scan listed those four entries as
+        # unused. Since OpenSSL 3.5.10 (pinned 2026-12-04) no entry covers them.
         qualification = json.loads((SCAN.ROOT / "deploy/images/openssl/qualification.json").read_text())
         targets = [SCAN.target_name("image", ref) for ref, profile in qualification["registry_images"].items()
                    if profile == "alpine-3.24"]
@@ -312,6 +311,18 @@ class ScanTest(Temporary):
         self.assertEqual([f["patch_commit"] for f in fixed], ["commit"])
         self.assertEqual(remaining, others)
         self.assertEqual(SCAN.verified_backports([finding], args[0], None, *args[2:]), ([], [finding]))
+
+    def test_a_qualification_without_backports_verifies_no_finding(self):
+        # The OpenSSL 3.5.10 build carries no backport: once its images are
+        # pinned, the qualification lists no advisory and every finding stays.
+        qualification = json.loads((SCAN.ROOT / "deploy/images/openssl/qualification.json").read_text())
+        qualification["advisories"] = {}
+        profile = qualification["registry_images"][next(iter(qualification["registry_images"]))]
+        name, package = next(iter(qualification["profiles"][profile].items()))
+        finding = {"package": name, "type": "apk", "purl": package["purl"], "version": qualification["version"],
+                   "id": "CVE-2026-84786"}
+        self.assertEqual(SCAN.verified_backports([finding], "registry:x", profile, qualification, self.dir, {}, None),
+                         ([], [finding]))
 
     def oidc_unit(self):
         path = self.dir / TOOLS.OIDC_UNIT

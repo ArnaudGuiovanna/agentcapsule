@@ -27,6 +27,7 @@ import runtime_images as RI  # noqa: E402
 
 DIGEST = "b" * 64
 SPEC = RI.load_spec()
+VERSION = RI.built_version()
 
 
 def config(diff_ids, user="", entrypoint=None, cmd=None, arch="amd64"):
@@ -65,7 +66,7 @@ class FakeRun:
         if args[1] == "run":
             return subprocess.CompletedProcess(args, 0, stdout=(
                 "1" * 64 + "  /usr/lib/libcrypto.so.3\n" + "2" * 64 + "  /usr/lib/libssl.so.3\n"
-                "libcrypto3-3.5.9-r20261121\nlibssl3-3.5.9-r20261121\n"))
+                f"libcrypto3-{VERSION}\nlibssl3-{VERSION}\nzlib-1.4-r0\n"))
         raise AssertionError(f"unexpected command {args}")
 
 
@@ -89,6 +90,29 @@ class Spec(unittest.TestCase):
             self.assertIn("RUNTIME_BASE=" + image["runtime_base"], readme)
             self.assertIn("RUNTIME_USER=" + image["runtime_user"], readme)
         self.assertIn("BUILD_BASE=" + oasf["build_base"], readme)
+
+    def test_the_dockerfile_builds_the_version_of_the_recipe(self):
+        # The openssl APK that the runtime stage installs is the package that
+        # the patched Alpine recipe builds, from the tarball the build stage adds.
+        context = ROOT / SPEC["context"]
+        recipe = (context / "alpine-recipe.patch").read_text()
+        pkgver, = re.findall(r"^ pkgver=(\S+)$", recipe, re.M)
+        pkgrel, = re.findall(r"^\+pkgrel=([0-9]{8})$", recipe, re.M)
+        self.assertEqual(VERSION, f"{pkgver}-r{pkgrel}")
+        dockerfile = (context / "Dockerfile").read_text()
+        self.assertIn(f"/openssl-{pkgver}.tar.gz ./openssl-{pkgver}.tar.gz\n", dockerfile)
+        for line in dockerfile.splitlines():
+            if line.startswith("ADD "):
+                self.assertRegex(line, r"^ADD --chown=builder:builder --chmod=0644 --checksum=sha256:[0-9a-f]{64} https://")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for name in (RI.SPEC_FILE, SPEC["context"] + "/Dockerfile"):
+                (root / name).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(ROOT / name, root / name)
+            (root / SPEC["context"] / "Dockerfile").write_text(
+                dockerfile.replace(f"/openssl-{VERSION}.apk", "/openssl-*.apk"))
+            with self.assertRaises(ValueError):
+                RI.built_version(root)
 
     def test_every_image_is_built_with_all_three_arguments(self):
         for name, image in SPEC["images"].items():
@@ -266,7 +290,7 @@ class Build(unittest.TestCase):
     def packages(self):
         stream = io.BytesIO()
         with tarfile.open(fileobj=stream, mode="w") as tar:
-            for name, data in (("out/main/x86_64/libcrypto3-3.5.9-r20261121.apk", b"crypto"),
+            for name, data in ((f"out/main/x86_64/libcrypto3-{VERSION}.apk", b"crypto"),
                                ("out/main/x86_64/APKINDEX.tar.gz", b"index"), ("etc/passwd", b"x")):
                 info = tarfile.TarInfo(name)
                 info.size = len(data)
@@ -277,13 +301,13 @@ class Build(unittest.TestCase):
         repository = SPEC["repository"]
         tags = {f"{repository}:{name}-20261201": "sha256:" + c * 64 for name, c in zip(SPEC["images"], "123")}
         run = FakeRun(digests=tags)
-        record = RI.build("20261201", run=run, packages=lambda image: {"libcrypto3-3.5.9-r20261121.apk": "a" * 64})
+        record = RI.build("20261201", run=run, packages=lambda image: {f"libcrypto3-{VERSION}.apk": "a" * 64})
         self.assertEqual(set(record["images"]), set(SPEC["images"]))
         for name, entry in record["images"].items():
             tag = f"{repository}:{name}-20261201"
             self.assertEqual(entry["ref"], tag + "@" + tags[tag])
             self.assertEqual(entry["files"]["usr/lib/libcrypto.so.3"], "1" * 64)
-            self.assertEqual(entry["versions"], {"libcrypto3": "3.5.9-r20261121", "libssl3": "3.5.9-r20261121"})
+            self.assertEqual(entry["versions"], {"libcrypto3": VERSION, "libssl3": VERSION})
         builds = [c for c in run.calls if c[1:3] == ["buildx", "build"]]
         self.assertEqual(len(builds), 3)
         for call in builds:
@@ -306,7 +330,7 @@ class Build(unittest.TestCase):
             with self.assertRaises(ValueError):
                 RI.build(suffix, run=FakeRun(), packages=lambda image: {})
 
-    def test_build_refuses_an_image_without_the_qualified_openssl(self):
+    def test_build_refuses_an_image_without_the_openssl_of_the_dockerfile(self):
         repository = SPEC["repository"]
         tags = {f"{repository}:{name}-20261201": "sha256:" + c * 64 for name, c in zip(SPEC["images"], "123")}
         run = FakeRun(digests=tags)
@@ -315,7 +339,7 @@ class Build(unittest.TestCase):
         def old_openssl(args, **kwargs):
             result = original(args, **kwargs)
             if args[1] == "run":
-                result.stdout = result.stdout.replace("r20261121", "r0")
+                result.stdout = result.stdout.replace(VERSION, VERSION.split("-r")[0] + "-r0")
             return result
         with self.assertRaisesRegex(ValueError, "OpenSSL"):
             RI.build("20261201", run=old_openssl, packages=lambda image: {})
@@ -337,13 +361,13 @@ class Build(unittest.TestCase):
                 return False
         image = SPEC["images"]["oasf-2.0.0"]
         digests = RI.package_digests(image, popen=Popen)
-        self.assertEqual(digests, {"libcrypto3-3.5.9-r20261121.apk":
+        self.assertEqual(digests, {f"libcrypto3-{VERSION}.apk":
                                    "da2f073e06f78938166f247273729dfe465bf7e46105c13ce7cc651047bf0ca4"})
 
     def test_the_summary_names_each_reference_to_pin(self):
         record = {"tag_suffix": "20261201", "commit": "c" * 40, "images": {
             name: {"ref": f"{SPEC['repository']}:{name}-20261201@sha256:{DIGEST}", "files": {"usr/lib/libssl.so.3": "1" * 64},
-                   "versions": {"libssl3": "3.5.9-r20261121"}, "packages": {"libssl3.apk": "2" * 64}}
+                   "versions": {"libssl3": VERSION}, "packages": {"libssl3.apk": "2" * 64}}
             for name in SPEC["images"]}}
         text = RI.summary(record)
         for name in SPEC["images"]:

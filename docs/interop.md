@@ -105,6 +105,9 @@ platform over `capsule.v1`.
   - A packet capture of about four minutes of a lab variant (PostgreSQL and
     zot storage instead of SQLite) showed no DNS and no unicast traffic outside
     private ranges.
+  - The schema server listens on HTTP port 8080 only: `compose.yml` turns off
+    the Erlang distribution that its release starts by default, with the
+    cookie of the public image and epmd on port 4369.
 - **SLIM node.** It needs a normal Docker network to publish its port. It
   opens no outbound connection itself; blocking egress for it is the host
   firewall's job.
@@ -167,7 +170,9 @@ therefore sends a message through the node to its own probe name
 deadline counts as failed. systemd then starts a new process every 5 seconds
 until the node is back ([Running on a host](#running-on-a-host)). Names nobody
 delivered to for 10 minutes stop being served. Each A2A server keeps its tasks
-for 10 to 20 minutes only.
+for 10 to 20 minutes only. Probes share one SLIM session while they succeed; a
+failed probe closes it and the next one opens another. Each delivery opens its
+own session and closes it once answered.
 
 **Limits.**
 - On one host, a delivery leaves the worker and comes back to it through the
@@ -280,6 +285,7 @@ lab certificates, then runs Go tests against them:
 | `TestSLIMKeepsNothingForAnAbsentRecipient` | A session to an absent name fails; a message sent while the recipient is down is never delivered after it returns |
 | `TestA2AOverSLIMThroughThePrivateNode` | A2A `SendMessage` and `GetTask` over SLIM: completed task with its artifact, and the recipient sees the sender's verified identity |
 | `TestBridgesCarryDeliveriesThroughTheNode` | The SLIM bridge: a delivery from one bridge to an agent's name served by another bridge, then by the same bridge (one host), reaches the fake worker unchanged with the sending bridge's verified identity, and the receipt comes back; the worker's refusal and failure come back as codes; an absent name answers `unreachable` within the call's bound; platform names and unknown fields are refused |
+| `TestIdleProbesAndDeliveriesLeaveNoMemoryBehind` | 300 probes and 100 deliveries grow the bridge's anonymous memory by less than 32 KB per probe and 128 KB per delivery; a session left open costs about 280 KB |
 | `TestABridgeEndsWhenTheNodeIsLostAndANewOneWorks` | After the node restarts, the bridge ends with `slim_node_lost` (code 3) and a new bridge delivers again |
 | `TestPublisherAgainstThePrivateDirectory` | The platform's own publisher (`internal/directory`): its records pass the real schema, a new description replaces the old record, an unknown skill is refused and withdraws the record, a hidden agent is no longer found, and a neighbouring organization's scope finds nothing |
 
@@ -358,6 +364,12 @@ About 150 MiB in total. In separate runs:
     deadline.
   - An application that calls its own name over SLIM RPC never gets an answer;
     the bridge therefore probes a separate name.
+  - Freeing an RPC channel does not end its session: the session and the tasks
+    reading it stay on both ends until the process exits, about 280 KB per
+    session. Close the channel first. Up to v0.1.25 the bridge did not, and
+    grew by about 230 MB an hour while idle, one session per probe. A closed
+    session still leaves a few KB in the server that accepted it until that
+    server stops.
   - Between applications of one service, SLIM routes locally, without the node:
     the bridge sends and answers through two services.
   - The verified identity of an application is its name followed by `_` and an

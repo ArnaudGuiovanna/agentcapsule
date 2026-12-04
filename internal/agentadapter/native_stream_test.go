@@ -173,6 +173,12 @@ func TestA2AStreamingAndResubscriptionUseTheSameTask(t *testing.T) {
 				stages = append(stages, "snapshot")
 				l.peers.set(string(id), "PROCESSING")
 			case *a2a.TaskStatusUpdateEvent:
+				// A working task's status is sent again when its timestamp
+				// changes (here when the recipient replies, before the reply
+				// is read), so a second "working" is legitimate.
+				if e.Status.State == a2a.TaskStateWorking && len(stages) > 0 && stages[len(stages)-1] == "working" {
+					continue
+				}
 				if e.Status.State == a2a.TaskStateWorking {
 					stages = append(stages, "working")
 					l.peers.mu.Lock()
