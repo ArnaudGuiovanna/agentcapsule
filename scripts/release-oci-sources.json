@@ -1790,86 +1790,36 @@
       "url": "https://raw.githubusercontent.com/alpinelinux/aports/2cee8a7328d061418336ad327b512d96bcd7bc5e/main/ncurses/cleanup-pkgconfig-ldflags.patch"
     }
   ],
-  "apk:openssl:agentcapsule@d6e1784e314014682a2108c319dfb6b4c0753bfa": [
+  "apk:openssl:agentcapsule@56e98a86be9a25ac40ef49bdd8ddf26c0dbe379f": [
     {
       "name": "APKBUILD",
-      "sha256": "3db5f8f76df5014cc263e59f21c3399766b35c2e4d3cdbf1cbaab5c6138a0c2d",
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/0f4c7e8d0f5f7cebbdc2156eca4391080b732bf2/main/openssl/APKBUILD"
+      "sha256": "1d8a6a569287a2b528721af4efcd1f7fb692cf445a8c35c7562e14774adb3b19",
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/cfb6d6707229d0229667025f983ba271d3c02bec/main/openssl/APKBUILD"
     },
     {
       "name": "auxv.patch",
       "sha256": "0b3a36c0f1b3d8e0adcf02c251374ce4d2578b0c9f4b88207bf85c5c1b58c7d8",
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/0f4c7e8d0f5f7cebbdc2156eca4391080b732bf2/main/openssl/auxv.patch"
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/cfb6d6707229d0229667025f983ba271d3c02bec/main/openssl/auxv.patch"
     },
     {
       "name": "openssl-fips.post-install",
       "sha256": "441311401af66e9f1b4b38730827ade609669196f91c56b82351a7226b903755",
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/0f4c7e8d0f5f7cebbdc2156eca4391080b732bf2/main/openssl/openssl-fips.post-install"
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/cfb6d6707229d0229667025f983ba271d3c02bec/main/openssl/openssl-fips.post-install"
     },
     {
-      "name": "CVE-2026-88822.patch",
-      "sha256": "50f7cc52fb146703379ca043d17e204c4fda99c684efe3db6d6f3ae1d175bd2a",
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/0f4c7e8d0f5f7cebbdc2156eca4391080b732bf2/main/openssl/CVE-2026-88822.patch"
-    },
-    {
-      "name": "CVE-2026-88823.patch",
-      "sha256": "a945077c0a978dbfe5af5e4f7174a2151466547f8fb94562f395baa7b6b7c147",
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/0f4c7e8d0f5f7cebbdc2156eca4391080b732bf2/main/openssl/CVE-2026-88823.patch"
-    },
-    {
-      "name": "CVE-2026-95691.patch",
-      "sha256": "93d8e82fdc995172a6d5cc6952491658106191bd5ac221d34596adbddfcd1afe",
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/0f4c7e8d0f5f7cebbdc2156eca4391080b732bf2/main/openssl/CVE-2026-95691.patch"
-    },
-    {
-      "name": "CVE-2026-95692.patch",
-      "sha256": "0e328604c0038de6629a29322ae5f02d2f5f5128c2625b57ca64262efab99e05",
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/0f4c7e8d0f5f7cebbdc2156eca4391080b732bf2/main/openssl/CVE-2026-95692.patch"
-    },
-    {
-      "name": "CVE-2026-107496.patch",
-      "sha256": "77d3759d279c71af59629c4a0fa82d8272a099762f2fa9e3f66d7ca5ed544157",
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/0f4c7e8d0f5f7cebbdc2156eca4391080b732bf2/main/openssl/CVE-2026-107496.patch"
-    },
-    {
-      "name": "openssl-3.5.9.tar.gz",
-      "sha256": "603f5602e2eef00d77fbd429d34dcd5822bb301757a1bc9cdb24c670f1eb859a",
-      "url": "https://distfiles.alpinelinux.org/distfiles/v3.24/openssl-3.5.9.tar.gz"
+      "name": "openssl-3.5.10.tar.gz",
+      "sha256": "809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03",
+      "url": "https://distfiles.alpinelinux.org/distfiles/v3.24/openssl-3.5.10.tar.gz"
     },
     {
       "name": "Dockerfile",
-      "sha256": "672e7c4c88acbb70d2d5bc1cef87a3c4263ee4cb98e663770fdb9b28c7a83bd4",
-      "url": "https://raw.githubusercontent.com/ArnaudGuiovanna/agentcapsule/d6e1784e314014682a2108c319dfb6b4c0753bfa/deploy/images/openssl/Dockerfile"
-    },
-    {
-      "name": "107493.patch",
-      "sha256": "35b5992eba0727eec1bd4fdb4dfdb8249db416e499b1158cf4daca256ee9a701",
-      "url": "https://raw.githubusercontent.com/ArnaudGuiovanna/agentcapsule/d6e1784e314014682a2108c319dfb6b4c0753bfa/deploy/images/openssl/107493.patch"
-    },
-    {
-      "name": "107494.patch",
-      "sha256": "8b48076df4b26e0dc73f3411823bc8ffcb6831a2a3f116f80426ba84fa38ea30",
-      "url": "https://raw.githubusercontent.com/ArnaudGuiovanna/agentcapsule/d6e1784e314014682a2108c319dfb6b4c0753bfa/deploy/images/openssl/107494.patch"
-    },
-    {
-      "name": "121482.patch",
-      "sha256": "e10b5e946d553f7b54bee2533c946fcc63e3702fa562eb4c4ffefd0a86809e2f",
-      "url": "https://raw.githubusercontent.com/ArnaudGuiovanna/agentcapsule/d6e1784e314014682a2108c319dfb6b4c0753bfa/deploy/images/openssl/121482.patch"
-    },
-    {
-      "name": "124709.patch",
-      "sha256": "e7750c46c9b9740e414b1d52c7b5d0b318c4675531735f492992ccac76aae32a",
-      "url": "https://raw.githubusercontent.com/ArnaudGuiovanna/agentcapsule/d6e1784e314014682a2108c319dfb6b4c0753bfa/deploy/images/openssl/124709.patch"
-    },
-    {
-      "name": "84786.patch",
-      "sha256": "4003f1536e6285c77cf28927ce0ce34a2b9b11640cdb8e00c52c278149fcf60c",
-      "url": "https://raw.githubusercontent.com/ArnaudGuiovanna/agentcapsule/d6e1784e314014682a2108c319dfb6b4c0753bfa/deploy/images/openssl/84786.patch"
+      "sha256": "57c19970897fc1f0eaa19d121267962e0d7cf3e0f700497fa79feb19aea7aad6",
+      "url": "https://raw.githubusercontent.com/ArnaudGuiovanna/agentcapsule/56e98a86be9a25ac40ef49bdd8ddf26c0dbe379f/deploy/images/openssl/Dockerfile"
     },
     {
       "name": "alpine-recipe.patch",
-      "sha256": "d2048ac77b832d580d39ffb72a0c36e684cd48a130a750527b52b92a19df127c",
-      "url": "https://raw.githubusercontent.com/ArnaudGuiovanna/agentcapsule/d6e1784e314014682a2108c319dfb6b4c0753bfa/deploy/images/openssl/alpine-recipe.patch"
+      "sha256": "db51edc0c657cc57a8475d928620ea1f8fa47e23aff75c8718ee4da3dac1a917",
+      "url": "https://raw.githubusercontent.com/ArnaudGuiovanna/agentcapsule/56e98a86be9a25ac40ef49bdd8ddf26c0dbe379f/deploy/images/openssl/alpine-recipe.patch"
     }
   ],
   "apk:pax-utils:v3.23@3912b4fa83437852312ad3c37a00229ff59fab1c": [
@@ -1967,38 +1917,28 @@
       "url": "https://raw.githubusercontent.com/alpinelinux/aports/a41b6056e253c1268f63d0b134e8a23e9c875c50/main/socat/use-linux-headers.patch"
     }
   ],
-  "apk:zlib:v3.23@b92621a82657b055485976b304462bddf9aa9183": [
+  "apk:zlib:v3.23@0436c6d655a04cbfd7987202a970f5aa7870a901": [
     {
       "name": "APKBUILD",
-      "sha256": "6a3c1cfd5f3670a84b1ad522d0007be2282b4fa2441b29273a12d32a86693ec3",
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/b92621a82657b055485976b304462bddf9aa9183/main/zlib/APKBUILD"
+      "sha256": "4f36ca092f06125076baff75624deb977a1ecbd3deda6e1bbdc7ebc02802ce21",
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/0436c6d655a04cbfd7987202a970f5aa7870a901/main/zlib/APKBUILD"
     },
     {
-      "name": "zlib-1.3.2.tar.gz",
-      "sha256": "bb329a0a2cd0274d05519d61c667c062e06990d72e125ee2dfa8de64f0119d16",
-      "url": "https://distfiles.alpinelinux.org/distfiles/v3.23/zlib-1.3.2.tar.gz"
-    },
-    {
-      "name": "CVE-2026-85091.patch",
-      "sha256": "110ff14375733173d8aa54574473424fbd7dfe4b81f1ca34a759c6fe14b15b14",
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/b92621a82657b055485976b304462bddf9aa9183/main/zlib/CVE-2026-85091.patch"
+      "name": "zlib-1.4.tar.gz",
+      "sha256": "02dd159783677a749c04adbdd02b55b8a2bcc7e054f51b76b549199a916ad584",
+      "url": "https://distfiles.alpinelinux.org/distfiles/v3.23/zlib-1.4.tar.gz"
     }
   ],
-  "apk:zlib:v3.24@0afa2da0e8c8051c6f8f64a7a388e5a259904245": [
+  "apk:zlib:v3.24@bdf501c870a92a05c097857401f69c48c4810384": [
     {
       "name": "APKBUILD",
-      "sha256": "c9348892bf3857602fe74fcc1d411e263b408b7d70344170396f5993a62bbe26",
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/0afa2da0e8c8051c6f8f64a7a388e5a259904245/main/zlib/APKBUILD"
+      "sha256": "f03e134596ecd53717a25715fd7b7616a0ad42a151246ee9c2a06242370ec51b",
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/bdf501c870a92a05c097857401f69c48c4810384/main/zlib/APKBUILD"
     },
     {
-      "name": "zlib-1.3.2.tar.gz",
-      "sha256": "bb329a0a2cd0274d05519d61c667c062e06990d72e125ee2dfa8de64f0119d16",
-      "url": "https://distfiles.alpinelinux.org/distfiles/v3.24/zlib-1.3.2.tar.gz"
-    },
-    {
-      "name": "CVE-2026-85091.patch",
-      "sha256": "110ff14375733173d8aa54574473424fbd7dfe4b81f1ca34a759c6fe14b15b14",
-      "url": "https://raw.githubusercontent.com/alpinelinux/aports/0afa2da0e8c8051c6f8f64a7a388e5a259904245/main/zlib/CVE-2026-85091.patch"
+      "name": "zlib-1.4.tar.gz",
+      "sha256": "02dd159783677a749c04adbdd02b55b8a2bcc7e054f51b76b549199a916ad584",
+      "url": "https://distfiles.alpinelinux.org/distfiles/v3.24/zlib-1.4.tar.gz"
     }
   ],
   "deb:base-files:12.4+deb12u15": [

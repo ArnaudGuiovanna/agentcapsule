@@ -821,10 +821,10 @@ repository write access (package settings, Manage Actions access).
 **After the OpenSSL 3.5.10 and zlib 1.4 rebuild.** The Dockerfile builds
 OpenSSL `3.5.10-r20261204` without backports, from Alpine's recipe at aports
 `cfb6d670` (3.24-stable), and installs Alpine's zlib 1.4-r0
-(CVE-2026-4738). Until its images are pinned, the qualification keeps
-describing the images of 3 December (`3.5.9-r20261121` and five backports),
-so the scans of `main` stay consistent. Once the workflow has passed, one
-commit pins the new images:
+(CVE-2026-4738). Until a build's images are pinned, the qualification keeps
+describing the pinned ones, so the scans of `main` stay consistent. Once the
+workflow has passed, one commit pins the new images (done on 4 December 2026
+for the images of run 47305235988, built from 56e98a8):
 
 1. The seven files of the previous pin (commit `7fc3dc6`): the three
    references in `deploy/images/openssl/qualification.json`

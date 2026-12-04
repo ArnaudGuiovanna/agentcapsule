@@ -258,12 +258,11 @@ class AllowlistTest(Temporary):
         self.assertEqual(out.getvalue(), "")
 
     def test_no_entry_covers_an_openssl_advisory_that_alpine_3_24_fixes(self):
-        # The Alpine 3.24 targets carry the rebuilt OpenSSL 3.5.9-r20261121
-        # (deploy/images/openssl), which keeps Alpine's patches for OpenSSL's
-        # advisory of 2026-11-10; Alpine 3.24's security data records their
-        # fix (3.5.9-r1), so grype reports none of them there. v0.1.0's
-        # release scan listed those four entries as unused. Only the OASF
-        # image, on Alpine 3.23 (no record, a match by NVD CPE), needs them.
+        # The Alpine 3.24 targets carry the rebuilt OpenSSL (deploy/images/openssl),
+        # which holds the fixes of OpenSSL's advisory of 2026-11-10; Alpine
+        # 3.24's security data records them (3.5.9-r1), so grype reports none
+        # of them there. v0.1.0's release scan listed those four entries as
+        # unused. Since OpenSSL 3.5.10 (pinned 2026-12-04) no entry covers them.
         qualification = json.loads((SCAN.ROOT / "deploy/images/openssl/qualification.json").read_text())
         targets = [SCAN.target_name("image", ref) for ref, profile in qualification["registry_images"].items()
                    if profile == "alpine-3.24"]
