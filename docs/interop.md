@@ -105,6 +105,9 @@ platform over `capsule.v1`.
   - A packet capture of about four minutes of a lab variant (PostgreSQL and
     zot storage instead of SQLite) showed no DNS and no unicast traffic outside
     private ranges.
+  - The schema server listens on HTTP port 8080 only: `compose.yml` turns off
+    the Erlang distribution that its release starts by default, with the
+    cookie of the public image and epmd on port 4369.
 - **SLIM node.** It needs a normal Docker network to publish its port. It
   opens no outbound connection itself; blocking egress for it is the host
   firewall's job.

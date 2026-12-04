@@ -313,6 +313,18 @@ class ScanTest(Temporary):
         self.assertEqual(remaining, others)
         self.assertEqual(SCAN.verified_backports([finding], args[0], None, *args[2:]), ([], [finding]))
 
+    def test_a_qualification_without_backports_verifies_no_finding(self):
+        # The OpenSSL 3.5.10 build carries no backport: once its images are
+        # pinned, the qualification lists no advisory and every finding stays.
+        qualification = json.loads((SCAN.ROOT / "deploy/images/openssl/qualification.json").read_text())
+        qualification["advisories"] = {}
+        profile = qualification["registry_images"][next(iter(qualification["registry_images"]))]
+        name, package = next(iter(qualification["profiles"][profile].items()))
+        finding = {"package": name, "type": "apk", "purl": package["purl"], "version": qualification["version"],
+                   "id": "CVE-2026-84786"}
+        self.assertEqual(SCAN.verified_backports([finding], "registry:x", profile, qualification, self.dir, {}, None),
+                         ([], [finding]))
+
     def oidc_unit(self):
         path = self.dir / TOOLS.OIDC_UNIT
         path.parent.mkdir(parents=True, exist_ok=True)
