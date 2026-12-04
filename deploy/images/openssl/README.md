@@ -12,7 +12,7 @@ OpenSSL 3.5.10 (1 December 2026) contains the five fixes that the previous build
 | CVE-2026-107494 | Proposed change [33544](https://github.com/openssl/openssl/pull/33544), [cc6ddac](https://github.com/openssl/openssl/commit/cc6ddac0e961798d351f86919d488d53be16960e) | [734c6cd](https://github.com/openssl/openssl/commit/734c6cd7444bdbf589bfec917e47598c1b21ddd3), the same production change |
 | CVE-2026-84786 | Proposed change [33634](https://github.com/openssl/openssl/pull/33634), [d54155a](https://github.com/openssl/openssl/commit/d54155a80a4fa8d2ebc2a5a850e7ea8270818217) | [1ad8513](https://github.com/openssl/openssl/commit/1ad851363d5b8588b0d40edcc045fd633e93f0c2), the same production change |
 
-Until the images built from this Dockerfile are pinned, [qualification.json](qualification.json) still describes the pinned images of 3 December: OpenSSL `3.5.9-r20261121` and its five backports. The [re-pin checklist](../../../docs/release.md#runtime-images) replaces it.
+Until the images built from this Dockerfile are pinned, [qualification.json](qualification.json) still describes the pinned images of 3 December: OpenSSL `3.5.9-r20261121` and its five backports. The [re-pin checklist](../../../docs/release.md#runtime-images) lists what changes when they are.
 
 ## Build the images
 
