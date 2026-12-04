@@ -8,10 +8,17 @@ type Schemas = components["schemas"];
 /** Whether a request carries a brief, and whether its requester shared it. */
 export type BriefStatus = Schemas["BriefStatus"];
 
-/** A request an agent received, as its owner (read_content) sees it. */
+/**
+ * A request an agent received, as its owner (read_content) sees it. Since
+ * v0.1.26, `sender_name` is the sending agent's current name.
+ */
 export type ReceivedRequest = Schemas["ReceivedRequest"];
 
-/** A request the person's invocation sent; brief and reply on the single read only. */
+/**
+ * A request the person's invocation sent; brief and reply on the single read
+ * only. Since v0.1.26, `sender_name` and `recipient_name` are the agents'
+ * current names.
+ */
 export type SentRequest = Schemas["SentRequest"];
 
 /** One step of the recipient's work: a tool's start or end, never its arguments. */

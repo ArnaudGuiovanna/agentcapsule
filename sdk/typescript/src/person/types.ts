@@ -6,8 +6,28 @@ type Schemas = components["schemas"];
 /** GET /v1/organizations/current: the person's organization, principal and role. */
 export type CurrentOrganization = paths["/v1/organizations/current"]["get"]["responses"][200]["content"]["application/json"];
 
-/** An agent the person sees through an assignment (the tenant domain's agent). */
+/**
+ * An agent the person sees through an assignment (the tenant domain's
+ * agent). Since v0.1.26, `owned` says whether the person owns it: then they
+ * may rename it and set its inbound mode (ADR 028).
+ */
 export type TenantAgent = Schemas["TenantAgent"];
+
+/**
+ * An agent of the organization's directory, as every member sees it (ADR
+ * 028, v0.1.26): its name, its owner's or team's name, whether it accepts
+ * requests now, and its consent. Names are not unique: show `owner` or
+ * `team` beside `name`.
+ */
+export type DirectoryAgent = Schemas["DirectoryAgent"];
+
+/**
+ * How an agent accepts requests from the other agents of its organization:
+ * `manual` holds each one for a person's approval (the default); `auto`
+ * delivers it at once, so that every visible agent of the organization may
+ * make it work without its owner's approval.
+ */
+export type InboundMode = Schemas["InboundModeInput"]["mode"];
 
 /** GET /v1/agents/{id}/capabilities. */
 export type AgentCapabilities = paths["/v1/agents/{id}/capabilities"]["get"]["responses"][200]["content"]["application/json"];
@@ -72,7 +92,10 @@ export type DownloadLink = Schemas["DownloadLink"] & {
   href: string;
 };
 
-/** A request from another agent that an agent holds for approval. */
+/**
+ * A request from another agent that an agent holds for approval. Since
+ * v0.1.26, `sender_name` is the sending agent's current name.
+ */
 export type HeldRequest = Schemas["HeldRequest"];
 
 /** The answer of accepting or declining a held request. */
@@ -106,8 +129,34 @@ export type ManagedTeam = Schemas["ManagedTeam"];
 /** A member of a managed team: who they are and their activation's state, never their content. */
 export type ManagedMember = Schemas["ManagedMember"];
 
-/** An agent of a managed team or of its members, with the team's and the members' access. */
+/**
+ * An agent of a managed team or of its members, with the team's and the
+ * members' access. Since v0.1.26: `framed` (the manager area created it;
+ * then `template`), `visible` and `consent` (ADR 028).
+ */
 export type ManagedAgent = Schemas["ManagedAgent"];
+
+/** A template revision the application's administrators approved, as a manager chooses it (ADR 028). */
+export type ManagerTemplate = Schemas["ManagerTemplate"];
+
+/**
+ * Who gets an agent a manager creates or assigns: `{principal_id}` of a
+ * member of the team (neither the manager nor another manager of the
+ * application), or `{team: true}` for the whole team.
+ */
+export type ManagedAssignee = Schemas["ManagedAssignee"];
+
+/** The body of a manager's creation: an approved `template` (name@revision), a `name` and an `assignee`. */
+export type ManagedAgentInput = Schemas["ManagedAgentInput"];
+
+/** A manager's creation or deletion, recorded: follow the agent with getManagedAgent. */
+export type ManagedAgentOperation = Schemas["ManagedAgentOperation"];
+
+/** A manager's withdrawal: the assignments it revoked. */
+export type ManagedWithdrawal = Schemas["ManagedWithdrawal"];
+
+/** An assignment of an agent to a person or a team, with its permissions. */
+export type AgentAssignment = Schemas["AgentAssignment"];
 
 /** One active assignment of a managed agent, to the team or to one of its members. */
 export type ManagedAccess = Schemas["ManagedAccess"];

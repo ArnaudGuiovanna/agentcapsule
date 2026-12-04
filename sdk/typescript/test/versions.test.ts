@@ -67,6 +67,21 @@ describe("feature gate", () => {
     }
   });
 
+  it("counts a release candidate as the release it prepares, whose contract it serves", async () => {
+    for (const release of ["v0.1.26-rc.1", "v0.1.26-rc.2", "v0.1.26-rehearsal.1"]) {
+      const s = await server({ api_major: 1, cli_protocol: 1, release, api_version: "0.1.26" });
+      try {
+        const t = new Transport({ baseUrl: s.url, token: TOKEN, allowInsecureLoopback: true });
+        await t.json({ method: "GET", path: "/v1/new", since: "v0.1.26" });
+        await t.json({ method: "GET", path: "/v1/old", since: "v0.1.22" });
+        await assert.rejects(t.json({ method: "GET", path: "/v1/next", since: "v0.1.27" }), (e: unknown) => e instanceof FeatureUnavailableError && e.serverRelease === release);
+        assert.equal(s.requests.length, 2, release);
+      } finally {
+        await s.close();
+      }
+    }
+  });
+
   it("counts an installation without release as v0.1.18", async () => {
     const s = await server({ api_major: 1, cli_protocol: 1 });
     try {

@@ -19,6 +19,11 @@ export const ProblemCode = {
   AGENT_ALREADY_EXISTS: "agent_already_exists",
   AGENT_UNAVAILABLE: "agent_unavailable",
   APPLICATION_CLIENT_NOT_APPROVED: "application_client_not_approved",
+  /**
+   * 409 to a manager's creation of an agent: the template approval's
+   * `max_agents` is reached; nothing is reserved (ADR 028, v0.1.26).
+   */
+  APPROVAL_CAP_REACHED: "approval_cap_reached",
   ATTACHMENT_QUOTA_EXCEEDED: "attachment_quota_exceeded",
   ATTACHMENT_TOO_LARGE: "attachment_too_large",
   ATTACHMENT_UNAVAILABLE: "attachment_unavailable",

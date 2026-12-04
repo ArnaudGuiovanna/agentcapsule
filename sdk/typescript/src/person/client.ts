@@ -22,13 +22,16 @@ import {
 } from "./requests.js";
 import type {
   Activation,
+  AgentAssignment,
   AgentCapabilities,
   Attachment,
   Conversation,
   CurrentOrganization,
+  DirectoryAgent,
   DirectoryEntry,
   DownloadLink,
   HeldRequest,
+  InboundMode,
   InboundPolicy,
   Invitation,
   InvitationInput,
@@ -37,10 +40,15 @@ import type {
   InvocationInput,
   InvocationListState,
   ManagedAgent,
+  ManagedAgentInput,
+  ManagedAgentOperation,
+  ManagedAssignee,
   ManagedDepartureInput,
   ManagedMember,
   ManagedTeam,
   ManagedTransferInput,
+  ManagedWithdrawal,
+  ManagerTemplate,
   ProducedFile,
   ProducedFileList,
   RequestDecision,
@@ -50,6 +58,17 @@ import type {
 
 /** The release that first serves the files an agent returns (`x-since` of listInvocationFiles). */
 const FILES_SINCE = "v0.1.22";
+/** The release that first serves the organization's directory (`x-since` of listDirectoryAgents, ADR 028). */
+const DIRECTORY_SINCE = "v0.1.26";
+/**
+ * The release that first serves an owner's settings to an application
+ * token: renameAgent, and setInboundMode, whose route only administrators
+ * used before (ADR 028).
+ */
+const OWNER_SETTINGS_SINCE = "v0.1.26";
+/** The release that first serves the agents a manager creates and sets (ADR 028). */
+const MANAGED_AGENTS_SINCE = "v0.1.26";
+const DIRECTORY_PAGE = 100;
 
 /** The options of the signed-in person's client. */
 export interface AgentCapsuleOptions extends ClientOptions {
@@ -206,6 +225,63 @@ function checkManagedLimit(limit: unknown): number {
   return limit;
 }
 
+/**
+ * A name set from v0.1.26 on, as the API checks it (ADR 028 §3.1): 1 to 60
+ * characters (code points) and at most 240 bytes of UTF-8, without leading
+ * or trailing white space, and without a character that changes how a name
+ * shows: controls, format characters (bidi embeddings, overrides, isolates
+ * and marks, zero-width characters, the byte-order mark), line and
+ * paragraph separators. A lone surrogate is refused too: it has no UTF-8.
+ */
+function checkAgentName(name: unknown): string {
+  if (typeof name !== "string" || name === "" || name.trim() !== name || /[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u.test(name) ||
+    [...name].length > 60 || new TextEncoder().encode(name).length > 240) {
+    throw argument("an agent name is 1 to 60 characters and 240 bytes of UTF-8, without leading or trailing space, and without control, format (bidi, zero-width) or line separator characters");
+  }
+  return name;
+}
+
+function checkInboundMode(mode: unknown): InboundMode {
+  if (mode !== "auto" && mode !== "manual") throw argument("an inbound mode is 'auto' or 'manual'");
+  return mode;
+}
+
+/** The body of an assignee: the fields the contract allows, and only them. */
+function assigneeOf(assignee: unknown): ManagedAssignee {
+  const a = (assignee !== null && typeof assignee === "object" ? assignee : {}) as { principal_id?: unknown; team?: unknown };
+  const principal = a.principal_id;
+  if (a.team === undefined && typeof principal === "string" && principal !== "" && principal.length <= 100) return { principal_id: principal };
+  if (principal === undefined && a.team === true) return { team: true };
+  throw argument("an assignee is {principal_id} of a member of the team (1 to 100 characters), or {team: true}");
+}
+
+function checkTemplateRevision(template: unknown): string {
+  if (typeof template !== "string" || [...template].length < 3 || [...template].length > 112) {
+    throw argument("template is an approved revision, name@revision, as listManagerTemplates gives it");
+  }
+  return template;
+}
+
+function checkDirectoryLimit(limit: unknown): number {
+  if (typeof limit !== "number" || !Number.isInteger(limit) || limit < 1 || limit > DIRECTORY_PAGE) throw argument("a page of the directory holds 1 to 100 items");
+  return limit;
+}
+
+/** The directory's filter; an empty `q` keeps every agent. */
+function directoryQuery(filter: DirectoryFilter | undefined): Query {
+  const q = filter?.q;
+  if (q === undefined || q === "") return {};
+  if (typeof q !== "string" || [...q].length > 60) throw argument("q is 1 to 60 characters");
+  return { q };
+}
+
+/** The directory's keyset cursor: the last item's `agent_id`. */
+function directoryCursor(item: DirectoryAgent): string {
+  const id = (item as { agent_id?: unknown } | null)?.agent_id;
+  if (typeof id !== "string" || id === "") throw new InvalidResponseError("invalid_response", "a directory agent has no agent_id to continue after", 200);
+  return id;
+}
+
 function checkSeconds(value: number | undefined, name: string): number | undefined {
   if (value !== undefined && (!Number.isSafeInteger(value) || value <= 0)) throw argument(`${name} is a positive whole number of seconds`);
   return value;
@@ -293,7 +369,8 @@ async function bytesOf(data: AttachmentFile["data"]): Promise<Uint8Array<ArrayBu
  * the application's server: its token is the person's OIDC access token, and
  * every call is checked by the platform against that person's rights. It
  * offers what an application token may do, and nothing that administers the
- * organization but a manager's own teams (ADR 027).
+ * organization but an owner's settings of their own agents and a manager's
+ * own teams and their agents (ADR 027, ADR 028).
  */
 export class AgentCapsule extends BaseClient {
   /** The default application of the invitation and activation calls. */
@@ -356,6 +433,69 @@ export class AgentCapsule extends BaseClient {
   /** GET /v1/agents/{id}/inbound: whether requests from other agents wait for approval (`manual`). */
   async getAgentInbound(agentId: string, control?: RequestControl): Promise<InboundPolicy> {
     return this.#json({ ...controlOf(control), method: "GET", path: apiPath`/v1/agents/${agentId}/inbound` });
+  }
+
+  /**
+   * PUT /v1/agents/{id}/name: renames an agent the person owns (`owned` on
+   * the agent: a direct assignment with `read_content`, and no team holds
+   * it), with `owned-agent:configure` (v0.1.26, ADR 028). The name follows
+   * the API's rule, checked before sending: 1 to 60 characters, no leading
+   * or trailing space, no control, bidi, zero-width or line separator
+   * character. Names are not unique. A team's agent answers 403 (its
+   * managers rename it), an agent the person does not see 404, an agent not
+   * live 409 `agent_unavailable`; the same name 200, unchanged.
+   */
+  async renameAgent(agentId: string, name: string, control?: MutationControl): Promise<TenantAgent> {
+    const body = { name: checkAgentName(name) };
+    return this.#json({ ...mutationOf(control), method: "PUT", path: apiPath`/v1/agents/${agentId}/name`, body, since: OWNER_SETTINGS_SINCE });
+  }
+
+  /**
+   * PUT /v1/agents/{id}/inbound: sets how an agent the person owns accepts
+   * requests from other agents, with `owned-agent:configure` (v0.1.26, ADR
+   * 028). `auto` lets every visible agent of the organization make it work
+   * at once, without the owner's approval: say so next to the choice.
+   * `manual`, the default, holds each request for approval. A change
+   * applies to the requests submitted afterwards. The answers of renameAgent.
+   */
+  async setInboundMode(agentId: string, mode: InboundMode, control?: MutationControl): Promise<InboundPolicy> {
+    const body = { mode: checkInboundMode(mode) };
+    return this.#json({ ...mutationOf(control), method: "PUT", path: apiPath`/v1/agents/${agentId}/inbound`, body, since: OWNER_SETTINGS_SINCE });
+  }
+
+  // The organization's directory (ADR 028): v0.1.26 and later
+
+  /**
+   * GET /v1/directory/agents: the organization's visible agents, the
+   * person's own included, in ID order, page after page (1 to 100 a page):
+   * each one's name, its owner's or team's name, whether it accepts requests
+   * now (`accepts_requests`) and its consent. Never its state, harness,
+   * description, assignments or any e-mail. `q` keeps the agents whose
+   * name, owner's name or team's name contains it, ignoring case. Needs
+   * `agent:read`. Seeing an agent here does not open GET /v1/agents/{id}.
+   */
+  listDirectoryAgents(options?: ListOptions & DirectoryFilter): AsyncIterableIterator<DirectoryAgent> {
+    const query = directoryQuery(options);
+    const pageSize = checkDirectoryLimit(options?.pageSize ?? DIRECTORY_PAGE);
+    const control = controlOf(options);
+    return paginate<DirectoryAgent>(
+      (page) => this.#json<PageResponse<DirectoryAgent>>({ ...control, method: "GET", path: "/v1/directory/agents", query: { ...query, ...page }, since: DIRECTORY_SINCE }),
+      { pageSize, after: options?.after, cursor: directoryCursor },
+    );
+  }
+
+  /** GET /v1/directory/agents: one page; `nextCursor` is the last `agent_id`. */
+  async listDirectoryAgentsPage(page?: PageOptions & DirectoryFilter, control?: RequestControl): Promise<Page<DirectoryAgent>> {
+    const query = directoryQuery(page);
+    const limit = checkDirectoryLimit(page?.limit ?? DIRECTORY_PAGE);
+    const answer = await this.#json<PageResponse<DirectoryAgent>>({
+      ...controlOf(control),
+      method: "GET",
+      path: "/v1/directory/agents",
+      query: { ...query, after: page?.after, limit },
+      since: DIRECTORY_SINCE,
+    });
+    return toPage(answer, limit, directoryCursor);
   }
 
   // Invocations
@@ -678,6 +818,9 @@ export class AgentCapsule extends BaseClient {
    * GET .../managed-teams/{team}/agents: the agents of a managed team and of
    * its members, with the access the team and those members have, page
    * after page (1 to 100 a page). Metadata only. Needs `managed-team:read`.
+   * Since v0.1.26 it also lists the agents the manager area created for the
+   * team without an assignee, and gives `framed`, `template`, `visible` and
+   * `consent`.
    */
   listManagedAgents(teamId: string, options?: ManagedListOptions): AsyncIterableIterator<ManagedAgent> {
     return this.#managedList<ManagedAgent>(teamId, "agents", options, (a) => a.id);
@@ -712,6 +855,117 @@ export class AgentCapsule extends BaseClient {
    */
   async disableMember(activationId: string, input: ManagedDepartureInput, options?: AppMutationControl): Promise<Activation> {
     return this.#managedEvent(activationId, "disable", { version: checkVersion(input?.version) }, options);
+  }
+
+  // Agents a manager creates and sets (ADR 028): v0.1.26 and later. The
+  // reads need `managed-team:read`, the changes `managed-agent:manage`. An
+  // agent outside the manager's view answers 404.
+
+  /**
+   * GET /v1/applications/{id}/manager-templates: the template revisions the
+   * application's administrators approved, which the manager may create
+   * agents from: what each pins (resources, corpora, model alias,
+   * capabilities), its `max_agents` and how many agents it holds. 403 for a
+   * person who manages no team.
+   */
+  async listManagerTemplates(options?: AppRequestControl): Promise<ManagerTemplate[]> {
+    const path = apiPath`/v1/applications/${this.#app(options)}/manager-templates`;
+    const answer = await this.#json<{ items: ManagerTemplate[] }>({ ...controlOf(options), method: "GET", path, since: MANAGED_AGENTS_SINCE });
+    if (!answer || !Array.isArray(answer.items)) throw new InvalidResponseError("invalid_response", "a list answer has no items", 200);
+    return answer.items;
+  }
+
+  /**
+   * POST .../managed-teams/{team}/agents: creates an agent of an approved
+   * template revision for a team the person manages, and gives it to one
+   * member of the team or to the whole team (read_metadata, invoke,
+   * read_content). The agent is created asleep, visible, with `manual`
+   * consent. 202 records it: follow it with getManagedAgent. 403: a
+   * template not approved, or an assignee who is the manager, another
+   * manager or not a member of the team. 409 `organization_quota_exceeded`
+   * (`error.quota`), `approval_cap_reached`, `deployment_capacity_exceeded`;
+   * 503 `storage_pressure`; 422 when the organization can no longer serve
+   * the revision. Nothing is reserved when it fails.
+   */
+  async createManagedAgent(teamId: string, input: ManagedAgentInput, options?: AppMutationControl): Promise<ManagedAgentOperation> {
+    if (input === null || typeof input !== "object") throw argument("a managed agent has a template, a name and an assignee");
+    const body = { template: checkTemplateRevision(input.template), name: checkAgentName(input.name), assignee: assigneeOf(input.assignee) };
+    const path = apiPath`/v1/applications/${this.#app(options)}/managed-teams/${teamId}/agents`;
+    return this.#json({ ...mutationOf(options), method: "POST", path, body, since: MANAGED_AGENTS_SINCE });
+  }
+
+  /**
+   * GET .../managed-agents/{agent}: one agent of the manager's view, with
+   * its access in the managed teams and its settings. Follow a creation
+   * here (`state`), and a deletion until it answers 404.
+   */
+  async getManagedAgent(agentId: string, options?: AppRequestControl): Promise<ManagedAgent> {
+    return this.#json({ ...controlOf(options), method: "GET", path: this.#managedAgentPath(agentId, "", options), since: MANAGED_AGENTS_SINCE });
+  }
+
+  /**
+   * POST .../managed-agents/{agent}/assign: gives an agent the manager area
+   * created, and that has no assignee in its team, to one member of the
+   * team or to the whole team. 403 for another agent or a refused assignee;
+   * 409 `invalid_transition` when it already has an assignee (withdraw it
+   * first).
+   */
+  async assignManagedAgent(agentId: string, assignee: ManagedAssignee, options?: AppMutationControl): Promise<AgentAssignment> {
+    return this.#managedAgentChange("POST", agentId, "assign", assigneeOf(assignee), options);
+  }
+
+  /**
+   * POST .../managed-agents/{agent}/withdraw: revokes every assignment of an
+   * agent the manager area created to its team or to a member of it. The
+   * agent stays in the team, unassigned and counted in the quotas, until it
+   * is assigned again or deleted. 409 `invalid_transition` when it has no
+   * assignee.
+   */
+  async withdrawManagedAgent(agentId: string, options?: AppMutationControl): Promise<ManagedWithdrawal> {
+    return this.#managedAgentChange("POST", agentId, "withdraw", {}, options);
+  }
+
+  /**
+   * DELETE .../managed-agents/{agent}: deletes an agent the manager area
+   * created. Its workspace and volume are destroyed for good once the
+   * deletion completes: ask the person to confirm first. 202 records it
+   * (again for an agent already being deleted): follow it with
+   * getManagedAgent until 404. 403 for another agent or one held from
+   * outside the managed teams; 409 `agent_unavailable` while it is created,
+   * `invalid_transition` when it holds a member's personal volume.
+   */
+  async deleteManagedAgent(agentId: string, options?: AppMutationControl): Promise<ManagedAgentOperation> {
+    return this.#managedAgentChange("DELETE", agentId, "", undefined, options);
+  }
+
+  /**
+   * PUT .../managed-agents/{agent}/name: renames an agent of the manager's
+   * view, framed or not (a member's personal agent included), when nobody
+   * outside the managed teams holds it (else 403). The name rule of
+   * renameAgent, checked before sending.
+   */
+  async renameManagedAgent(agentId: string, name: string, options?: AppMutationControl): Promise<ManagedAgent> {
+    return this.#managedAgentChange("PUT", agentId, "name", { name: checkAgentName(name) }, options);
+  }
+
+  /**
+   * PUT .../managed-agents/{agent}/inbound: sets the consent of an agent of
+   * the manager's view, on the terms of renameManagedAgent. `auto` lets
+   * every visible agent of the organization make it work without approval.
+   */
+  async setManagedAgentConsent(agentId: string, mode: InboundMode, options?: AppMutationControl): Promise<ManagedAgent> {
+    return this.#managedAgentChange("PUT", agentId, "inbound", { mode: checkInboundMode(mode) }, options);
+  }
+
+  /**
+   * PUT .../managed-agents/{agent}/visibility: shows or hides an agent of
+   * the manager's view, on the terms of renameManagedAgent. A hidden agent
+   * leaves the directory and receives no new request; it may still send
+   * requests.
+   */
+  async setManagedAgentVisibility(agentId: string, visible: boolean, options?: AppMutationControl): Promise<ManagedAgent> {
+    if (typeof visible !== "boolean") throw argument("visible is true or false");
+    return this.#managedAgentChange("PUT", agentId, "visibility", { visible }, options);
   }
 
   // Held requests
@@ -926,6 +1180,22 @@ export class AgentCapsule extends BaseClient {
     return this.#json({ ...mutationOf(options), method: "POST", path, body, since: MANAGER_AREA_SINCE });
   }
 
+  #managedAgentPath(agentId: string, action: "" | "assign" | "withdraw" | "name" | "inbound" | "visibility", options: { applicationId?: string | undefined } | undefined): string {
+    const agent = apiPath`/v1/applications/${this.#app(options)}/managed-agents/${agentId}`;
+    return action === "" ? agent : `${agent}/${action}`;
+  }
+
+  async #managedAgentChange<T>(
+    method: "POST" | "PUT" | "DELETE",
+    agentId: string,
+    action: "" | "assign" | "withdraw" | "name" | "inbound" | "visibility",
+    body: Record<string, unknown> | undefined,
+    options: AppMutationControl | undefined,
+  ): Promise<T> {
+    const path = this.#managedAgentPath(agentId, action, options);
+    return this.#json<T>({ ...mutationOf(options), method, path, body, since: MANAGED_AGENTS_SINCE });
+  }
+
   #app(options: { applicationId?: string | undefined } | undefined): string {
     const id = options?.applicationId ?? this.applicationId;
     if (!id) throw argument("no application: pass applicationId, or build the client with one (AgentCapsule.fromConnection)");
@@ -972,6 +1242,16 @@ export interface InvocationFilter {
   state?: InvocationListState | undefined;
   /** Only the person's own invocations with this conversation label (v0.1.22 and later). */
   conversationId?: string | undefined;
+}
+
+/** The filter of the organization's directory (v0.1.26). */
+export interface DirectoryFilter {
+  /**
+   * Keeps the agents whose name, owner's name or team's name contains it,
+   * ignoring case: 1 to 60 characters, `%` and `_` taken literally. Empty or
+   * absent: every agent.
+   */
+  q?: string | undefined;
 }
 
 function invocationFilter(options: InvocationFilter | undefined): { query: Query; since: string | undefined } {

@@ -45,7 +45,9 @@ the SDK ignores fields it does not know, and enum values and codes may be
 added, so keep a default branch. An operation added by a later release
 names that release (`since`); an older installation gets
 `FeatureUnavailableError` and the request is not sent. An installation
-whose `/v1/version` gives no `release` counts as v0.1.18.
+whose `/v1/version` gives no `release` counts as v0.1.18. A release
+candidate (`v0.1.26-rc.1`) counts as the release it prepares, whose
+contract it carries.
 
 TypeScript projects need `"moduleResolution"` set to `node16`, `nodenext` or
 `bundler`, which read the package's `exports`.
@@ -103,9 +105,11 @@ call rejects with the signal's reason.
 browser or on the application's server. Its token is the person's OIDC
 access token. It reaches what an application token may reach: the person's
 organization, the agents assigned to them, their invocations and files,
-invitations, the requests their agents hold for approval, and, for a
-manager, the teams they manage. Administration (roles, permissions, teams,
-assignments, agents) stays in the CLI.
+invitations, the requests their agents hold for approval, the
+organization's directory, the settings of the agents the person owns, and,
+for a manager, the teams they manage and their agents. Administration
+(roles, permissions, teams, policies, templates, assignments outside a
+manager's teams) stays in the CLI.
 
 ### Configuration
 
@@ -139,20 +143,26 @@ each policy's `allowedTeams` and `managerIds` (`policies`).
 | `agent:invoke` | invocations, uploads, cancellation, held requests |
 | `agent:content:read` | results, live events, download links |
 | `member:accept` | accepting an invitation |
+| `owned-agent:configure` | renaming an agent the person owns, and setting its inbound mode (v0.1.26) |
 | `member:invite` | inviting members: managers only |
-| `managed-team:read` | a manager's teams, their agents and access (v0.1.22) |
+| `managed-team:read` | a manager's teams, their agents and access, the approved templates (v0.1.22) |
 | `managed-member:read` | the members of a manager's teams (v0.1.22) |
 | `managed-member:manage` | moving a manager's member to another of their teams, or recording their departure (v0.1.22) |
+| `managed-agent:manage` | creating, assigning, withdrawing, deleting and setting the agents of a manager's teams (v0.1.26) |
 
-`PERSON_SCOPES` holds the first seven, and every sign-in asks for them.
+`PERSON_SCOPES` holds the first eight, and every sign-in asks for them.
 `startSignIn({ manager: true })` adds `MANAGER_SCOPE`, `member:invite`; the
 API also requires the manager in the policy's `manager_ids`.
 `startSignIn({ managerArea: true })` adds `MANAGER_AREA_SCOPES`, the last
-three, which the API honours only for a person an applied policy names in
+four, which the API honours only for a person an applied policy names in
 `manager_ids`. Scopes listed in `scopes` or in the app connection wait for
 those sign-ins. The identity provider must offer them to the client
 (`host oidc realm update`, then `host oidc client create NAME --update`,
-with the bundled realm).
+with the bundled realm): a sign-in that asks for a scope the client is not
+offered fails there. `owned-agent:configure` and `managed-agent:manage` are
+new in v0.1.26, so update the realm and the client with the installation
+(or, for the first, pass `scopes` without it). Neither opens anything by
+itself: the API checks the ownership or the management at each request.
 
 ### Sign-in in a browser
 
@@ -311,6 +321,12 @@ source address, shared by everyone behind one NAT.
 | `downloadUrl(link)` | the absolute URL of `/v1/downloads/{token}` |
 | `invite(input)` | `POST /v1/applications/{id}/invitations` |
 | `acceptInvitation(proof)`, `getActivation(id)`, `waitForActivation(id)` | `POST /v1/applications/{id}/accept`, `GET .../activations/{aid}` |
+| `renameAgent(id, name)`, `setInboundMode(id, mode)` | `PUT /v1/agents/{id}/name`, `PUT /v1/agents/{id}/inbound` (v0.1.26) |
+| `listDirectoryAgents({q})`, `listDirectoryAgentsPage(...)` | `GET /v1/directory/agents` (v0.1.26) |
+| `listManagedTeams()`, `listManagedMembers(teamId)`, `listManagedAgents(teamId)`, `transferMember(...)`, `disableMember(...)` | `GET /v1/applications/{id}/managed-teams`, `.../{team}/members`, `.../{team}/agents`, `POST .../activations/{aid}/transfer`, `/disable` (v0.1.22) |
+| `listManagerTemplates()`, `createManagedAgent(teamId, input)` | `GET /v1/applications/{id}/manager-templates`, `POST .../managed-teams/{team}/agents` (v0.1.26) |
+| `getManagedAgent(id)`, `assignManagedAgent(...)`, `withdrawManagedAgent(id)`, `deleteManagedAgent(id)` | `GET`, `DELETE /v1/applications/{id}/managed-agents/{agent}`, `POST .../assign`, `/withdraw` (v0.1.26) |
+| `renameManagedAgent(...)`, `setManagedAgentConsent(...)`, `setManagedAgentVisibility(...)` | `PUT .../managed-agents/{agent}/name`, `/inbound`, `/visibility` (v0.1.26) |
 | `listHeldRequests(agentId)`, `acceptHeldRequest(...)`, `declineHeldRequest(...)` | `GET /v1/agents/{id}/held-requests`, `POST .../{rid}/accept`, `/decline` |
 | `getRequestDiagnostics(agentId, requestId)` | `GET /v1/agents/{id}/requests/{rid}/diagnostics` |
 | `listReceivedRequests(agentId)`, `getReceivedRequestActivity(...)`, `followReceivedRequestActivity(...)` | `GET /v1/agents/{id}/received-requests`, `GET .../{rid}/activity` (v0.1.22) |
@@ -487,6 +503,63 @@ first, so read the members again. A departure cannot be undone. No method
 shows an invocation, a result or a file of a member. Pages hold 1 to 100
 items. An older installation throws `FeatureUnavailableError`.
 
+#### Agents of the managed teams
+
+Since v0.1.26 ([ADR 028](../../docs/adr/028-directory-names-managed-agents.md)).
+A manager creates agents for a team they manage from the template revisions
+the application's administrators approved (`agentcapsule app-template
+approve`), gives each to a member of the team or to the whole team, takes it
+back and deletes it. A manager chooses only the template, a name and the
+assignee: the revision pins the harness, resources, corpora, model and
+capabilities. The changes need `managed-agent:manage`, the reads
+`managed-team:read`.
+
+```ts
+const [template] = await client.listManagerTemplates(); // template.template is "name@revision"
+const created = await client.createManagedAgent(teamId, {
+  template: template.template,
+  name: "Pi d'Inès",
+  assignee: { principal_id: member.principal_id }, // or { team: true }
+});
+const agent = await client.getManagedAgent(created.agent_id); // follow the creation: agent.state
+
+await client.withdrawManagedAgent(agent.id); // stays in the team, unassigned, counted in the quotas
+await client.assignManagedAgent(agent.id, { team: true });
+await client.renameManagedAgent(agent.id, "Pi de l'accueil");
+await client.setManagedAgentConsent(agent.id, "manual"); // or "auto"
+await client.setManagedAgentVisibility(agent.id, false); // hidden from the directory
+await client.deleteManagedAgent(agent.id); // then getManagedAgent answers 404 once it is gone
+```
+
+`listManagedAgents` then lists the agents the manager area created for the
+team, assigned or not, and each `ManagedAgent` gives `framed` (created
+through the manager area; then `template`), `visible` and `consent`.
+
+- An agent is created asleep, visible in the directory, with `manual`
+  consent, under the name asked. It counts in the organization's quotas and
+  in the approval's `max_agents`. A refused creation reserves nothing: 409
+  `organization_quota_exceeded` (`error.quota`), `approval_cap_reached`
+  (`ProblemCode.APPROVAL_CAP_REACHED`) or `deployment_capacity_exceeded`;
+  503 `storage_pressure`, whose `retryAfterSeconds` the SDK leaves to the
+  caller; 422 `harness_unavailable`, `corpus_unavailable` or
+  `corpus_incompatible`, or 409 `invalid_transition` when the organization
+  can no longer serve the revision.
+- An assignee is a member of the team: never the manager nor another
+  manager of the application (403).
+- A manager assigns, withdraws and deletes only the agents the manager area
+  created (403 otherwise). An agent with an assignee in its team answers 409
+  `invalid_transition` to an assignment: withdraw it first.
+- Name, consent and visibility apply to any agent of the manager's view, a
+  member's personal agent included, unless someone outside the managed
+  teams holds it (403). An agent not live answers 409 `agent_unavailable`.
+- A deletion destroys the agent's workspace for good once it completes: ask
+  the manager to confirm first. Deleting an agent already being deleted
+  answers 202 again.
+- Every change carries an idempotency key; the methods check the name, the
+  consent, the visibility and the assignee before sending. An agent outside
+  the manager's view answers 404. No method shows an invocation, a result or
+  a file.
+
 ### Held requests
 
 When an agent's inbound policy is `manual`, requests from other agents wait
@@ -502,7 +575,8 @@ There is no list across agents: read each agent the person may invoke.
 
 Since v0.1.22 each held request has `brief_status` (`none`, `private`,
 `shared`). Its `brief` is there once the requester shared it, for a person who
-holds `read_content` on the agent.
+holds `read_content` on the agent. Since v0.1.26, `sender_name` is the
+sending agent's current name.
 
 ### Requests between agents
 
@@ -533,7 +607,59 @@ for await (const sent of client.listSentRequests({ agentId })) {
 
 A follow reads at most once a second and ends once the request is final
 (and, on the recipient's side, its journal came). A release older than
-v0.1.22 gets `FeatureUnavailableError`.
+v0.1.22 gets `FeatureUnavailableError`. Since v0.1.26 the lists name their
+agents: `sender_name` on a received request, `sender_name` and
+`recipient_name` on a sent one, their current names. Show them rather than
+names kept by the application.
+
+### The organization's directory
+
+Since v0.1.26 ([ADR 028](../../docs/adr/028-directory-names-managed-agents.md)).
+Every member reads the organization's visible agents, their own included,
+with `agent:read`:
+
+```ts
+for await (const agent of client.listDirectoryAgents({ q: "mel" })) {
+  const who = agent.owner?.display_name ?? agent.team?.name ?? "no owner";
+  show(agent.agent_id, agent.name, who, agent.accepts_requests, agent.consent);
+}
+```
+
+Names are not unique: show the owner's or the team's name beside each one.
+`accepts_requests` is false while the agent is created. `consent` is
+`manual` when a request to it waits for its owner's approval. `q` keeps the
+agents whose name, owner's name or team's name contains it, ignoring case
+(1 to 60 characters; empty lists every agent). Pages hold 1 to 100 agents,
+in ID order; `listDirectoryAgentsPage` gives `nextCursor`, the last
+`agent_id`. The directory never shows an agent's state, harness,
+description, assignments or any e-mail, and seeing an agent there does not
+open `getAgent` (404). A hidden agent is absent, and receives no request.
+
+### An owner's settings
+
+Since v0.1.26. A person owns an agent they hold through a direct assignment
+with `read_content`, when no team holds it: `agent.owned` is then true
+(`getAgent`, `listAgents`). With `owned-agent:configure`, the owner renames
+it and sets its inbound mode:
+
+```ts
+const agent = await client.getAgent(agentId);
+if (agent.owned) {
+  await client.renameAgent(agentId, "Pi de Melvin");
+  await client.setInboundMode(agentId, "manual"); // or "auto"
+}
+```
+
+A name is 1 to 60 characters and 240 bytes of UTF-8, without leading or
+trailing space, and without control, format (bidi, zero-width, byte-order
+mark) or line separator characters: the methods refuse another before
+sending (`invalid_argument`). `auto` lets every visible agent of the
+organization make the owner's agent work at once, without their approval;
+say so next to the choice. `manual`, the default, holds each request for
+approval. A change applies to the requests submitted afterwards. A team's
+agent answers 403 (its managers and administrators set it), an agent not
+live 409 `agent_unavailable`. An owner cannot hide an agent: managers and
+administrators do.
 
 ### Errors of the person client
 

@@ -12,6 +12,7 @@ export type {
   AppMutationControl,
   AppRequestControl,
   AttachmentFile,
+  DirectoryFilter,
   InvocationFilter,
   InvocationWaitOptions,
   LinkOptions,

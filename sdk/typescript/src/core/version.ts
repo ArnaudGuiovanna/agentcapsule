@@ -63,12 +63,15 @@ export function compareReleases(a: string, b: string): number | undefined {
  * Throws FeatureUnavailableError when the installation's release is older
  * than `since`, the release that first serves an operation (its `x-since`).
  * An installation without `release` counts as BASELINE_RELEASE. A release
- * that does not parse (a development build) is let through: the API stays
- * the judge.
+ * candidate or a rehearsal (`v0.1.26-rc.1`) counts as the release it
+ * prepares: its contract is that release's (`info.version` 0.1.26), so it
+ * serves that release's operations. A release that does not parse (a
+ * development build) is let through: the API stays the judge.
  */
 export function requireRelease(serverRelease: string | undefined, since: string): void {
   if (!parseRelease(since)) throw new FeatureUnavailableError(since, serverRelease, "this operation names a release that does not parse");
   const effective = serverRelease ?? BASELINE_RELEASE;
-  const order = compareReleases(effective, since);
+  const parsed = parseRelease(effective);
+  const order = compareReleases(parsed ? parsed.core.join(".") : effective, since);
   if (order !== undefined && order < 0) throw new FeatureUnavailableError(since, serverRelease);
 }
