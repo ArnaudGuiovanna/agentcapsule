@@ -340,7 +340,7 @@ type managedView struct {
 	members map[string]string
 }
 
-// managedTeamIDs are the teams the caller manages, in ID order.
+// teamIDs are the teams the caller manages, in ID order.
 func (r managerRights) teamIDs() []string {
 	ids := make([]string, 0, len(r.teams))
 	for id := range r.teams {
