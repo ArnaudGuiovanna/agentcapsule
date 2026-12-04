@@ -146,9 +146,12 @@ func TestVersionedMigrationsRollbackAndRetry(t *testing.T) {
 			if mode != "statement-error" {
 				// Observe the backend inside pg_sleep, after both DDL and data
 				// writes. A timeout before reaching that boundary is not evidence
-				// that cancellation rolled back an in-progress migration.
+				// that cancellation rolled back an in-progress migration. Every
+				// migration waits for a database-wide advisory lock, which other
+				// packages hold while they migrate their own schemas: under a
+				// full campaign on a slow disk, reaching the sleep took over 5 s.
 				var pid int
-				deadline := time.Now().Add(5 * time.Second)
+				deadline := time.Now().Add(60 * time.Second)
 				for time.Now().Before(deadline) {
 					err := s.pool.QueryRow(t.Context(), `SELECT pid FROM pg_stat_activity
                         WHERE datname=current_database() AND pid<>pg_backend_pid()
