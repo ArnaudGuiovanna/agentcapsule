@@ -700,6 +700,11 @@ in step with the server:
 - The legacy owner domain's operations are `deprecated`, tagged `legacy` and
   marked `x-agentcapsule-domain: legacy`, and so are the schemas only they
   use. No client calls them.
+- While a release is built contract first, `contractAhead` in
+  `internal/api/openapi_test.go` lists the operations the contract describes
+  before the server serves them as described, and `contractAheadCodes` the
+  problem codes it does not write yet ([ADR 028](../adr/028-directory-names-managed-agents.md)
+  §15). The lot that serves one removes it; a release ships with both empty.
 
 **Versions.**
 

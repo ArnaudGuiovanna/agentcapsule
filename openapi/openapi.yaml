@@ -1101,7 +1101,7 @@ paths:
   /v1/applications/{id}/accept:
     post:
       operationId: acceptApplicationInvitation
-      description: "Exchange the invitation and a verified recipient access token with member:accept. A second acceptance retains the same activation."
+      description: "Exchange the invitation and a verified recipient access token with member:accept. A second acceptance retains the same activation. Since v0.1.26, the member's name comes from the token's name, given_name and family_name claims (ADR 028)."
       security: [{memberOIDC: []}]
       x-agentcapsule-clients: [person]
       parameters:
@@ -1242,6 +1242,38 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/ManagedAgentPage'}
         default: {$ref: '#/components/responses/Problem'}
+    post:
+      operationId: createManagedAgent
+      x-since: "v0.1.26"
+      x-agentcapsule-clients: [person]
+      description: "A manager creates an agent for a team they manage, from a template revision this application's administrators approved, and gives it to one member of the team or to the whole team with read_metadata, invoke and read_content (ADR 028). The agent is created asleep, visible in the directory, with manual consent, named as asked; it boots at its first work. It counts in the organization's quotas and in the approval's max_agents. Requires managed-agent:manage. 202: the agent, its frame and its assignment are recorded; follow the agent with getManagedAgent after Retry-After. A team the person does not manage answers 404. 403: a template revision not approved for this application, or whose approval is revoked; an assignee who is the caller, a manager of the application, or not a member of the team (an activation of this application whose current team it is, with an active agent_user membership). 409 organization_quota_exceeded with quota (max_agents, max_storage_mib, or max_vcpus or max_memory_mib for an agent that alone needs more), 409 approval_cap_reached, 409 deployment_capacity_exceeded when the host cannot hold it, 503 storage_pressure; nothing is reserved. 422 harness_unavailable, corpus_unavailable or corpus_incompatible, or 409 invalid_transition (its model alias disabled), when the organization can no longer serve the revision. Audited as application.agent_created, and in the agent's trail as agent.created and assignment.created, with the manager as actor."
+      security: [{memberOIDC: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - {name: team_id, in: path, required: true, schema: {type: string}}
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ManagedAgentInput'}
+      responses:
+        '202':
+          description: The agent and its assignment are recorded; the agent is being created
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}
+            Idempotency-Replayed: {$ref: '#/components/headers/Idempotency-Replayed'}
+            Retry-After: {$ref: '#/components/headers/Retry-After'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ManagedAgentOperation'}
+        '400': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+        '409': {$ref: '#/components/responses/Problem'}  # organization_quota_exceeded, approval_cap_reached, deployment_capacity_exceeded, invalid_transition
+        '422': {$ref: '#/components/responses/Problem'}  # harness_unavailable, corpus_unavailable, corpus_incompatible, idempotency_key_reused
+        '503': {$ref: '#/components/responses/Problem'}  # storage_pressure; Retry-After
+        default: {$ref: '#/components/responses/Problem'}
   /v1/applications/{id}/activations/{activation_id}/transfer:
     post:
       operationId: transferManagedMember
@@ -1293,6 +1325,288 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/AppActivation'}
+        default: {$ref: '#/components/responses/Problem'}
+  /v1/applications/{id}/template-approvals:
+    get:
+      operationId: listTemplateApprovals
+      x-since: "v0.1.26"
+      description: "The template revisions this application's managers may create agents from (ADR 028), active and revoked, in ID order, with how many agents each holds. Owners and administrators with agent:assign, from a person's delegated token; a technical account gets 403. Another organization's application answers 404. A page ends the list when it has fewer than limit items; the next page starts after its last id."
+      security: [{delegatedBearer: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - {name: after, in: query, required: false, description: "The last approval ID of the previous page.", schema: {type: string, maxLength: 100}}
+        - {name: limit, in: query, required: false, schema: {type: integer, minimum: 1, maximum: 100, default: 100}}
+      responses:
+        '200':
+          description: Page sorted by ID
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/TemplateApprovalPage'}
+        '400': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+        default: {$ref: '#/components/responses/Problem'}
+    post:
+      operationId: approveApplicationTemplate
+      x-since: "v0.1.26"
+      description: "Lets the managers of this application (ADR 027) create agents from one pinned template revision, name@revision, for the teams they manage (ADR 028). Approving the revision approves what it pins: harness, system image, resources, corpora, model alias and capabilities; a manager chooses none of them. max_agents caps the agents the managers hold from it at once; absent or null, only the organization's quotas apply. Owners and administrators with agent:assign, the right of an assignment policy, from a person's delegated token; a technical account gets 403. 404: the application or the template revision is not the organization's. 409 invalid_transition: the application is revoked, or the revision is already approved for it and not revoked. Whether the organization can still serve the revision is checked at each creation. Audited in the application's audit as application.template_approved."
+      security: [{delegatedBearer: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/TemplateApprovalInput'}
+      responses:
+        '201':
+          description: Approved, or initial response replayed
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}
+            Idempotency-Replayed: {$ref: '#/components/headers/Idempotency-Replayed'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/TemplateApproval'}
+        '400': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+        '409': {$ref: '#/components/responses/Problem'}  # invalid_transition
+        default: {$ref: '#/components/responses/Problem'}
+  /v1/applications/{id}/template-approvals/{approval_id}/revoke:
+    post:
+      operationId: revokeTemplateApproval
+      x-since: "v0.1.26"
+      description: "Ends an approval (ADR 028): the managers create no more agents from it. The agents they created stay, with their frame, and managers still assign, withdraw, rename, set and delete them. An approval already revoked answers 200 unchanged. The rights of approveApplicationTemplate; another application's approval answers 404. Audited as application.template_approval_revoked when it ends the approval."
+      security: [{delegatedBearer: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - {name: approval_id, in: path, required: true, schema: {type: string, maxLength: 100}}
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      requestBody: {$ref: '#/components/requestBodies/EmptyCommand'}
+      responses:
+        '200':
+          description: Revoked (or already revoked), or initial response replayed
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}
+            Idempotency-Replayed: {$ref: '#/components/headers/Idempotency-Replayed'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/TemplateApproval'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+        default: {$ref: '#/components/responses/Problem'}
+  /v1/applications/{id}/manager-templates:
+    get:
+      operationId: listManagerTemplates
+      x-since: "v0.1.26"
+      x-agentcapsule-clients: [person]
+      description: "The template revisions the signed-in manager may create agents from (ADR 028): this application's active approvals, by template name then revision, each with what the revision pins (resources, corpora, model alias, capabilities), its max_agents and how many agents the managers hold from it. Requires managed-team:read. A person who manages no team through the application, and any other credential, gets 403; another application's ID 404."
+      security: [{memberOIDC: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        '200':
+          description: Success
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ManagerTemplateList'}
+        default: {$ref: '#/components/responses/Problem'}
+  /v1/applications/{id}/managed-agents/{agent_id}:
+    get:
+      operationId: getManagedAgent
+      x-since: "v0.1.26"
+      x-agentcapsule-clients: [person]
+      description: "One agent of the manager's view (ADR 028): an agent the manager area created for a team the person manages (framed), or one that such a team or a member of it holds, as listManagedAgents lists them, with its access in those teams and its settings. Metadata only. Requires managed-team:read. Any other agent, a deleted one included, answers 404. A creation and a deletion are followed here: state as TenantAgent.state, then 404 once deleted."
+      security: [{memberOIDC: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - {name: agent_id, in: path, required: true, schema: {type: string, maxLength: 100}}
+      responses:
+        '200':
+          description: Success
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ManagedAgent'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+        default: {$ref: '#/components/responses/Problem'}
+    delete:
+      operationId: deleteManagedAgent
+      x-since: "v0.1.26"
+      x-agentcapsule-clients: [person]
+      description: "A manager deletes an agent the manager area created for a team they manage (ADR 028), as DELETE /v1/agents/{id} deletes: its workspace and volume are destroyed for good once the deletion completes, which frees its share of the quotas. Requires managed-agent:manage. An agent outside the view answers 404. 403: an agent the manager area did not create, or that someone outside the managed teams holds. 409 agent_unavailable: still being created; 409 invalid_transition: it holds a member's personal volume. An agent already being deleted answers 202 with the same deletion. 202: follow it with getManagedAgent until 404. Audited as application.agent_deleted, and as agent.delete_requested in the agent's trail."
+      security: [{memberOIDC: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - {name: agent_id, in: path, required: true, schema: {type: string, maxLength: 100}}
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {type: object, additionalProperties: false}
+      responses:
+        '202':
+          description: The deletion is recorded
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}
+            Idempotency-Replayed: {$ref: '#/components/headers/Idempotency-Replayed'}
+            Retry-After: {$ref: '#/components/headers/Retry-After'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ManagedAgentOperation'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+        '409': {$ref: '#/components/responses/Problem'}  # agent_unavailable, invalid_transition
+        default: {$ref: '#/components/responses/Problem'}
+  /v1/applications/{id}/managed-agents/{agent_id}/assign:
+    post:
+      operationId: assignManagedAgent
+      x-since: "v0.1.26"
+      x-agentcapsule-clients: [person]
+      description: "A manager gives an agent the manager area created, without an assignee in its team, to one member of that team or to the whole team, with read_metadata, invoke and read_content (ADR 028). Requires managed-agent:manage. An agent outside the view answers 404. 403: an agent the manager area did not create; an assignee who is the caller, a manager of the application, or not a member of the agent's team. 409 invalid_transition: the agent already has an assignee in its team (withdraw it first); 409 agent_unavailable: being created or deleted. Audited as application.agent_assigned, and as assignment.created in the agent's trail."
+      security: [{memberOIDC: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - {name: agent_id, in: path, required: true, schema: {type: string, maxLength: 100}}
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ManagedAssignee'}
+      responses:
+        '201':
+          description: Assigned, or initial response replayed
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}
+            Idempotency-Replayed: {$ref: '#/components/headers/Idempotency-Replayed'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AgentAssignment'}
+        '400': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+        '409': {$ref: '#/components/responses/Problem'}  # invalid_transition, agent_unavailable
+        default: {$ref: '#/components/responses/Problem'}
+  /v1/applications/{id}/managed-agents/{agent_id}/withdraw:
+    post:
+      operationId: withdrawManagedAgent
+      x-since: "v0.1.26"
+      x-agentcapsule-clients: [person]
+      description: "A manager takes back an agent the manager area created: every active assignment of the agent to its team or to a member of the team is revoked, as an assignment's revocation (ADR 002). The agent stays in the team, unassigned and counted in the quotas, until it is assigned again or deleted (ADR 028). Requires managed-agent:manage. An agent outside the view answers 404. 403: an agent the manager area did not create. 409 invalid_transition: it has no such assignment. revocations lists the access revocation records. Audited as application.agent_withdrawn, and as assignment.revoked in the agent's trail."
+      security: [{memberOIDC: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - {name: agent_id, in: path, required: true, schema: {type: string, maxLength: 100}}
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      requestBody: {$ref: '#/components/requestBodies/EmptyCommand'}
+      responses:
+        '200':
+          description: Withdrawn, or initial response replayed
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}
+            Idempotency-Replayed: {$ref: '#/components/headers/Idempotency-Replayed'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ManagedWithdrawal'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+        '409': {$ref: '#/components/responses/Problem'}  # invalid_transition
+        default: {$ref: '#/components/responses/Problem'}
+  /v1/applications/{id}/managed-agents/{agent_id}/name:
+    put:
+      operationId: renameManagedAgent
+      x-since: "v0.1.26"
+      x-agentcapsule-clients: [person]
+      description: "A manager sets the name of an agent of their view (ADR 028), framed or not, a member's personal agent included, when nobody outside the teams they manage holds it (else 403). The name rule and the effects of PUT /v1/agents/{id}/name. Requires managed-agent:manage. An agent outside the view answers 404; an agent not live 409 agent_unavailable. Answers the agent as getManagedAgent does. Audited as application.agent_renamed, and as agent.renamed in the agent's trail, with the manager as actor."
+      security: [{memberOIDC: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - {name: agent_id, in: path, required: true, schema: {type: string, maxLength: 100}}
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AgentNameInput'}
+      responses:
+        '200':
+          description: Setting recorded (or unchanged), or initial response replayed
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}
+            Idempotency-Replayed: {$ref: '#/components/headers/Idempotency-Replayed'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ManagedAgent'}
+        '400': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+        '409': {$ref: '#/components/responses/Problem'}  # agent_unavailable
+        default: {$ref: '#/components/responses/Problem'}
+  /v1/applications/{id}/managed-agents/{agent_id}/inbound:
+    put:
+      operationId: setManagedAgentConsent
+      x-since: "v0.1.26"
+      x-agentcapsule-clients: [person]
+      description: "A manager sets the consent (inbound mode) of an agent of their view (ADR 028), framed or not, a member's personal agent included, when nobody outside the teams they manage holds it (else 403). The effects of PUT /v1/agents/{id}/inbound: it applies to requests submitted afterwards and bumps the organization's policy version; auto lets every visible agent of the organization make it work without approval. Requires managed-agent:manage. An agent outside the view answers 404; an agent not live 409 agent_unavailable. Answers the agent as getManagedAgent does. Audited as application.agent_consent_changed, and as agent.inbound_changed in the agent's trail, with the manager as actor."
+      security: [{memberOIDC: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - {name: agent_id, in: path, required: true, schema: {type: string, maxLength: 100}}
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/InboundModeInput'}
+      responses:
+        '200':
+          description: Setting recorded (or unchanged), or initial response replayed
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}
+            Idempotency-Replayed: {$ref: '#/components/headers/Idempotency-Replayed'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ManagedAgent'}
+        '400': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+        '409': {$ref: '#/components/responses/Problem'}  # agent_unavailable
+        default: {$ref: '#/components/responses/Problem'}
+  /v1/applications/{id}/managed-agents/{agent_id}/visibility:
+    put:
+      operationId: setManagedAgentVisibility
+      x-since: "v0.1.26"
+      x-agentcapsule-clients: [person]
+      description: "A manager sets the visibility of an agent of their view (ADR 028), framed or not, a member's personal agent included, when nobody outside the teams they manage holds it (else 403). The effects of PUT /v1/agents/{id}/visibility: a hidden agent leaves the directory and receives no new request. Requires managed-agent:manage. An agent outside the view answers 404; an agent not live 409 agent_unavailable. Answers the agent as getManagedAgent does. Audited as application.agent_visibility_changed, and as agent.visibility_changed in the agent's trail, with the manager as actor."
+      security: [{memberOIDC: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - {name: agent_id, in: path, required: true, schema: {type: string, maxLength: 100}}
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/VisibilityInput'}
+      responses:
+        '200':
+          description: Setting recorded (or unchanged), or initial response replayed
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}
+            Idempotency-Replayed: {$ref: '#/components/headers/Idempotency-Replayed'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ManagedAgent'}
+        '400': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+        '409': {$ref: '#/components/responses/Problem'}  # agent_unavailable
         default: {$ref: '#/components/responses/Problem'}
   /v1/access/explain:
     get:
@@ -3796,17 +4110,22 @@ paths:
         default: {$ref: '#/components/responses/Problem'}
     put:
       operationId: setAgentInboundPolicy
+      x-agentcapsule-clients: [person]
       description: >-
         Sets how a live organization agent accepts requests from the other
         agents of its organization (agent:manage; owners, administrators and
-        agent operators). auto delivers each request at once, still under the
-        sender's mandate and the recipient's visibility; manual holds it for
-        approval by a person of the organization (see
-        /v1/agents/{id}/held-requests), until its deadline or until its sender
-        cancels it. A change applies to requests submitted afterwards, bumps
-        the organization's policy version and is audited
-        (agent.inbound_changed).
-      security: [{delegatedBearer: []}, {serviceBearer: []}]
+        agent operators). Since v0.1.26, also the agent's owner with
+        owned-agent:configure: a person who holds it through a direct, active
+        assignment with read_content, when no team holds it (ADR 028); a
+        team's member gets 403. auto delivers each request at once, still
+        under the sender's mandate and the recipient's visibility: every
+        visible agent of the organization may then make it work without its
+        owner's approval. manual holds it for approval by a person of the
+        organization (see /v1/agents/{id}/held-requests), until its deadline
+        or until its sender cancels it. A change applies to requests
+        submitted afterwards, bumps the organization's policy version and is
+        audited (agent.inbound_changed).
+      security: [{memberOIDC: []}, {delegatedBearer: []}, {serviceBearer: []}]
       parameters: [{$ref: '#/components/parameters/ResourceID'}, {$ref: '#/components/parameters/IdempotencyKey'}]
       requestBody:
         required: true
@@ -3831,6 +4150,110 @@ paths:
         '403': {$ref: '#/components/responses/Problem'}
         '404': {$ref: '#/components/responses/Problem'}
         '409': {$ref: '#/components/responses/Problem'}  # agent_unavailable: not live (provisioning or deleted)
+        default: {$ref: '#/components/responses/Problem'}
+  /v1/agents/{id}/name:
+    put:
+      operationId: renameAgent
+      x-since: "v0.1.26"
+      x-agentcapsule-clients: [person]
+      description: >-
+        Renames a live organization agent (ADR 028). Owners, administrators
+        and agent operators with agent:manage rename any agent of the
+        organization. The agent's owner renames it with
+        owned-agent:configure: a person (never a technical account) who holds
+        it through a direct, active assignment with read_content, when no
+        team holds it; a team's agent is renamed by administrators, and by
+        its managers through the application. The name follows AgentName and
+        need not be unique. An unchanged name answers 200 without a change.
+        Audited (agent.renamed) when it changes. A caller who sees the agent
+        without either right gets 403, one who does not see it 404; an agent
+        not live 409 agent_unavailable.
+      security: [{memberOIDC: []}, {delegatedBearer: []}, {serviceBearer: []}]
+      parameters: [{$ref: '#/components/parameters/ResourceID'}, {$ref: '#/components/parameters/IdempotencyKey'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AgentNameInput'}
+      responses:
+        '200':
+          description: Name recorded (or unchanged), or initial response replayed
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}
+            Idempotency-Replayed: {$ref: '#/components/headers/Idempotency-Replayed'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/TenantAgent'}
+        '400': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+        '409': {$ref: '#/components/responses/Problem'}  # agent_unavailable: not live (provisioning or deleted)
+        default: {$ref: '#/components/responses/Problem'}
+  /v1/agents/{id}/visibility:
+    put:
+      operationId: setAgentVisibility
+      x-since: "v0.1.26"
+      description: >-
+        Shows or hides a live organization agent (ADR 028): its flag
+        discoverable, which the organization's directory, A2A discovery,
+        Agent Cards and the acceptance of a request read, each in its own
+        transaction. A hidden agent is not listed, not found and receives no
+        new request; it may still send requests. Owners, administrators and
+        agent operators with agent:manage, as PUT /v1/agents/{id}/directory,
+        which also sets it; no description is needed. The Directory's record,
+        if any, follows. An unchanged value answers 200 without a change;
+        a change is audited (agent.visibility_changed).
+      security: [{delegatedBearer: []}, {serviceBearer: []}]
+      parameters: [{$ref: '#/components/parameters/ResourceID'}, {$ref: '#/components/parameters/IdempotencyKey'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/VisibilityInput'}
+      responses:
+        '200':
+          description: Visibility recorded (or unchanged), or initial response replayed
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}
+            Idempotency-Replayed: {$ref: '#/components/headers/Idempotency-Replayed'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AgentVisibility'}
+        '400': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+        '409': {$ref: '#/components/responses/Problem'}  # agent_unavailable: not live (provisioning or deleted)
+        default: {$ref: '#/components/responses/Problem'}
+  /v1/directory/agents:
+    get:
+      operationId: listDirectoryAgents
+      x-since: "v0.1.26"
+      x-agentcapsule-clients: [person]
+      description: >-
+        The organization's directory (ADR 028): its visible agents of kind
+        agent, being created or live, the caller's own included, in ID
+        order, each with its name, its owner's and team's names, whether it
+        accepts requests now and its consent. Every member and technical
+        account of the organization with agent:read reads it, whatever its
+        role or assignments. Never an agent's harness, state, resources,
+        description, other assignments, or any e-mail address; a hidden agent
+        and every agent of another organization are absent. A page ends the
+        list when it has fewer than limit items; the next page starts after
+        its last agent_id.
+      security: [{memberOIDC: []}, {delegatedBearer: []}, {serviceBearer: []}]
+      parameters:
+        - {name: after, in: query, required: false, description: "The last agent_id of the previous page.", schema: {type: string, maxLength: 100}}
+        - {name: limit, in: query, required: false, schema: {type: integer, minimum: 1, maximum: 100, default: 100}}
+        - {name: q, in: query, required: false, description: "Keeps the agents whose name, owner's name or team's name contains it, ignoring case; % and _ are literal.", schema: {type: string, minLength: 1, maxLength: 60}}
+      responses:
+        '200':
+          description: Page sorted by agent ID
+          headers: {X-Request-ID: {$ref: '#/components/headers/X-Request-ID'}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DirectoryAgentPage'}
+        '400': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/Problem'}
         default: {$ref: '#/components/responses/Problem'}
   /v1/agents/{id}/requests/{request_id}/diagnostics:
     get:
@@ -4674,7 +5097,15 @@ components:
       type: http
       scheme: bearer
       bearerFormat: JWT
-      description: OIDC code flow with S256 PKCE. Present the RS256 API access token bearing the registered issuer, API audience, client, subject, token ID, expiry, issue time and requested scopes.
+      description: >-
+        OIDC code flow with S256 PKCE. Present the RS256 API access token
+        bearing the registered issuer, API audience, client, subject, token
+        ID, expiry, issue time and requested scopes. The API keeps at most
+        eleven of its scopes and drops any other: org:read, agent:read,
+        agent:invoke, agent:content:read, member:accept, member:invite; the
+        manager area's managed-team:read, managed-member:read,
+        managed-member:manage (ADR 027) and managed-agent:manage (ADR 028);
+        and owned-agent:configure, an agent owner's settings (ADR 028).
     delegatedBearer:
       type: http
       scheme: bearer
@@ -5338,7 +5769,7 @@ components:
       properties:
         activation_id: {type: string}
         principal_id: {type: string}
-        display_name: {type: string}
+        display_name: {type: string, description: "Since v0.1.26, a member activated through an application has the name of their access token's name, given_name and family_name claims, updated when a newer token carries another one; Member until a token carries one (ADR 028)."}
         email: {type: string, description: "The address of the invitation the member accepted, which the identity provider verified at acceptance. Absent for an activation created before invitations were recorded on activations."}
         status: {type: string, enum: [active, revoked], description: "The member's membership of the organization."}
         manager: {type: boolean, description: "An applied policy of the application names the member in manager_ids: a manager cannot transfer or disable them."}
@@ -5368,11 +5799,16 @@ components:
     ManagedAgent:
       type: object
       required: [id, name, state, access]
+      description: "Since v0.1.26 (ADR 028), an agent the manager area created for the team is listed even without an assignment."
       properties:
         id: {type: string}
         name: {type: string}
         state: {type: string, description: "As TenantAgent.state."}
         access: {type: array, items: {$ref: '#/components/schemas/ManagedAccess'}}
+        framed: {type: boolean, description: "Since v0.1.26 (ADR 028): the manager area created it; a manager may assign, withdraw and delete it."}
+        template: {type: string, description: "Since v0.1.26, for a framed agent: the approved template revision it was created from, name@revision."}
+        visible: {type: boolean, description: "Since v0.1.26: listed in the organization's directory and accepted as a request's recipient (discoverable)."}
+        consent: {type: string, enum: [manual, auto], description: "Since v0.1.26: its inbound mode."}
     ManagedAgentPage:
       type: object
       required: [items]
@@ -5392,6 +5828,94 @@ components:
       additionalProperties: false
       properties:
         version: {type: integer, minimum: 1}
+    ManagedAssignee:
+      description: >-
+        Since v0.1.26 (ADR 028): who gets an agent a manager creates or
+        assigns: one member of the agent's team (principal_id: an activation
+        of the application whose current team it is, with an active
+        agent_user membership, neither the caller nor a manager of the
+        application), or the whole team (team: true).
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [principal_id]
+          properties:
+            principal_id: {type: string, minLength: 1, maxLength: 100}
+        - type: object
+          additionalProperties: false
+          required: [team]
+          properties:
+            team: {type: boolean, const: true}
+    ManagedAgentInput:
+      type: object
+      additionalProperties: false
+      required: [template, name, assignee]
+      description: Since v0.1.26 (ADR 028).
+      properties:
+        template: {type: string, minLength: 3, maxLength: 112, description: "An approved template revision, name@revision, as listManagerTemplates gives it."}
+        name: {$ref: '#/components/schemas/AgentName'}
+        assignee: {$ref: '#/components/schemas/ManagedAssignee'}
+    ManagedAgentOperation:
+      type: object
+      required: [agent_id, status]
+      description: "Since v0.1.26 (ADR 028): a manager's creation or deletion, recorded. Follow the agent with getManagedAgent."
+      properties:
+        agent_id: {type: string}
+        assignment_id: {type: string, description: "A creation's: the assignment it made."}
+        status: {type: string, const: PENDING}
+    ManagedWithdrawal:
+      type: object
+      required: [agent_id, revoked]
+      description: Since v0.1.26 (ADR 028).
+      properties:
+        agent_id: {type: string}
+        revoked: {type: array, items: {type: string}, description: "The IDs of the assignments revoked."}
+        revocations: {$ref: '#/components/schemas/AccessRevocations'}
+    TemplateApprovalInput:
+      type: object
+      additionalProperties: false
+      required: [template]
+      description: Since v0.1.26 (ADR 028).
+      properties:
+        template: {type: string, minLength: 3, maxLength: 112, description: "A template revision of the organization, name@revision."}
+        max_agents: {type: [integer, 'null'], minimum: 1, maximum: 100000, description: "The most agents the managers may hold from it at once. Absent or null: only the organization's quotas."}
+    TemplateApproval:
+      type: object
+      required: [id, application_id, template, max_agents, agents, status, created_at]
+      description: "Since v0.1.26 (ADR 028): a template revision an application's managers may create agents from."
+      properties:
+        id: {type: string}
+        application_id: {type: string}
+        template: {type: string, description: "name@revision"}
+        max_agents: {type: [integer, 'null'], description: "Null: no cap beyond the organization's quotas."}
+        agents: {type: integer, minimum: 0, description: "Agents created from it and not deleted yet; a deletion counts until it completes."}
+        status: {type: string, enum: [active, revoked]}
+        created_at: {type: string, format: date-time}
+        revoked_at: {type: string, format: date-time}
+    TemplateApprovalPage:
+      type: object
+      required: [items]
+      description: A page; the next one starts after the last item's id (README, pages).
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/TemplateApproval'}}
+    ManagerTemplate:
+      type: object
+      required: [approval_id, template, resources, corpora, capabilities, max_agents, agents]
+      description: "Since v0.1.26 (ADR 028): an approved template revision, as a manager chooses it."
+      properties:
+        approval_id: {type: string}
+        template: {type: string, description: "name@revision: what createManagedAgent takes."}
+        resources: {$ref: '#/components/schemas/Resources'}
+        corpora: {type: array, maxItems: 4, items: {$ref: '#/components/schemas/CorpusBinding'}}
+        llm_profile: {type: string, description: "The model alias granted to each agent; absent when none."}
+        capabilities: {type: [array, 'null'], items: {type: string}, description: "What each agent allows; null: the harness's and the organization's."}
+        max_agents: {type: [integer, 'null']}
+        agents: {type: integer, minimum: 0}
+    ManagerTemplateList:
+      type: object
+      required: [items]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/ManagerTemplate'}}
     AppAccessSource:
       type: object
       required: [assignment_id, permissions]
@@ -5516,7 +6040,7 @@ components:
         principal_id: {type: string}
         issuer: {$ref: '#/components/schemas/RegisteredIdentity'}
         subject: {$ref: '#/components/schemas/RegisteredIdentity'}
-        display_name: {type: string, minLength: 1, maxLength: 100}
+        display_name: {type: string, minLength: 1, maxLength: 100, description: "Since v0.1.26, a member activated through an application has the name of their access token's name, given_name and family_name claims, updated when a newer token carries another one; Member until a token carries one (ADR 028)."}
         role: {$ref: '#/components/schemas/OrganizationRole'}
         status: {type: string, enum: [active, revoked], description: "State of the membership in the organization."}
         created_at: {type: string, format: date-time}
@@ -6010,6 +6534,74 @@ components:
       properties:
         agent_id: {type: string}
         mode: {type: string, enum: [auto, manual]}
+    InboundModeInput:
+      type: object
+      additionalProperties: false
+      required: [mode]
+      description: Since v0.1.26 (ADR 028).
+      properties:
+        mode: {type: string, enum: [auto, manual]}
+    AgentName:
+      type: string
+      minLength: 1
+      maxLength: 60
+      description: >-
+        Since v0.1.26 (ADR 028): a name people read, 1 to 60 characters
+        (Unicode code points) and at most 240 bytes of UTF-8, not blank,
+        without leading or trailing white space, and without any control,
+        format (bidi, zero-width, byte-order mark) or line or paragraph
+        separator character. Not unique in an organization. Names stored
+        before keep their older rule.
+    AgentNameInput:
+      type: object
+      additionalProperties: false
+      required: [name]
+      description: Since v0.1.26 (ADR 028).
+      properties:
+        name: {$ref: '#/components/schemas/AgentName'}
+    VisibilityInput:
+      type: object
+      additionalProperties: false
+      required: [visible]
+      description: Since v0.1.26 (ADR 028).
+      properties:
+        visible: {type: boolean, description: "Listed in the organization's directory and accepted as a request's recipient."}
+    AgentVisibility:
+      type: object
+      required: [agent_id, visible]
+      description: Since v0.1.26 (ADR 028).
+      properties:
+        agent_id: {type: string}
+        visible: {type: boolean}
+    DirectoryAgent:
+      type: object
+      required: [agent_id, name, accepts_requests, consent]
+      description: "Since v0.1.26 (ADR 028): an agent of the organization's directory, as every member sees it. Metadata only."
+      properties:
+        agent_id: {type: string}
+        name: {type: string, description: "Its current name. Names are not unique: show the owner or the team beside it."}
+        owner:
+          type: object
+          required: [principal_id, display_name]
+          description: "The person with the earliest active direct assignment carrying read_content on it. Absent when no person holds it so."
+          properties:
+            principal_id: {type: string}
+            display_name: {type: string}
+        team:
+          type: object
+          required: [id, name]
+          description: "The active team with the earliest active assignment carrying read_content on it. Absent when no team holds it so."
+          properties:
+            id: {type: string}
+            name: {type: string}
+        accepts_requests: {type: boolean, description: "True when the agent is live: a request to it is accepted now, delivered at once or held for consent. False while it is created."}
+        consent: {type: string, enum: [manual, auto], description: "manual: a request waits for a person's approval; auto: delivered at once. Its inbound mode."}
+    DirectoryAgentPage:
+      type: object
+      required: [items]
+      description: A page; the next one starts after the last item's agent_id (README, pages).
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/DirectoryAgent'}}
     HeldRequest:
       type: object
       required: [id, sender_agent_id, created_at, expires_at]
@@ -6021,6 +6613,7 @@ components:
         expires_at: {type: string, format: date-time}
         brief_status: {$ref: '#/components/schemas/BriefStatus'}
         brief: {type: string, maxLength: 2000, description: "Since v0.1.22. The requesting agent's brief, once its requester shared it, for a caller who holds read_content on the agent (ADR 026)"}
+        sender_name: {type: string, description: "Since v0.1.26 (ADR 028): the sending agent's current name, hidden or visible."}
     DirectoryEntry:
       type: object
       required: [agent_id, visible, description, skills, domains, publication]
@@ -6226,6 +6819,7 @@ components:
             agent by itself.
         converged: {type: boolean, description: "True when the observed state matches the desired state (running↔READY, stopped↔STOPPED)."}
         idle_timeout_seconds: {type: integer, minimum: 60, maximum: 604800, description: "Idle shutdown policy. Absent if disabled."}
+        owned: {type: boolean, description: "Since v0.1.26 (ADR 028): the caller owns the agent: a direct, active assignment with read_content, and no team holds it. With owned-agent:configure, the caller may rename it and set its inbound mode."}
     CreateAssignmentInput:
       type: object
       additionalProperties: false
@@ -6423,6 +7017,7 @@ components:
         - agent_already_exists
         - agent_unavailable
         - application_client_not_approved
+        - approval_cap_reached
         - attachment_quota_exceeded
         - attachment_too_large
         - attachment_unavailable
@@ -6498,7 +7093,7 @@ components:
       properties:
         organization: {$ref: '#/components/schemas/Organization'}
         principal_id: {type: string}
-        display_name: {type: string}
+        display_name: {type: string, description: "The caller's name. Since v0.1.26, a member activated through an application has the name of their access token's name, given_name and family_name claims, updated when a newer token carries another one; Member until a token carries one (ADR 028)."}
         role: {$ref: '#/components/schemas/OrganizationRole'}
     TenantAgentPage:
       type: object
@@ -6524,6 +7119,7 @@ components:
       properties:
         id: {type: string}
         sender_agent_id: {type: string}
+        sender_name: {type: string, description: "Since v0.1.26 (ADR 028): the sending agent's current name, hidden or visible."}
         requested_by: {type: string, description: "Principal whose invocation granted the sender's mandate"}
         state: {type: string, description: "PENDING_APPROVAL, DELIVERING, PROCESSING, REPLIED, DECLINED, EXPIRED, CANCELED or FAILED"}
         created_at: {type: string, format: date-time}
@@ -6546,7 +7142,9 @@ components:
       properties:
         id: {type: string}
         sender_agent_id: {type: string}
+        sender_name: {type: string, description: "Since v0.1.26 (ADR 028): the sending agent's current name."}
         recipient_agent_id: {type: string}
+        recipient_name: {type: string, description: "Since v0.1.26 (ADR 028): the recipient agent's current name, hidden or visible."}
         invocation_id: {type: string, description: "The invocation whose mandate sent it"}
         state: {type: string}
         created_at: {type: string, format: date-time}

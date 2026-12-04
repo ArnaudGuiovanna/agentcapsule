@@ -108,6 +108,61 @@ func servedRoutes(t *testing.T) map[string]string {
 	return out
 }
 
+// contractAhead lists the operations that openapi/openapi.yaml describes
+// before the server serves them as described: v0.1.26 fixed its contract
+// first (ADR 028 §15), and its lots serve it. Such an operation may be
+// documented without being served; the checks against the RBAC matrix skip
+// it while it has no row, and log their differences while it has one. Once
+// they all pass for it, they fail until it leaves this list. The lot that
+// serves an operation adds its matrix row and removes it from here; the
+// release ships with the list empty.
+var contractAhead = map[string]string{
+	// L1: the directory, names and the owner's settings (ADR 028 §1 to §5).
+	"GET /v1/directory/agents":       "L1",
+	"PUT /v1/agents/{id}/visibility": "L1",
+	"PUT /v1/agents/{id}/name":       "L1",
+	"PUT /v1/agents/{id}/inbound":    "L1: the owner's path, memberOIDC and the person client",
+	// L2: template approvals and the manager's agents (ADR 028 §7, §8).
+	"GET /v1/applications/{id}/template-approvals":                       "L2",
+	"POST /v1/applications/{id}/template-approvals":                      "L2",
+	"POST /v1/applications/{id}/template-approvals/{approval_id}/revoke": "L2",
+	"GET /v1/applications/{id}/manager-templates":                        "L2",
+	"POST /v1/applications/{id}/managed-teams/{team_id}/agents":          "L2",
+	"GET /v1/applications/{id}/managed-agents/{agent_id}":                "L2",
+	"DELETE /v1/applications/{id}/managed-agents/{agent_id}":             "L2",
+	"POST /v1/applications/{id}/managed-agents/{agent_id}/assign":        "L2",
+	"POST /v1/applications/{id}/managed-agents/{agent_id}/withdraw":      "L2",
+	"PUT /v1/applications/{id}/managed-agents/{agent_id}/name":           "L2",
+	"PUT /v1/applications/{id}/managed-agents/{agent_id}/inbound":        "L2",
+	"PUT /v1/applications/{id}/managed-agents/{agent_id}/visibility":     "L2",
+}
+
+// contractAheadCodes lists the problem codes the contract names before the
+// server writes them, with the lot that writes each (ADR 028 §15).
+var contractAheadCodes = map[string]string{
+	"approval_cap_reached": "L2",
+}
+
+// aheadReport reports what a matrix check found wrong with one documented
+// operation: failures, or for an operation of contractAhead log lines while
+// they last, and a failure once nothing is wrong.
+func aheadReport(t *testing.T, key string, problems []string) {
+	t.Helper()
+	lot, ahead := contractAhead[key]
+	if !ahead {
+		for _, p := range problems {
+			t.Error(p)
+		}
+		return
+	}
+	if len(problems) == 0 {
+		t.Errorf("%s is served as the contract describes it: remove it from contractAhead (%s)", key, lot)
+	}
+	for _, p := range problems {
+		t.Logf("ahead of the server (%s): %s", lot, p)
+	}
+}
+
 func sortedKeys[V any](m map[string]V) []string {
 	keys := make([]string, 0, len(m))
 	for k := range m {
@@ -119,7 +174,8 @@ func sortedKeys[V any](m map[string]V) []string {
 
 // CONV-1: every route the server serves is under /v1 and in
 // openapi/openapi.yaml with each of its methods, every documented operation
-// is served, and the RBAC matrix lists the same operations.
+// is served (but those of contractAhead), and the RBAC matrix lists the same
+// operations.
 func TestOpenAPIDescribesExactlyTheServedRoutes(t *testing.T) {
 	documented, served := loadOpenAPI(t).routes(), servedRoutes(t)
 	matrix := map[string]bool{}
@@ -138,10 +194,20 @@ func TestOpenAPIDescribesExactlyTheServedRoutes(t *testing.T) {
 			t.Error("served, not in the RBAC matrix:", method, served[key])
 		}
 	}
+	ahead := map[string]bool{}
 	for _, key := range sortedKeys(documented) {
+		method, _, _ := strings.Cut(key, " ")
+		if contractAhead[method+" "+documented[key]] != "" {
+			ahead[method+" "+documented[key]] = true
+			continue
+		}
 		if _, ok := served[key]; !ok {
-			method, _, _ := strings.Cut(key, " ")
 			t.Error("in openapi/openapi.yaml, not served:", method, documented[key])
+		}
+	}
+	for _, key := range sortedKeys(contractAhead) {
+		if !ahead[key] {
+			t.Error("contractAhead names an operation openapi/openapi.yaml does not describe:", key)
 		}
 	}
 	for _, key := range sortedKeys(matrix) {
@@ -155,17 +221,22 @@ func TestOpenAPIDescribesExactlyTheServedRoutes(t *testing.T) {
 }
 
 // CONV-4: the document gives a 202 answer to the routes of asyncRoutes and
-// of the legacy domain, and to no other.
+// of the legacy domain, and to no other; an operation of contractAhead
+// without a matrix row is left to its lot.
 func TestOpenAPIDocumentsTheAsynchronousRoutes(t *testing.T) {
 	doc := loadOpenAPI(t)
-	want := map[string]bool{}
+	want, inMatrix := map[string]bool{}, map[string]bool{}
 	for _, r := range rbacRoutes {
+		inMatrix[r.Method+" "+rbacPattern(r.Path)] = true
 		if _, ok := asyncRoutes[r.Method+" "+r.Path]; ok || r.Success == 202 {
 			want[r.Method+" "+rbacPattern(r.Path)] = true
 		}
 	}
 	for key, path := range doc.routes() {
 		method, _, _ := strings.Cut(key, " ")
+		if contractAhead[method+" "+path] != "" && !inMatrix[key] {
+			continue
+		}
 		op := doc.paths()[path].(map[string]any)[strings.ToLower(method)].(map[string]any)
 		responses, _ := op["responses"].(map[string]any)
 		_, accepted := responses["202"]

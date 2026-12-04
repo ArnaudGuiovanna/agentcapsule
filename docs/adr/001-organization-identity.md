@@ -528,7 +528,11 @@ The TypeScript SDK's audit (`docs/plan-sdk.md`, lot 1) asked four changes of
 the application access this ADR describes. None widens what an
 application's token may do: its six scopes stay the ceiling. On December 1,
 2026, [ADR 027](027-manager-area.md) raised the ceiling to nine for a
-manager's area: three scopes that only the manager routes accept.
+manager's area: three scopes that only the manager routes accept. On
+December 4, 2026, [ADR 028](028-directory-names-managed-agents.md) raised
+it to eleven: `owned-agent:configure`, which only an agent owner's rename
+and consent accept, and `managed-agent:manage`, which only the routes that
+manage a frame's agents accept.
 
 1. **Unactivated subjects** (SDK-10). A member's token whose subject has no
    active activation got the 401 of a bad credential, counted against its

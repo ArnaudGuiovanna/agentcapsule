@@ -4,6 +4,12 @@ Date: December 1, 2026. **Status: accepted**, following the product owner's
 decisions of the same day for v0.1.22 (the plan's lot 8a); built on the same
 branch. It amends D-02 ([ADR 002](002-assignment-revocation.md)) for requests
 between the agents of an organization.
+**Amended by [ADR 028](028-directory-names-managed-agents.md)** on December
+4, 2026: the views of §4 name their agents (`sender_name` on held and
+received requests, `sender_name` and `recipient_name` on sent requests);
+what each side sees is otherwise unchanged. "B's owner" here keeps its
+meaning; ADR 028's owner, who may rename an agent and set its consent, is
+narrower.
 References: [agents-assignments.md](../api/agents-assignments.md) (held
 requests), [adapter.md](../adapter.md) (other agents),
 [ADR 007](007-delivery-closure-and-priority.md) (retention of a request's

@@ -166,26 +166,30 @@ func TestOpenAPISecurityMatchesTheMatrix(t *testing.T) {
 		}
 		r, ok := matrix[o.key()]
 		if !ok {
-			t.Error(o.key(), "has no row in the RBAC matrix")
+			if contractAhead[o.key()] == "" {
+				t.Error(o.key(), "has no row in the RBAC matrix")
+			}
 			continue
 		}
 		if len(accepted) == 0 {
 			continue // no credential needed: every caller may succeed
 		}
+		var problems []string
 		if member := r.succeeds("app-member"); member != slices.Contains(accepted, "memberOIDC") {
-			t.Errorf("%s: an application member succeeds %v, memberOIDC listed %v", o.key(), member, !member)
+			problems = append(problems, fmt.Sprintf("%s: an application member succeeds %v, memberOIDC listed %v", o.key(), member, !member))
 		}
 		for _, a := range delegatedActors {
 			if r.succeeds(a) && !slices.Contains(accepted, "delegatedBearer") {
-				t.Errorf("%s: %s succeeds with a delegated JWT; delegatedBearer is not listed", o.key(), a)
+				problems = append(problems, fmt.Sprintf("%s: %s succeeds with a delegated JWT; delegatedBearer is not listed", o.key(), a))
 			}
 		}
 		if (r.succeeds("service") || r.succeeds("app-backend")) && !slices.Contains(accepted, "serviceBearer") {
-			t.Errorf("%s: an acps_ token succeeds; serviceBearer is not listed", o.key())
+			problems = append(problems, fmt.Sprintf("%s: an acps_ token succeeds; serviceBearer is not listed", o.key()))
 		}
 		if r.succeeds("platform") && !slices.Contains(accepted, "platformBearer") {
-			t.Errorf("%s: the platform operator succeeds; platformBearer is not listed", o.key())
+			problems = append(problems, fmt.Sprintf("%s: the platform operator succeeds; platformBearer is not listed", o.key()))
 		}
+		aheadReport(t, o.key(), problems)
 	}
 }
 
@@ -219,8 +223,16 @@ func TestOpenAPIClientsMatchTheMatrix(t *testing.T) {
 				marked[c] = append(marked[c], o.key())
 			}
 		}
-		r := matrix[o.key()]
-		for c, actor := range contractClients {
+		r, ok := matrix[o.key()]
+		if !ok {
+			if contractAhead[o.key()] == "" {
+				t.Error(o.key(), "has no row in the RBAC matrix")
+			}
+			continue
+		}
+		var problems []string
+		for _, c := range sortedKeys(contractClients) {
+			actor := contractClients[c]
 			if slices.Contains(clients, c) == r.succeeds(actor) {
 				continue
 			}
@@ -228,8 +240,9 @@ func TestOpenAPIClientsMatchTheMatrix(t *testing.T) {
 				needed[o.key()] = true
 				continue
 			}
-			t.Errorf("%s: %s succeeds %v, marked for the %s client %v", o.key(), actor, r.succeeds(actor), c, slices.Contains(clients, c))
+			problems = append(problems, fmt.Sprintf("%s: %s succeeds %v, marked for the %s client %v", o.key(), actor, r.succeeds(actor), c, slices.Contains(clients, c)))
 		}
+		aheadReport(t, o.key(), problems)
 	}
 	for key := range clientExceptions {
 		if !needed[key] {
@@ -451,10 +464,18 @@ func TestOpenAPIProblemModel(t *testing.T) {
 		if !slices.Contains(declared, c) {
 			t.Errorf("the server writes %q, which ProblemCode does not list", c)
 		}
+		if lot := contractAheadCodes[c]; lot != "" {
+			t.Errorf("the server writes %q: remove it from contractAheadCodes (%s)", c, lot)
+		}
 	}
 	for _, c := range declared {
-		if !slices.Contains(written, c) {
+		if !slices.Contains(written, c) && contractAheadCodes[c] == "" {
 			t.Errorf("ProblemCode lists %q, which the server never writes", c)
+		}
+	}
+	for _, c := range sortedKeys(contractAheadCodes) {
+		if !slices.Contains(declared, c) {
+			t.Errorf("contractAheadCodes names %q, which ProblemCode does not list", c)
 		}
 	}
 	for _, o := range doc.operations() {

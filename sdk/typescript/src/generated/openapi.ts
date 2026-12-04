@@ -795,7 +795,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Exchange the invitation and a verified recipient access token with member:accept. A second acceptance retains the same activation. */
+        /** @description Exchange the invitation and a verified recipient access token with member:accept. A second acceptance retains the same activation. Since v0.1.26, the member's name comes from the token's name, given_name and family_name claims (ADR 028). */
         post: operations["acceptApplicationInvitation"];
         delete?: never;
         options?: never;
@@ -882,7 +882,8 @@ export interface paths {
         /** @description The agents of a team the person manages and of its members (as listManagedMembers lists them), in ID order, with their active assignments to that team or to those members. An assignment to anyone else is not shown. Metadata only. Requires managed-team:read. A team the person does not manage answers 404. A page ends the list when it has fewer than limit items; the next page starts after its last id. */
         get: operations["listManagedAgents"];
         put?: never;
-        post?: never;
+        /** @description A manager creates an agent for a team they manage, from a template revision this application's administrators approved, and gives it to one member of the team or to the whole team with read_metadata, invoke and read_content (ADR 028). The agent is created asleep, visible in the directory, with manual consent, named as asked; it boots at its first work. It counts in the organization's quotas and in the approval's max_agents. Requires managed-agent:manage. 202: the agent, its frame and its assignment are recorded; follow the agent with getManagedAgent after Retry-After. A team the person does not manage answers 404. 403: a template revision not approved for this application, or whose approval is revoked; an assignee who is the caller, a manager of the application, or not a member of the team (an activation of this application whose current team it is, with an active agent_user membership). 409 organization_quota_exceeded with quota (max_agents, max_storage_mib, or max_vcpus or max_memory_mib for an agent that alone needs more), 409 approval_cap_reached, 409 deployment_capacity_exceeded when the host cannot hold it, 503 storage_pressure; nothing is reserved. 422 harness_unavailable, corpus_unavailable or corpus_incompatible, or 409 invalid_transition (its model alias disabled), when the organization can no longer serve the revision. Audited as application.agent_created, and in the agent's trail as agent.created and assignment.created, with the manager as actor. */
+        post: operations["createManagedAgent"];
         delete?: never;
         options?: never;
         head?: never;
@@ -917,6 +918,161 @@ export interface paths {
         put?: never;
         /** @description A manager records the departure of a member of a managed team: the backend's departure event, audited as application.member_disabled. The member's organization membership and team memberships end, their tokens get 401, and they cannot be activated again; admitted work continues under its admission contract, and admitted_work counts it. Requires managed-member:manage. Send the activation's next version; a stale version answers 409. The member must not be the caller nor a manager of the application (403). An activation outside the managed teams answers 404, so does an event with a new key once the member left them. */
         post: operations["disableManagedMember"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/applications/{id}/template-approvals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The template revisions this application's managers may create agents from (ADR 028), active and revoked, in ID order, with how many agents each holds. Owners and administrators with agent:assign, from a person's delegated token; a technical account gets 403. Another organization's application answers 404. A page ends the list when it has fewer than limit items; the next page starts after its last id. */
+        get: operations["listTemplateApprovals"];
+        put?: never;
+        /** @description Lets the managers of this application (ADR 027) create agents from one pinned template revision, name@revision, for the teams they manage (ADR 028). Approving the revision approves what it pins: harness, system image, resources, corpora, model alias and capabilities; a manager chooses none of them. max_agents caps the agents the managers hold from it at once; absent or null, only the organization's quotas apply. Owners and administrators with agent:assign, the right of an assignment policy, from a person's delegated token; a technical account gets 403. 404: the application or the template revision is not the organization's. 409 invalid_transition: the application is revoked, or the revision is already approved for it and not revoked. Whether the organization can still serve the revision is checked at each creation. Audited in the application's audit as application.template_approved. */
+        post: operations["approveApplicationTemplate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/applications/{id}/template-approvals/{approval_id}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Ends an approval (ADR 028): the managers create no more agents from it. The agents they created stay, with their frame, and managers still assign, withdraw, rename, set and delete them. An approval already revoked answers 200 unchanged. The rights of approveApplicationTemplate; another application's approval answers 404. Audited as application.template_approval_revoked when it ends the approval. */
+        post: operations["revokeTemplateApproval"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/applications/{id}/manager-templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The template revisions the signed-in manager may create agents from (ADR 028): this application's active approvals, by template name then revision, each with what the revision pins (resources, corpora, model alias, capabilities), its max_agents and how many agents the managers hold from it. Requires managed-team:read. A person who manages no team through the application, and any other credential, gets 403; another application's ID 404. */
+        get: operations["listManagerTemplates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/applications/{id}/managed-agents/{agent_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description One agent of the manager's view (ADR 028): an agent the manager area created for a team the person manages (framed), or one that such a team or a member of it holds, as listManagedAgents lists them, with its access in those teams and its settings. Metadata only. Requires managed-team:read. Any other agent, a deleted one included, answers 404. A creation and a deletion are followed here: state as TenantAgent.state, then 404 once deleted. */
+        get: operations["getManagedAgent"];
+        put?: never;
+        post?: never;
+        /** @description A manager deletes an agent the manager area created for a team they manage (ADR 028), as DELETE /v1/agents/{id} deletes: its workspace and volume are destroyed for good once the deletion completes, which frees its share of the quotas. Requires managed-agent:manage. An agent outside the view answers 404. 403: an agent the manager area did not create, or that someone outside the managed teams holds. 409 agent_unavailable: still being created; 409 invalid_transition: it holds a member's personal volume. An agent already being deleted answers 202 with the same deletion. 202: follow it with getManagedAgent until 404. Audited as application.agent_deleted, and as agent.delete_requested in the agent's trail. */
+        delete: operations["deleteManagedAgent"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/applications/{id}/managed-agents/{agent_id}/assign": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description A manager gives an agent the manager area created, without an assignee in its team, to one member of that team or to the whole team, with read_metadata, invoke and read_content (ADR 028). Requires managed-agent:manage. An agent outside the view answers 404. 403: an agent the manager area did not create; an assignee who is the caller, a manager of the application, or not a member of the agent's team. 409 invalid_transition: the agent already has an assignee in its team (withdraw it first); 409 agent_unavailable: being created or deleted. Audited as application.agent_assigned, and as assignment.created in the agent's trail. */
+        post: operations["assignManagedAgent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/applications/{id}/managed-agents/{agent_id}/withdraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description A manager takes back an agent the manager area created: every active assignment of the agent to its team or to a member of the team is revoked, as an assignment's revocation (ADR 002). The agent stays in the team, unassigned and counted in the quotas, until it is assigned again or deleted (ADR 028). Requires managed-agent:manage. An agent outside the view answers 404. 403: an agent the manager area did not create. 409 invalid_transition: it has no such assignment. revocations lists the access revocation records. Audited as application.agent_withdrawn, and as assignment.revoked in the agent's trail. */
+        post: operations["withdrawManagedAgent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/applications/{id}/managed-agents/{agent_id}/name": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** @description A manager sets the name of an agent of their view (ADR 028), framed or not, a member's personal agent included, when nobody outside the teams they manage holds it (else 403). The name rule and the effects of PUT /v1/agents/{id}/name. Requires managed-agent:manage. An agent outside the view answers 404; an agent not live 409 agent_unavailable. Answers the agent as getManagedAgent does. Audited as application.agent_renamed, and as agent.renamed in the agent's trail, with the manager as actor. */
+        put: operations["renameManagedAgent"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/applications/{id}/managed-agents/{agent_id}/inbound": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** @description A manager sets the consent (inbound mode) of an agent of their view (ADR 028), framed or not, a member's personal agent included, when nobody outside the teams they manage holds it (else 403). The effects of PUT /v1/agents/{id}/inbound: it applies to requests submitted afterwards and bumps the organization's policy version; auto lets every visible agent of the organization make it work without approval. Requires managed-agent:manage. An agent outside the view answers 404; an agent not live 409 agent_unavailable. Answers the agent as getManagedAgent does. Audited as application.agent_consent_changed, and as agent.inbound_changed in the agent's trail, with the manager as actor. */
+        put: operations["setManagedAgentConsent"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/applications/{id}/managed-agents/{agent_id}/visibility": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** @description A manager sets the visibility of an agent of their view (ADR 028), framed or not, a member's personal agent included, when nobody outside the teams they manage holds it (else 403). The effects of PUT /v1/agents/{id}/visibility: a hidden agent leaves the directory and receives no new request. Requires managed-agent:manage. An agent outside the view answers 404; an agent not live 409 agent_unavailable. Answers the agent as getManagedAgent does. Audited as application.agent_visibility_changed, and as agent.visibility_changed in the agent's trail, with the manager as actor. */
+        put: operations["setManagedAgentVisibility"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2504,8 +2660,59 @@ export interface paths {
         };
         /** @description How a live organization agent accepts requests from the other agents of its organization: auto (accepted by policy, delivered at once) or manual (held for approval, the default). Readable by whoever may read the agent's metadata. */
         get: operations["getAgentInboundPolicy"];
-        /** @description Sets how a live organization agent accepts requests from the other agents of its organization (agent:manage; owners, administrators and agent operators). auto delivers each request at once, still under the sender's mandate and the recipient's visibility; manual holds it for approval by a person of the organization (see /v1/agents/{id}/held-requests), until its deadline or until its sender cancels it. A change applies to requests submitted afterwards, bumps the organization's policy version and is audited (agent.inbound_changed). */
+        /** @description Sets how a live organization agent accepts requests from the other agents of its organization (agent:manage; owners, administrators and agent operators). Since v0.1.26, also the agent's owner with owned-agent:configure: a person who holds it through a direct, active assignment with read_content, when no team holds it (ADR 028); a team's member gets 403. auto delivers each request at once, still under the sender's mandate and the recipient's visibility: every visible agent of the organization may then make it work without its owner's approval. manual holds it for approval by a person of the organization (see /v1/agents/{id}/held-requests), until its deadline or until its sender cancels it. A change applies to requests submitted afterwards, bumps the organization's policy version and is audited (agent.inbound_changed). */
         put: operations["setAgentInboundPolicy"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/agents/{id}/name": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** @description Renames a live organization agent (ADR 028). Owners, administrators and agent operators with agent:manage rename any agent of the organization. The agent's owner renames it with owned-agent:configure: a person (never a technical account) who holds it through a direct, active assignment with read_content, when no team holds it; a team's agent is renamed by administrators, and by its managers through the application. The name follows AgentName and need not be unique. An unchanged name answers 200 without a change. Audited (agent.renamed) when it changes. A caller who sees the agent without either right gets 403, one who does not see it 404; an agent not live 409 agent_unavailable. */
+        put: operations["renameAgent"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/agents/{id}/visibility": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** @description Shows or hides a live organization agent (ADR 028): its flag discoverable, which the organization's directory, A2A discovery, Agent Cards and the acceptance of a request read, each in its own transaction. A hidden agent is not listed, not found and receives no new request; it may still send requests. Owners, administrators and agent operators with agent:manage, as PUT /v1/agents/{id}/directory, which also sets it; no description is needed. The Directory's record, if any, follows. An unchanged value answers 200 without a change; a change is audited (agent.visibility_changed). */
+        put: operations["setAgentVisibility"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/directory/agents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The organization's directory (ADR 028): its visible agents of kind agent, being created or live, the caller's own included, in ID order, each with its name, its owner's and team's names, whether it accepts requests now and its consent. Every member and technical account of the organization with agent:read reads it, whatever its role or assignments. Never an agent's harness, state, resources, description, other assignments, or any e-mail address; a hidden agent and every agent of another organization are absent. A page ends the list when it has fewer than limit items; the next page starts after its last agent_id. */
+        get: operations["listDirectoryAgents"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -3432,6 +3639,7 @@ export interface components {
         ManagedMember: {
             activation_id: string;
             principal_id: string;
+            /** @description Since v0.1.26, a member activated through an application has the name of their access token's name, given_name and family_name claims, updated when a newer token carries another one; Member until a token carries one (ADR 028). */
             display_name: string;
             /** @description The address of the invitation the member accepted, which the identity provider verified at acceptance. Absent for an activation created before invitations were recorded on activations. */
             email?: string;
@@ -3468,12 +3676,24 @@ export interface components {
             /** @description The application policy that granted it, if one did. */
             policy_id?: string;
         };
+        /** @description Since v0.1.26 (ADR 028), an agent the manager area created for the team is listed even without an assignment. */
         ManagedAgent: {
             id: string;
             name: string;
             /** @description As TenantAgent.state. */
             state: string;
             access: components["schemas"]["ManagedAccess"][];
+            /** @description Since v0.1.26 (ADR 028): the manager area created it; a manager may assign, withdraw and delete it. */
+            framed?: boolean;
+            /** @description Since v0.1.26, for a framed agent: the approved template revision it was created from, name@revision. */
+            template?: string;
+            /** @description Since v0.1.26: listed in the organization's directory and accepted as a request's recipient (discoverable). */
+            visible?: boolean;
+            /**
+             * @description Since v0.1.26: its inbound mode.
+             * @enum {string}
+             */
+            consent?: "manual" | "auto";
         };
         /** @description A page; the next one starts after the last item's id (README, pages). */
         ManagedAgentPage: {
@@ -3486,6 +3706,80 @@ export interface components {
         };
         ManagedDepartureInput: {
             version: number;
+        };
+        /** @description Since v0.1.26 (ADR 028): who gets an agent a manager creates or assigns: one member of the agent's team (principal_id: an activation of the application whose current team it is, with an active agent_user membership, neither the caller nor a manager of the application), or the whole team (team: true). */
+        ManagedAssignee: {
+            principal_id: string;
+        } | {
+            /** @constant */
+            team: true;
+        };
+        /** @description Since v0.1.26 (ADR 028). */
+        ManagedAgentInput: {
+            /** @description An approved template revision, name@revision, as listManagerTemplates gives it. */
+            template: string;
+            name: components["schemas"]["AgentName"];
+            assignee: components["schemas"]["ManagedAssignee"];
+        };
+        /** @description Since v0.1.26 (ADR 028): a manager's creation or deletion, recorded. Follow the agent with getManagedAgent. */
+        ManagedAgentOperation: {
+            agent_id: string;
+            /** @description A creation's: the assignment it made. */
+            assignment_id?: string;
+            /** @constant */
+            status: "PENDING";
+        };
+        /** @description Since v0.1.26 (ADR 028). */
+        ManagedWithdrawal: {
+            agent_id: string;
+            /** @description The IDs of the assignments revoked. */
+            revoked: string[];
+            revocations?: components["schemas"]["AccessRevocations"];
+        };
+        /** @description Since v0.1.26 (ADR 028). */
+        TemplateApprovalInput: {
+            /** @description A template revision of the organization, name@revision. */
+            template: string;
+            /** @description The most agents the managers may hold from it at once. Absent or null: only the organization's quotas. */
+            max_agents?: number | null;
+        };
+        /** @description Since v0.1.26 (ADR 028): a template revision an application's managers may create agents from. */
+        TemplateApproval: {
+            id: string;
+            application_id: string;
+            /** @description name@revision */
+            template: string;
+            /** @description Null: no cap beyond the organization's quotas. */
+            max_agents: number | null;
+            /** @description Agents created from it and not deleted yet; a deletion counts until it completes. */
+            agents: number;
+            /** @enum {string} */
+            status: "active" | "revoked";
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            revoked_at?: string;
+        };
+        /** @description A page; the next one starts after the last item's id (README, pages). */
+        TemplateApprovalPage: {
+            items: components["schemas"]["TemplateApproval"][];
+        };
+        /** @description Since v0.1.26 (ADR 028): an approved template revision, as a manager chooses it. */
+        ManagerTemplate: {
+            approval_id: string;
+            /** @description name@revision: what createManagedAgent takes. */
+            template: string;
+            resources: components["schemas"]["Resources"];
+            corpora: components["schemas"]["CorpusBinding"][];
+            /** @description The model alias granted to each agent; absent when none. */
+            llm_profile?: string;
+            /** @description What each agent allows; null: the harness's and the organization's. */
+            capabilities: string[] | null;
+            max_agents: number | null;
+            agents: number;
+        };
+        ManagerTemplateList: {
+            items: components["schemas"]["ManagerTemplate"][];
         };
         AppAccessSource: {
             assignment_id: string;
@@ -3595,6 +3889,7 @@ export interface components {
             principal_id: string;
             issuer: components["schemas"]["RegisteredIdentity"];
             subject: components["schemas"]["RegisteredIdentity"];
+            /** @description Since v0.1.26, a member activated through an application has the name of their access token's name, given_name and family_name claims, updated when a newer token carries another one; Member until a token carries one (ADR 028). */
             display_name: string;
             role: components["schemas"]["OrganizationRole"];
             /**
@@ -4088,6 +4383,54 @@ export interface components {
             /** @enum {string} */
             mode: "auto" | "manual";
         };
+        /** @description Since v0.1.26 (ADR 028). */
+        InboundModeInput: {
+            /** @enum {string} */
+            mode: "auto" | "manual";
+        };
+        /** @description Since v0.1.26 (ADR 028): a name people read, 1 to 60 characters (Unicode code points) and at most 240 bytes of UTF-8, not blank, without leading or trailing white space, and without any control, format (bidi, zero-width, byte-order mark) or line or paragraph separator character. Not unique in an organization. Names stored before keep their older rule. */
+        AgentName: string;
+        /** @description Since v0.1.26 (ADR 028). */
+        AgentNameInput: {
+            name: components["schemas"]["AgentName"];
+        };
+        /** @description Since v0.1.26 (ADR 028). */
+        VisibilityInput: {
+            /** @description Listed in the organization's directory and accepted as a request's recipient. */
+            visible: boolean;
+        };
+        /** @description Since v0.1.26 (ADR 028). */
+        AgentVisibility: {
+            agent_id: string;
+            visible: boolean;
+        };
+        /** @description Since v0.1.26 (ADR 028): an agent of the organization's directory, as every member sees it. Metadata only. */
+        DirectoryAgent: {
+            agent_id: string;
+            /** @description Its current name. Names are not unique: show the owner or the team beside it. */
+            name: string;
+            /** @description The person with the earliest active direct assignment carrying read_content on it. Absent when no person holds it so. */
+            owner?: {
+                principal_id: string;
+                display_name: string;
+            };
+            /** @description The active team with the earliest active assignment carrying read_content on it. Absent when no team holds it so. */
+            team?: {
+                id: string;
+                name: string;
+            };
+            /** @description True when the agent is live: a request to it is accepted now, delivered at once or held for consent. False while it is created. */
+            accepts_requests: boolean;
+            /**
+             * @description manual: a request waits for a person's approval; auto: delivered at once. Its inbound mode.
+             * @enum {string}
+             */
+            consent: "manual" | "auto";
+        };
+        /** @description A page; the next one starts after the last item's agent_id (README, pages). */
+        DirectoryAgentPage: {
+            items: components["schemas"]["DirectoryAgent"][];
+        };
         HeldRequest: {
             id: string;
             sender_agent_id: string;
@@ -4100,6 +4443,8 @@ export interface components {
             brief_status?: components["schemas"]["BriefStatus"];
             /** @description Since v0.1.22. The requesting agent's brief, once its requester shared it, for a caller who holds read_content on the agent (ADR 026) */
             brief?: string;
+            /** @description Since v0.1.26 (ADR 028): the sending agent's current name, hidden or visible. */
+            sender_name?: string;
         };
         DirectoryEntry: {
             agent_id: string;
@@ -4281,6 +4626,8 @@ export interface components {
             converged: boolean;
             /** @description Idle shutdown policy. Absent if disabled. */
             idle_timeout_seconds?: number;
+            /** @description Since v0.1.26 (ADR 028): the caller owns the agent: a direct, active assignment with read_content, and no team holds it. With owned-agent:configure, the caller may rename it and set its inbound mode. */
+            owned?: boolean;
         };
         CreateAssignmentInput: {
             principal_id?: string;
@@ -4448,6 +4795,7 @@ export interface components {
         CurrentOrganization: {
             organization: components["schemas"]["Organization"];
             principal_id: string;
+            /** @description The caller's name. Since v0.1.26, a member activated through an application has the name of their access token's name, given_name and family_name claims, updated when a newer token carries another one; Member until a token carries one (ADR 028). */
             display_name: string;
             role: components["schemas"]["OrganizationRole"];
         };
@@ -4467,6 +4815,8 @@ export interface components {
         ReceivedRequest: {
             id: string;
             sender_agent_id: string;
+            /** @description Since v0.1.26 (ADR 028): the sending agent's current name, hidden or visible. */
+            sender_name?: string;
             /** @description Principal whose invocation granted the sender's mandate */
             requested_by?: string;
             /** @description PENDING_APPROVAL, DELIVERING, PROCESSING, REPLIED, DECLINED, EXPIRED, CANCELED or FAILED */
@@ -4495,7 +4845,11 @@ export interface components {
         SentRequest: {
             id: string;
             sender_agent_id: string;
+            /** @description Since v0.1.26 (ADR 028): the sending agent's current name. */
+            sender_name?: string;
             recipient_agent_id: string;
+            /** @description Since v0.1.26 (ADR 028): the recipient agent's current name, hidden or visible. */
+            recipient_name?: string;
             /** @description The invocation whose mandate sent it */
             invocation_id: string;
             state: string;
@@ -6473,6 +6827,46 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    createManagedAgent: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The same identity, route, key and input replay the first response for 24 hours. With the authority service, each receipt is encrypted with the daily key of its day (ADR 006 §7): a request whose day's key the service does not give answers 503 authority_unavailable before it runs; a replay whose day's key is gone answers 409 idempotency_receipt_unreadable, and the request does not run again. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: string;
+                team_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ManagedAgentInput"];
+            };
+        };
+        responses: {
+            /** @description The agent and its assignment are recorded; the agent is being created */
+            202: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    "Idempotency-Replayed": components["headers"]["Idempotency-Replayed"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ManagedAgentOperation"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
     transferManagedMember: {
         parameters: {
             query?: never;
@@ -6536,6 +6930,372 @@ export interface operations {
                     "application/json": components["schemas"]["AppActivation"];
                 };
             };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listTemplateApprovals: {
+        parameters: {
+            query?: {
+                /** @description The last approval ID of the previous page. */
+                after?: string;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Page sorted by ID */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TemplateApprovalPage"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    approveApplicationTemplate: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The same identity, route, key and input replay the first response for 24 hours. With the authority service, each receipt is encrypted with the daily key of its day (ADR 006 §7): a request whose day's key the service does not give answers 503 authority_unavailable before it runs; a replay whose day's key is gone answers 409 idempotency_receipt_unreadable, and the request does not run again. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TemplateApprovalInput"];
+            };
+        };
+        responses: {
+            /** @description Approved, or initial response replayed */
+            201: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    "Idempotency-Replayed": components["headers"]["Idempotency-Replayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TemplateApproval"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    revokeTemplateApproval: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The same identity, route, key and input replay the first response for 24 hours. With the authority service, each receipt is encrypted with the daily key of its day (ADR 006 §7): a request whose day's key the service does not give answers 503 authority_unavailable before it runs; a replay whose day's key is gone answers 409 idempotency_receipt_unreadable, and the request does not run again. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: string;
+                approval_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: components["requestBodies"]["EmptyCommand"];
+        responses: {
+            /** @description Revoked (or already revoked), or initial response replayed */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    "Idempotency-Replayed": components["headers"]["Idempotency-Replayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TemplateApproval"];
+                };
+            };
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listManagerTemplates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ManagerTemplateList"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getManagedAgent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                agent_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ManagedAgent"];
+                };
+            };
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    deleteManagedAgent: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The same identity, route, key and input replay the first response for 24 hours. With the authority service, each receipt is encrypted with the daily key of its day (ADR 006 §7): a request whose day's key the service does not give answers 503 authority_unavailable before it runs; a replay whose day's key is gone answers 409 idempotency_receipt_unreadable, and the request does not run again. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: string;
+                agent_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": Record<string, never>;
+            };
+        };
+        responses: {
+            /** @description The deletion is recorded */
+            202: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    "Idempotency-Replayed": components["headers"]["Idempotency-Replayed"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ManagedAgentOperation"];
+                };
+            };
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    assignManagedAgent: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The same identity, route, key and input replay the first response for 24 hours. With the authority service, each receipt is encrypted with the daily key of its day (ADR 006 §7): a request whose day's key the service does not give answers 503 authority_unavailable before it runs; a replay whose day's key is gone answers 409 idempotency_receipt_unreadable, and the request does not run again. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: string;
+                agent_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ManagedAssignee"];
+            };
+        };
+        responses: {
+            /** @description Assigned, or initial response replayed */
+            201: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    "Idempotency-Replayed": components["headers"]["Idempotency-Replayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentAssignment"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    withdrawManagedAgent: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The same identity, route, key and input replay the first response for 24 hours. With the authority service, each receipt is encrypted with the daily key of its day (ADR 006 §7): a request whose day's key the service does not give answers 503 authority_unavailable before it runs; a replay whose day's key is gone answers 409 idempotency_receipt_unreadable, and the request does not run again. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: string;
+                agent_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: components["requestBodies"]["EmptyCommand"];
+        responses: {
+            /** @description Withdrawn, or initial response replayed */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    "Idempotency-Replayed": components["headers"]["Idempotency-Replayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ManagedWithdrawal"];
+                };
+            };
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    renameManagedAgent: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The same identity, route, key and input replay the first response for 24 hours. With the authority service, each receipt is encrypted with the daily key of its day (ADR 006 §7): a request whose day's key the service does not give answers 503 authority_unavailable before it runs; a replay whose day's key is gone answers 409 idempotency_receipt_unreadable, and the request does not run again. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: string;
+                agent_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentNameInput"];
+            };
+        };
+        responses: {
+            /** @description Setting recorded (or unchanged), or initial response replayed */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    "Idempotency-Replayed": components["headers"]["Idempotency-Replayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ManagedAgent"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    setManagedAgentConsent: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The same identity, route, key and input replay the first response for 24 hours. With the authority service, each receipt is encrypted with the daily key of its day (ADR 006 §7): a request whose day's key the service does not give answers 503 authority_unavailable before it runs; a replay whose day's key is gone answers 409 idempotency_receipt_unreadable, and the request does not run again. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: string;
+                agent_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InboundModeInput"];
+            };
+        };
+        responses: {
+            /** @description Setting recorded (or unchanged), or initial response replayed */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    "Idempotency-Replayed": components["headers"]["Idempotency-Replayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ManagedAgent"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    setManagedAgentVisibility: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The same identity, route, key and input replay the first response for 24 hours. With the authority service, each receipt is encrypted with the daily key of its day (ADR 006 §7): a request whose day's key the service does not give answers 503 authority_unavailable before it runs; a replay whose day's key is gone answers 409 idempotency_receipt_unreadable, and the request does not run again. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: string;
+                agent_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VisibilityInput"];
+            };
+        };
+        responses: {
+            /** @description Setting recorded (or unchanged), or initial response replayed */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    "Idempotency-Replayed": components["headers"]["Idempotency-Replayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ManagedAgent"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };
@@ -9414,6 +10174,108 @@ export interface operations {
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    renameAgent: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The same identity, route, key and input replay the first response for 24 hours. With the authority service, each receipt is encrypted with the daily key of its day (ADR 006 §7): a request whose day's key the service does not give answers 503 authority_unavailable before it runs; a replay whose day's key is gone answers 409 idempotency_receipt_unreadable, and the request does not run again. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["ResourceID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentNameInput"];
+            };
+        };
+        responses: {
+            /** @description Name recorded (or unchanged), or initial response replayed */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    "Idempotency-Replayed": components["headers"]["Idempotency-Replayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TenantAgent"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    setAgentVisibility: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The same identity, route, key and input replay the first response for 24 hours. With the authority service, each receipt is encrypted with the daily key of its day (ADR 006 §7): a request whose day's key the service does not give answers 503 authority_unavailable before it runs; a replay whose day's key is gone answers 409 idempotency_receipt_unreadable, and the request does not run again. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["ResourceID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VisibilityInput"];
+            };
+        };
+        responses: {
+            /** @description Visibility recorded (or unchanged), or initial response replayed */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    "Idempotency-Replayed": components["headers"]["Idempotency-Replayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentVisibility"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listDirectoryAgents: {
+        parameters: {
+            query?: {
+                /** @description The last agent_id of the previous page. */
+                after?: string;
+                limit?: number;
+                /** @description Keeps the agents whose name, owner's name or team's name contains it, ignoring case; % and _ are literal. */
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Page sorted by agent ID */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["X-Request-ID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DirectoryAgentPage"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };

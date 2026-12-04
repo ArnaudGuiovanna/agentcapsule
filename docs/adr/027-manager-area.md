@@ -7,6 +7,12 @@ the team-level actions the backend already allows, and never (c) role or
 permission management from an application. Lot 9a builds the platform side;
 lot 9b builds the screens of the owner's application. Five defaults are
 pending the product owner (see [Questions](#questions-for-the-product-owner)).
+**Amended by [ADR 028](028-directory-names-managed-agents.md)** on December
+4, 2026: §1 (c) no longer excludes agents created in a frame that
+administrators approve: a manager creates, assigns, withdraws, deletes and
+configures them with a fourth scope, `managed-agent:manage`, so §3's ceiling
+is eleven scopes and §8 loses those agents; question 4 is answered (members
+take their name from the identity provider).
 References: [ADR 001](001-organization-identity.md) (application clients,
 "Changes for the SDK APP"), D-02 ([ADR 002](002-assignment-revocation.md),
 private results), [ADR 014](014-operations-capacity-diagnostics-audit.md)

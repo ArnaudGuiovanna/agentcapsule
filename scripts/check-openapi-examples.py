@@ -57,6 +57,18 @@ SDK_BODIES = [
     ("POST", "/v1/applications/app_1/accept", {"proof": "x" * 43}),
     ("PUT", "/v1/applications/app_1/activations/act_1", {"version": 2, "team_id": "team_2"}),
     ("PUT", "/v1/applications/app_1/activations/act_1", {"version": 3, "disabled": True}),
+    # v0.1.26 (ADR 028): the owner's settings and the manager's agents.
+    ("PUT", "/v1/agents/agt_1/name", {"name": "Pi de Melvin"}),
+    ("PUT", "/v1/agents/agt_1/inbound", {"mode": "auto"}),
+    ("POST", "/v1/applications/app_1/managed-teams/team_1/agents", {"template": "compagnon@3", "name": "Pi d'Inès",
+                                                                     "assignee": {"principal_id": "prn_1"}}),
+    ("POST", "/v1/applications/app_1/managed-teams/team_1/agents", {"template": "compagnon@3", "name": "Compta", "assignee": {"team": True}}),
+    ("POST", "/v1/applications/app_1/managed-agents/agt_1/assign", {"principal_id": "prn_1"}),
+    ("POST", "/v1/applications/app_1/managed-agents/agt_1/assign", {"team": True}),
+    ("POST", "/v1/applications/app_1/managed-agents/agt_1/withdraw", {}),
+    ("PUT", "/v1/applications/app_1/managed-agents/agt_1/name", {"name": "Pi de l'accueil"}),
+    ("PUT", "/v1/applications/app_1/managed-agents/agt_1/inbound", {"mode": "manual"}),
+    ("PUT", "/v1/applications/app_1/managed-agents/agt_1/visibility", {"visible": False}),
 ]
 
 # What the server refuses, which the schemas must refuse too.
@@ -66,6 +78,15 @@ REFUSED = [
     ("POST", "/v1/agents/agt_1/invocations", {"content": [{"type": "text", "text": "x"}], "attachments": ["file.txt"]}),
     ("POST", "/v1/agents/agt_1/held-requests/arq_1/accept", {"reason": "ok"}),
     ("PUT", "/v1/applications/app_1/activations/act_1", {"team_id": "team_2"}),
+    ("PUT", "/v1/agents/agt_1/name", {"name": ""}),
+    ("PUT", "/v1/agents/agt_1/name", {"name": "x" * 61}),
+    ("PUT", "/v1/agents/agt_1/visibility", {"visible": "no"}),
+    ("POST", "/v1/applications/app_1/managed-teams/team_1/agents", {"template": "compagnon@3", "name": "X",
+                                                                     "assignee": {"principal_id": "prn_1", "team": True}}),
+    ("POST", "/v1/applications/app_1/managed-teams/team_1/agents", {"template": "compagnon@3", "name": "X", "assignee": {"team": True},
+                                                                     "resources": {"vcpus": 8, "memory_mib": 8192, "data_volume_mib": 32768}}),
+    ("POST", "/v1/applications/app_1/managed-agents/agt_1/assign", {"team": False}),
+    ("POST", "/v1/applications/app_1/template-approvals", {"template": "compagnon@3", "max_agents": 0}),
 ]
 
 
