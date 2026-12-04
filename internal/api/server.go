@@ -364,6 +364,8 @@ func failure(w http.ResponseWriter, err error) {
 		problem(w, 409, "invalid_transition")
 	case errors.Is(err, controlplane.ErrPoolExhausted):
 		problem(w, 409, "pool_exhausted")
+	case errors.Is(err, controlplane.ErrApprovalCap):
+		problem(w, 409, "approval_cap_reached")
 	case errors.Is(err, controlplane.ErrQueueFull):
 		w.Header().Set("Retry-After", "5")
 		problem(w, 429, "queue_full")

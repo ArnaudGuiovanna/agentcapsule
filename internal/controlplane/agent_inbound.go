@@ -2,6 +2,8 @@ package controlplane
 
 import (
 	"context"
+
+	"github.com/jackc/pgx/v5"
 )
 
 // InboundPolicy says how requests from the other agents of the organization
@@ -38,17 +40,10 @@ func (c *AgentCatalog) SetInboundPolicy(ctx context.Context, p Principal, id, ke
 		if a.Phase != "LIVE" {
 			return 0, nil, ErrUnavailable
 		}
-		tag, err := tx.Exec(ctx, "UPDATE agents SET inbound_mode=$2 WHERE id=$1 AND inbound_mode<>$2", id, mode)
-		if err != nil {
+		if _, err := setInboundMode(ctx, tx, p, id, mode); err != nil {
 			return 0, nil, err
 		}
-		if tag.RowsAffected() == 1 {
-			if _, err := tx.Exec(ctx, `UPDATE organizations SET policy_version=policy_version+1 WHERE id=$1`, p.TenantID); err != nil {
-				return 0, nil, err
-			}
-		}
-		if _, err := tx.Exec(ctx, `INSERT INTO tenant_agent_audit(id,tenant_id,actor_principal_id,agent_id,action)
-            VALUES($1,$2,$3,$4,'agent.inbound_changed')`, newID("audit"), p.TenantID, p.ID, id); err != nil {
+		if err := agentSettingEvent(ctx, tx, p, id, "agent.inbound_changed"); err != nil {
 			return 0, nil, err
 		}
 		return 200, body, nil
@@ -57,6 +52,19 @@ func (c *AgentCatalog) SetInboundPolicy(ctx context.Context, p Principal, id, ke
 		return APIReceipt{}, err
 	}
 	return result, commit(ctx, tx)
+}
+
+// setInboundMode sets the inbound mode of live agent id, locked by the
+// caller after its organization's row. Who may deliver work to an agent is
+// an authorization rule: a change bumps the organization's policy version.
+// It reports whether the mode changed; the caller audits.
+func setInboundMode(ctx context.Context, tx pgx.Tx, p Principal, id, mode string) (bool, error) {
+	tag, err := tx.Exec(ctx, "UPDATE agents SET inbound_mode=$2 WHERE id=$1 AND inbound_mode<>$2", id, mode)
+	if err != nil || tag.RowsAffected() != 1 {
+		return false, err
+	}
+	_, err = tx.Exec(ctx, `UPDATE organizations SET policy_version=policy_version+1 WHERE id=$1`, p.TenantID)
+	return err == nil, err
 }
 
 // GetInboundPolicy reports an agent's inbound policy to whoever may read the

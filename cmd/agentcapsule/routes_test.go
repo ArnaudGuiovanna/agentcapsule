@@ -43,6 +43,10 @@ func TestDeploymentAndConfigurationSyntax(t *testing.T) {
 		{[]string{"directory", "visibility", "agt_1", "--visible", "false"}, "", "/v1/agents/agt_1/visibility", map[string]any{"visible": false}},
 		{[]string{"directory", "visibility", "agt_1", "--visible", "true"}, "", "/v1/agents/agt_1/visibility", map[string]any{"visible": true}},
 		{[]string{"directory", "visibility", "agt_1", "--file", "-"}, "visible: false", "/v1/agents/agt_1/visibility", map[string]any{"visible": false}},
+		{[]string{"app-template", "approve", "app_1", "--template", "support@3", "--max-agents", "20"}, "", "/v1/applications/app_1/template-approvals", map[string]any{"template": "support@3", "max_agents": float64(20)}},
+		{[]string{"app-template", "approve", "app_1", "--template", "support@3"}, "", "/v1/applications/app_1/template-approvals", map[string]any{"template": "support@3"}},
+		{[]string{"app-template", "list", "app_1", "--limit", "10"}, "", "/v1/applications/app_1/template-approvals?limit=10", nil},
+		{[]string{"app-template", "revoke", "app_1", "tpa_1"}, "", "/v1/applications/app_1/template-approvals/tpa_1/revoke", nil},
 	} {
 		pos, opts, err := parse(test.args)
 		if err != nil {

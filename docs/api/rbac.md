@@ -48,14 +48,20 @@ server has no row.
   `agent:read` reads the organization's directory: the names, owner and team
   names and consent of the agents it shows, never anything else
   ([ADR 028](../adr/028-directory-names-managed-agents.md)). Only
-  administrators hide or show an agent. An agent's owner, a person who holds
+  administrators and, for their teams' agents, managers hide or show an
+  agent. An agent's owner, a person who holds
   it alone through a direct assignment with `read_content`, renames it and
   sets its consent with `owned-agent:configure`; a team's agent has no owner.
 - **An application administers nothing but its managers' teams.** An
   application's token reaches no role, permission, assignment, team or
   policy route. A manager's token reaches the manager area only: the teams
   an applied policy names them to manage, read at each request
-  ([ADR 027](../adr/027-manager-area.md)).
+  ([ADR 027](../adr/027-manager-area.md)). With `managed-agent:manage`, a
+  manager creates agents in those teams from the template revisions
+  administrators approved for the application, gives them, takes them back,
+  deletes them and sets their teams' agents' name, consent and visibility,
+  never those that someone outside the teams holds
+  ([ADR 028](../adr/028-directory-names-managed-agents.md)).
 
 ## Callers
 
@@ -71,7 +77,7 @@ server has no row.
 | revoked | A member who was assigned to the agent, then revoked |
 | revoked-token | A revoked token of the technical account |
 | platform | The platform operator |
-| app-member | A member activated through an application ([applications.md](applications.md)), with that application's OIDC access token and its six person scopes; the application's policy gives the agent to its team with `read_metadata`, `invoke` and `read_content`. On the manager area's rows, a manager named by an application's policy, with that application's token adding the three manager scopes ([ADR 027](../adr/027-manager-area.md)). On the rows of an agent the caller owns, one it owns the same way, its token adding `owned-agent:configure` ([ADR 028](../adr/028-directory-names-managed-agents.md)) |
+| app-member | A member activated through an application ([applications.md](applications.md)), with that application's OIDC access token and its six person scopes; the application's policy gives the agent to its team with `read_metadata`, `invoke` and `read_content`. On the manager area's rows, a manager named by an application's policy, with that application's token adding the three manager scopes ([ADR 027](../adr/027-manager-area.md)), and `managed-agent:manage` on the rows of the agents managers create ([ADR 028](../adr/028-directory-names-managed-agents.md)). On the rows of an agent the caller owns, one it owns the same way, its token adding `owned-agent:configure` ([ADR 028](../adr/028-directory-names-managed-agents.md)) |
 | app-backend | The application's backend, with its provisioning token (`application:sync`) |
 
 The agent is the same for every caller, but on the rows of an agent the
@@ -311,6 +317,18 @@ only its own.
 | `PUT /v1/agents/{id}/name` (a team holds the agent: it has no owner) | yes | yes | yes | 403 | 403 | 403 | 404 | 404 | 403 | 404 | 401 | 401 | 400 | 403 | 403 |
 | `PUT /v1/agents/{id}/name` (an agent the caller owns: the user's, the application member's own with owned-agent:configure) | yes | yes | yes | 403 | yes | 404 | 404 | 404 | 403 | 404 | 401 | 401 | 400 | yes | 403 |
 | `PUT /v1/agents/{id}/inbound` (an agent the caller owns: the user's, the application member's own with owned-agent:configure) | yes | yes | yes | 403 | yes | 404 | 404 | 404 | 403 | 404 | 401 | 401 | 400 | yes | 403 |
+| `GET /v1/applications/{id}/template-approvals` (an approval of a disposable application) | yes | yes | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 404 | 401 | 401 | 403 | 403 | 403 |
+| `POST /v1/applications/{id}/template-approvals` (a disposable application) | yes | yes | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 404 | 401 | 401 | 403 | 403 | 403 |
+| `POST /v1/applications/{id}/template-approvals/{approval_id}/revoke` (a disposable approval) | yes | yes | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 404 | 401 | 401 | 403 | 403 | 403 |
+| `GET /v1/applications/{id}/manager-templates` (the application member is a manager of the application) | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 401 | 401 | 403 | yes | 403 |
+| `POST /v1/applications/{id}/managed-teams/{team_id}/agents` (a manager with managed-agent:manage, for a team they manage) | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 401 | 401 | 403 | yes | 403 |
+| `GET /v1/applications/{id}/managed-agents/{agent_id}` (an agent the manager created) | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 401 | 401 | 403 | yes | 403 |
+| `DELETE /v1/applications/{id}/managed-agents/{agent_id}` (a disposable agent the manager created) | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 401 | 401 | 403 | yes | 403 |
+| `POST /v1/applications/{id}/managed-agents/{agent_id}/assign` (a disposable agent the manager created, then took back) | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 401 | 401 | 403 | yes | 403 |
+| `POST /v1/applications/{id}/managed-agents/{agent_id}/withdraw` (a disposable agent the manager created) | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 401 | 401 | 403 | yes | 403 |
+| `PUT /v1/applications/{id}/managed-agents/{agent_id}/name` (an agent the manager created) | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 401 | 401 | 403 | yes | 403 |
+| `PUT /v1/applications/{id}/managed-agents/{agent_id}/inbound` (an agent the manager created) | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 401 | 401 | 403 | yes | 403 |
+| `PUT /v1/applications/{id}/managed-agents/{agent_id}/visibility` (an agent the manager created) | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 401 | 401 | 403 | yes | 403 |
 <!-- rbac-matrix:end -->
 
 ## What the matrix does not show

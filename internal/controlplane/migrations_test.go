@@ -391,14 +391,15 @@ func TestReadyChecksInstalledMigrationLedger(t *testing.T) {
 // fixtures simulating an older installation can replay it. Test-only: a ledger
 // row is never removed to repair a production database. The objects a later
 // migration creates and could not create again come first, newest first
-// (0090 and its index, 0089 and its index, 0088, 0081, 0079 and 0078, 0077 to 0075, 0072 to 0069, then 0065; 0073 and 0080 only
-// replace a function);
+// (0093 and its indexes, 0090 and its index, 0089 and its index, 0088, 0081, 0079 and 0078, 0077 to 0075, 0072 to 0069, then 0065;
+// 0073 and 0080 only replace a function);
 // those of 0066 to 0068 and 0074 go with the table, column and tables they
 // change, dropped below (access_revocations, platform_operations.cause, the
 // llm tables, tenant_refusal_audit).
 func revertTenantAgents(t *testing.T, s *Store) {
 	t.Helper()
 	if _, err := s.pool.Exec(t.Context(), `
+        DROP TABLE IF EXISTS managed_agent_frames, app_template_approvals;
         ALTER TABLE IF EXISTS principals DROP COLUMN IF EXISTS display_name_iat;
         DROP TABLE IF EXISTS request_activity_steps, request_activity, request_briefs, invocation_brief_shares;
         DROP INDEX IF EXISTS agent_requests_received;
@@ -426,7 +427,8 @@ func revertTenantAgents(t *testing.T, s *Store) {
         DROP FUNCTION IF EXISTS agentcapsule_service_grants(), agentcapsule_service_privileges(),
             agentcapsule_service_privileges_before_idle_watch(), agentcapsule_service_privileges_before_produced_files(),
             agentcapsule_service_privileges_before_request_visibility(), agentcapsule_service_privileges_before_request_activity_bounds(),
-            agentcapsule_service_privileges_before_api_guest_split(), agentcapsule_service_privileges_before_model_split();
+            agentcapsule_service_privileges_before_api_guest_split(), agentcapsule_service_privileges_before_model_split(),
+            agentcapsule_service_privileges_before_managed_agents();
         ALTER TABLE agents DROP COLUMN IF EXISTS enricher_id CASCADE;
         DROP FUNCTION IF EXISTS corpus_remember_conversion(), corpus_notify_build(), corpus_notify_file_progress() CASCADE;
         ALTER TABLE IF EXISTS corpus_builds DROP COLUMN IF EXISTS conversion_invocation_id;

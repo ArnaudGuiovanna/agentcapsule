@@ -68,7 +68,7 @@ Each personal slot reserves one distinct agent from its configured pool. A secon
 
 Discover the issuer's authorization and token endpoints under its `.well-known/openid-configuration`. Use a fresh random state, nonce and PKCE verifier per login. Send an authorization request with `response_type=code`, the registered callback, `code_challenge_method=S256`, and a base64url SHA-256 challenge. At the callback verify the exact redirect, issuer and state. Exchange the code, redirect and verifier at the trusted token endpoint. Use an OIDC client library to validate the ID token including nonce for the MonApp session. Send the **access token** as the API bearer credential. [OIDC Core](https://openid.net/specs/openid-connect-core-1_0.html) · [OAuth security guidance](https://www.rfc-editor.org/rfc/rfc9700.html)
 
-Request `openid email member:accept org:read agent:read agent:invoke agent:content:read` for the example journey; a manager adds `member:invite`, and the scopes of the manager area below. The access token must have `iss`, an audience containing the API, the registered `client_id` or `azp`, `sub`, `jti`, `iat`, and `exp` (up to one hour after issuance). Use RFC 9068 header `typ=at+jwt` or Keycloak's verified claim `typ=Bearer`. A Microsoft Entra ID v2 access token is refused: its header says `typ: JWT` and it has no `typ` claim, so nothing tells it from an ID token or another JWT of the same issuer. The scopes come from `scope`, a space-separated string; without it, from `scp`, a string or an array of strings as Okta and Microsoft Entra ID send it, under the same ceiling: `org:read`, `agent:read`, `agent:invoke`, `agent:content:read`, `member:accept`, `member:invite`, the three of a [manager's area](#manage-a-team-from-the-application), and since v0.1.26 `owned-agent:configure`, with which a member renames the agents they own and sets their consent ([owner's settings](agents-assignments.md#names-and-the-owners-settings)). The API ignores any other scope. Since v0.1.26 the member's name comes from the access token's `name`, else `given_name` and `family_name`, the first that follows the name rule; a member whose tokens carry none stays `Member`. `iat` and `nbf` may be up to 30 seconds ahead of the API's clock, for an issuer whose clock runs a little ahead; `exp` has no leeway. The API rechecks credential time, the key generation, application, tenant, principal, membership and current rights for each protected transaction. A matching e-mail alone cannot bind or take over a previously registered principal.
+Request `openid email member:accept org:read agent:read agent:invoke agent:content:read` for the example journey; a manager adds `member:invite`, and the scopes of the manager area below. The access token must have `iss`, an audience containing the API, the registered `client_id` or `azp`, `sub`, `jti`, `iat`, and `exp` (up to one hour after issuance). Use RFC 9068 header `typ=at+jwt` or Keycloak's verified claim `typ=Bearer`. A Microsoft Entra ID v2 access token is refused: its header says `typ: JWT` and it has no `typ` claim, so nothing tells it from an ID token or another JWT of the same issuer. The scopes come from `scope`, a space-separated string; without it, from `scp`, a string or an array of strings as Okta and Microsoft Entra ID send it, under the same ceiling: `org:read`, `agent:read`, `agent:invoke`, `agent:content:read`, `member:accept`, `member:invite`, the three of a [manager's area](#manage-a-team-from-the-application), and since v0.1.26 `owned-agent:configure`, with which a member renames the agents they own and sets their consent ([owner's settings](agents-assignments.md#names-and-the-owners-settings)), and `managed-agent:manage`, with which a manager creates and configures their teams' agents ([below](#create-and-manage-a-teams-agents)): eleven at most. The API ignores any other scope. Since v0.1.26 the member's name comes from the access token's `name`, else `given_name` and `family_name`, the first that follows the name rule; a member whose tokens carry none stays `Member`. `iat` and `nbf` may be up to 30 seconds ahead of the API's clock, for an issuer whose clock runs a little ahead; `exp` has no leeway. The API rechecks credential time, the key generation, application, tenant, principal, membership and current rights for each protected transaction. A matching e-mail alone cannot bind or take over a previously registered principal.
 
 ## Provision the member from MonApp
 
@@ -161,6 +161,50 @@ To name a manager:
 2. Plan and apply a policy with their principal ID in `manager_ids` and the teams they manage in `allowed_teams`. A policy does not change once applied: a manager stops managing at their departure, their revocation from the organization, or the application's revocation, from their next request.
 3. With the bundled realm on an installation set up before v0.1.22, run `agentcapsule host oidc realm update`, then `agentcapsule host oidc client create NAME --redirect-uri URI --update` with the client's current redirect URIs. Another identity provider must offer the three scopes to MonApp's client.
 4. Export the connection again (`app connection`): its `scopes` list the three.
+
+## Create and manage a team's agents
+
+Since v0.1.26 ([ADR 028](../adr/028-directory-names-managed-agents.md) §7, §8). Administrators approve template revisions for MonApp; its managers then create agents from them for the teams they manage, give them to a member or to the whole team, take them back, delete them, and set the name, consent and visibility of their teams' agents. A manager chooses no resource, corpus or model: approving a revision approves what it pins (harness, system image, resources, corpora, model alias, capabilities).
+
+**The administrators' frame.** Owners and administrators, with `agent:assign` from their own credential (a technical account gets 403):
+
+| Route | CLI | Answer |
+|---|---|---|
+| `POST /v1/applications/{app}/template-approvals` `{"template":"support@3","max_agents":20}` | `app-template approve APP --template support@3 [--max-agents 20]` | 201 `TemplateApproval`; `max_agents` (1 to 100,000) caps the agents the managers hold from it at once, absent or null for none beyond the organization's quotas. 404: the application or the revision is not the organization's; 409 `invalid_transition`: the application is revoked, or the revision is already approved for it |
+| `GET /v1/applications/{app}/template-approvals?after=&limit=` | `app-template list APP` | 200, a page in ID order, active and revoked, each with `agents`, those created and not deleted yet |
+| `POST /v1/applications/{app}/template-approvals/{approval}/revoke` `{}` | `app-template revoke APP APPROVAL` | 200 `status: revoked`: no new agent from it; those created stay, with their frame, and managers still manage them. Already revoked: 200 unchanged |
+
+Each is audited in the application's audit (`application.template_approved`, `application.template_approval_revoked`). Whether the organization can still serve a revision (its release, corpora, model alias, the host) is checked at each creation, as for a deployment plan.
+
+**The manager's routes.** The manager signs in with `managed-agent:manage` besides the manager area's scopes (SDK: `startSignIn({ managerArea: true })`, whose `MANAGER_AREA_SCOPES` hold it). The reads need `managed-team:read`. Every mutation takes an `Idempotency-Key`.
+
+| Route | Answer |
+|---|---|
+| `GET /v1/applications/{app}/manager-templates` | 200 `{"items":[ManagerTemplate]}`: the active approvals, by template then revision, with the resources, corpora, model alias and capabilities each pins, `max_agents` and `agents` |
+| `POST /v1/applications/{app}/managed-teams/{team}/agents` `{"template":"support@3","name":"Pi de Bob","assignee":{"principal_id":"prn_…"}}` or `"assignee":{"team":true}` | 202 `{"agent_id","assignment_id","status":"PENDING"}`, `Retry-After`: one agent of the revision, asleep, visible in the directory, with manual consent, named as asked, given to the member or the team with `read_metadata`, `invoke` and `read_content`. It boots at its first work |
+| `GET /v1/applications/{app}/managed-agents/{agent}` | 200 `ManagedAgent`: name, state, access in the managed teams, `framed`, `template`, `visible`, `consent`. Follow a creation or a deletion here: 404 once deleted |
+| `POST /v1/applications/{app}/managed-agents/{agent}/assign` `{"principal_id":"prn_…"}` or `{"team":true}` | 201 assignment, for an agent the manager area created, without an assignee in its team |
+| `POST /v1/applications/{app}/managed-agents/{agent}/withdraw` `{}` | 200 `{"agent_id","revoked","revocations"}`: every assignment to its team or to a member of it is revoked. The agent stays in the team, unassigned, counted in the quotas |
+| `DELETE /v1/applications/{app}/managed-agents/{agent}` | 202 `{"agent_id","status":"PENDING"}`: as `DELETE /v1/agents/{id}`, its workspace and volume are destroyed for good once the deletion completes, which frees its quota. MonApp asks the manager to type SUPPRIMER first |
+| `PUT /v1/applications/{app}/managed-agents/{agent}/name` `{"name"}`, `…/inbound` `{"mode"}`, `…/visibility` `{"visible"}` | 200 `ManagedAgent`, with the effects of the administrators' routes |
+
+`listManagedAgents` lists an agent the manager area created for the team even without an assignment, and every listed agent has `framed`, `visible` and `consent`.
+
+| Case | Answer |
+|---|---|
+| A team the manager does not manage; an agent outside their view (neither created for a managed team nor held by one of them or a member of one) | 404 |
+| A revision not approved for MonApp, or whose approval is revoked | 403 |
+| An assignee who is the manager, another manager of MonApp, or not a member of the team (MonApp's activation in that team, with an active `agent_user` membership) | 403 |
+| Assign, withdraw or delete an agent the manager area did not create | 403 |
+| A setting or a deletion of an agent someone outside the managed teams holds; hiding an agent the manager owns | 403 |
+| The organization's quotas | 409 `organization_quota_exceeded` with `quota`; nothing is reserved |
+| The approval's `max_agents` | 409 `approval_cap_reached`; a deletion counts until it completes |
+| The host cannot hold it | 409 `deployment_capacity_exceeded`, or 503 `storage_pressure` |
+| The organization can no longer serve the revision | 422 `harness_unavailable`, `corpus_unavailable` or `corpus_incompatible`; 409 `invalid_transition` for a disabled model alias |
+| An agent being created or deleted (settings, assignment); deleting one being created | 409 `agent_unavailable` |
+| Assign an agent that has an assignee in its team; withdraw one that has none; delete one holding a member's personal volume | 409 `invalid_transition` |
+
+The settings apply to any agent of the view, a member's personal agent included, as long as nobody outside the managed teams holds it. No route reads an invocation, a result, a file, a brief or a journal. Each action is audited in the application's audit with the manager as actor (`application.agent_created`, `_assigned`, `_withdrawn`, `_deleted`, `_renamed`, `_consent_changed`, `_visibility_changed`) and in the agent's trail as an administrator's would be (`agent.created`, `assignment.created`, `assignment.revoked`, `agent.delete_requested`, `agent.renamed`, `agent.inbound_changed`, `agent.visibility_changed`); a refused attempt joins the organization's trail with its action. With the bundled realm, run `agentcapsule host oidc realm update` once after updating to v0.1.26 so that the manager's client offers `managed-agent:manage` ([identity provider](../cli-host.md#identity-provider)).
 
 ## Run the conformance client
 

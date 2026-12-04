@@ -299,7 +299,8 @@ func TestAsynchronousRoutesAnswer202WithWorkToFollow(t *testing.T) {
 			fresh = route.fresh(t, f)
 		}
 		path, body := f.resolve(t, route.Path, actor, fresh), f.resolve(t, route.body, actor, fresh)
-		r := rbacRequest(t, f.server, route.Method, path, f.token(t, actor), fmt.Sprintf("conv4-%d", i), body, route.upload)
+		token := f.tokenFor(t, actor, fresh)
+		r := rbacRequest(t, f.server, route.Method, path, token, fmt.Sprintf("conv4-%d", i), body, route.upload)
 		var answer map[string]any
 		if r.Code != 202 || json.Unmarshal(r.Body.Bytes(), &answer) != nil {
 			t.Errorf("%s: %d %s", key, r.Code, r.Body.String())
@@ -313,8 +314,8 @@ func TestAsynchronousRoutesAnswer202WithWorkToFollow(t *testing.T) {
 		if _, named := answer["operation_id"]; named != (shape.field == "operation_id") {
 			t.Errorf("%s: operation_id present=%v, the table says the work is named by %s", key, named, shape.field)
 		}
-		follow := strings.Replace(shape.follow, "{id}", id, 1)
-		got := rbacRequest(t, f.server, "GET", follow, f.token(t, actor), "", "", false)
+		follow := f.resolve(t, strings.Replace(shape.follow, "{id}", id, 1), actor, fresh)
+		got := rbacRequest(t, f.server, "GET", follow, token, "", "", false)
 		if got.Code != 200 || !strings.Contains(got.Body.String(), `"`+id+`"`) {
 			t.Errorf("%s: GET %s: %d %s", key, shape.follow, got.Code, got.Body.String())
 		}

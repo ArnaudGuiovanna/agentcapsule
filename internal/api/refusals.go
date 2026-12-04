@@ -118,6 +118,18 @@ var auditedRoutes = map[string]auditedRoute{
 	// A manager's events on an application's activation (ADR 027).
 	"POST /v1/applications/{id}/activations/{activation_id}/transfer": {"application.member_transferred", "activation_id", "id"},
 	"POST /v1/applications/{id}/activations/{activation_id}/disable":  {"application.member_disabled", "activation_id", "id"},
+
+	// The administrators' approvals of template revisions, and a manager's
+	// agents (ADR 028 §7, §8).
+	"POST /v1/applications/{id}/template-approvals":                      {"application.template_approved", "id", ""},
+	"POST /v1/applications/{id}/template-approvals/{approval_id}/revoke": {"application.template_approval_revoked", "approval_id", "id"},
+	"POST /v1/applications/{id}/managed-teams/{team_id}/agents":          {"application.agent_created", "team_id", "id"},
+	"POST /v1/applications/{id}/managed-agents/{agent_id}/assign":        {"application.agent_assigned", "agent_id", "id"},
+	"POST /v1/applications/{id}/managed-agents/{agent_id}/withdraw":      {"application.agent_withdrawn", "agent_id", "id"},
+	"DELETE /v1/applications/{id}/managed-agents/{agent_id}":             {"application.agent_deleted", "agent_id", "id"},
+	"PUT /v1/applications/{id}/managed-agents/{agent_id}/name":           {"application.agent_renamed", "agent_id", "id"},
+	"PUT /v1/applications/{id}/managed-agents/{agent_id}/inbound":        {"application.agent_consent_changed", "agent_id", "id"},
+	"PUT /v1/applications/{id}/managed-agents/{agent_id}/visibility":     {"application.agent_visibility_changed", "agent_id", "id"},
 }
 
 // refusedStatuses are the answers that refuse an attempt: authorization

@@ -12,11 +12,14 @@ import (
 // manager_ids manages that policy's active allowed teams, for the
 // application whose token they hold. Three scopes of that token reach the
 // views and the two actions below, and nothing else: no existing route
-// names them, and every route here refuses any other credential.
+// names them, and every route here refuses any other credential. A fourth,
+// managed-agent:manage, reaches the mutations of the agents a manager
+// creates and configures (ADR 028 §8, managed_agents.go).
 const (
 	scopeManagedTeamRead     = "managed-team:read"
 	scopeManagedMemberRead   = "managed-member:read"
 	scopeManagedMemberManage = "managed-member:manage"
+	scopeManagedAgentManage  = "managed-agent:manage"
 )
 
 // ManagedTeam is a team the caller manages, and the policies that make
@@ -51,12 +54,21 @@ type ManagedMember struct {
 }
 
 // ManagedAgent is an agent of a managed team or of one of its members, with
-// the access the team and those members have to it.
+// the access the team and those members have to it. Since ADR 028, an agent
+// the manager area created for the team is one even without an assignment
+// (Framed, with its Template), and its settings show.
 type ManagedAgent struct {
 	ID     string          `json:"id"`
 	Name   string          `json:"name"`
 	State  string          `json:"state"`
 	Access []ManagedAccess `json:"access"`
+	// Framed says that this application's manager area created it for a
+	// team the caller manages: a manager may assign, withdraw and delete it.
+	Framed   bool   `json:"framed"`
+	Template string `json:"template,omitempty"`
+	// Visible is its flag discoverable; Consent its inbound mode.
+	Visible bool   `json:"visible"`
+	Consent string `json:"consent"`
 }
 
 // ManagedAccess is one active assignment of a managed agent, to the team or
@@ -306,7 +318,8 @@ func (a *Accounts) ListManagedAgents(ctx context.Context, p Principal, appID, te
 		return nil, err
 	}
 	defer rollback(tx)
-	if _, err = managedTeam(ctx, tx, p, appID, team, scopeManagedTeamRead, after, limit); err != nil {
+	r, err := managedTeam(ctx, tx, p, appID, team, scopeManagedTeamRead, after, limit)
+	if err != nil {
 		return nil, err
 	}
 	members, err := teamPrincipals(ctx, tx, p.TenantID, appID, team)
@@ -315,8 +328,10 @@ func (a *Accounts) ListManagedAgents(ctx context.Context, p Principal, appID, te
 	}
 	const granted = `s.tenant_id=$1 AND s.status='active' AND (s.team_id=$2 OR s.principal_id=ANY($3))`
 	rows, err := tx.Query(ctx, "SELECT "+tenantAgentColumns+", '{}'::text[]"+agentViewFrom+
-		`WHERE a.tenant_id=$1 AND a.kind='agent' AND a.phase<>'DELETED' AND a.id>$4 AND EXISTS(
-          SELECT 1 FROM agent_assignments s WHERE s.agent_id=a.id AND `+granted+`) ORDER BY a.id LIMIT $5`, p.TenantID, team, members, after, limit)
+		`WHERE a.tenant_id=$1 AND a.kind='agent' AND a.phase<>'DELETED' AND a.id>$4 AND (EXISTS(
+          SELECT 1 FROM agent_assignments s WHERE s.agent_id=a.id AND `+granted+`) OR EXISTS(
+          SELECT 1 FROM managed_agent_frames f WHERE f.agent_id=a.id AND f.tenant_id=$1 AND f.app_id=$6 AND f.team_id=$2)) ORDER BY a.id LIMIT $5`,
+		p.TenantID, team, members, after, limit, appID)
 	if err != nil {
 		return nil, err
 	}
@@ -332,6 +347,32 @@ func (a *Accounts) ListManagedAgents(ctx context.Context, p Principal, appID, te
 		index[v.ID] = len(items)
 		ids = append(ids, v.ID)
 		items = append(items, ManagedAgent{ID: v.ID, Name: v.Name, State: v.State, Access: []ManagedAccess{}})
+	}
+	rows.Close()
+	if err = rows.Err(); err != nil {
+		return nil, err
+	}
+	// Each agent's settings, and its frame when this application's manager
+	// area created it for a team the caller manages.
+	rows, err = tx.Query(ctx, `SELECT a.id,a.discoverable,a.inbound_mode,coalesce(f.team_id,''),coalesce(t.template_name||'@'||t.revision,'')
+      FROM agents a LEFT JOIN managed_agent_frames f ON f.agent_id=a.id AND f.app_id=$2 LEFT JOIN app_template_approvals t ON t.id=f.approval_id
+      WHERE a.tenant_id=$1 AND a.id=ANY($3)`, p.TenantID, appID, ids)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		var agent, frame, template string
+		var visible bool
+		var consent string
+		if err := rows.Scan(&agent, &visible, &consent, &frame, &template); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		item := &items[index[agent]]
+		item.Visible, item.Consent = visible, consent
+		if r.manages(frame) {
+			item.Framed, item.Template = true, template
+		}
 	}
 	rows.Close()
 	if err = rows.Err(); err != nil {
