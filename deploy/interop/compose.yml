@@ -49,6 +49,10 @@ services:
     environment:
       SCHEMA_EXTENSION: ""
       LOG_LEVEL: warning
+      # Without it the release starts Erlang distribution (-sname) with the
+      # cookie baked into the public image, and epmd on port 4369; only HTTP
+      # on 8080 is used.
+      RELEASE_DISTRIBUTION: none
     volumes:
       - oasf-schema:/app/schema:ro
     tmpfs: ["/tmp"]
