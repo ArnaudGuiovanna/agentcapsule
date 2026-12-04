@@ -396,6 +396,7 @@ func TestReadyChecksInstalledMigrationLedger(t *testing.T) {
 func revertTenantAgents(t *testing.T, s *Store) {
 	t.Helper()
 	if _, err := s.pool.Exec(t.Context(), `
+        ALTER TABLE IF EXISTS principals DROP COLUMN IF EXISTS display_name_iat;
         DROP TABLE IF EXISTS request_activity_steps, request_activity, request_briefs, invocation_brief_shares;
         DROP INDEX IF EXISTS agent_requests_received;
         ALTER TABLE platform_operations DROP COLUMN IF EXISTS conversation_id;
