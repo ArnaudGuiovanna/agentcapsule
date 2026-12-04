@@ -503,7 +503,9 @@ func (plan *reservationPlan) reserveAgents(ctx context.Context, tx pgx.Tx, p Pri
 	}
 	r := plan.Resources
 	b := &pgx.Batch{}
-	b.Queue("INSERT INTO agents(id,tenant_id,phase) SELECT id,$2,'PROVISIONING' FROM unnest($1::text[]) id", ids, p.TenantID)
+	// Visible in the organization's directory by default (ADR 028 §1), the
+	// personal agents of the pools of application policies included.
+	b.Queue("INSERT INTO agents(id,tenant_id,phase,discoverable) SELECT id,$2,'PROVISIONING',true FROM unnest($1::text[]) id", ids, p.TenantID)
 	b.Queue(`INSERT INTO agent_specs(agent_id,name,release_id,host_id,vcpus,memory_mib,volume_mib,auto_start,system_image) SELECT id,$2||'-'||ord,$3,$4,$5,$6,$7,ord>$8,$9 FROM unnest($1::text[]) WITH ORDINALITY i(id,ord)`, ids, plan.spec.Name, plan.release, plan.host, r.VCPUs, r.MemoryMiB, r.DataVolumeMiB, plan.Count-plan.ActiveCount, plan.spec.SystemImage)
 	b.Queue(`INSERT INTO platform_operations(id,requested_by_principal_id,agent_id,host_id,seq,kind) SELECT op,$3,id,$4,1,'provision' FROM unnest($1::text[],$2::text[]) i(id,op)`, ids, ops, p.ID, plan.host)
 	b.Queue(`INSERT INTO store_enrollments(agent_id,operation_id,volume_id) SELECT * FROM unnest($1::text[],$2::text[],$3::text[])`, ids, ops, vols)

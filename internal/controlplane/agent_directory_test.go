@@ -98,7 +98,8 @@ func TestDirectoryProfilesAreGovernedAndPublishedByRevision(t *testing.T) {
 	if _, err := c.SetDirectoryProfile(t.Context(), owner, pending, "early", summary); !errors.Is(err, ErrUnavailable) {
 		t.Fatal("described an agent still provisioning", err)
 	}
-	if e := publication(t, c, owner, id); e.Publication != "unpublished" || e.Visible || len(e.Skills) != 0 {
+	// Visible from its creation (ADR 028 §1), without a description.
+	if e := publication(t, c, owner, id); e.Publication != "unpublished" || !e.Visible || len(e.Skills) != 0 {
 		t.Fatal("an agent never described", e)
 	}
 

@@ -117,11 +117,6 @@ func servedRoutes(t *testing.T) map[string]string {
 // serves an operation adds its matrix row and removes it from here; the
 // release ships with the list empty.
 var contractAhead = map[string]string{
-	// L1: the directory, names and the owner's settings (ADR 028 §1 to §5).
-	"GET /v1/directory/agents":       "L1",
-	"PUT /v1/agents/{id}/visibility": "L1",
-	"PUT /v1/agents/{id}/name":       "L1",
-	"PUT /v1/agents/{id}/inbound":    "L1: the owner's path, memberOIDC and the person client",
 	// L2: template approvals and the manager's agents (ADR 028 §7, §8).
 	"GET /v1/applications/{id}/template-approvals":                       "L2",
 	"POST /v1/applications/{id}/template-approvals":                      "L2",

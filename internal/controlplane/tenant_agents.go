@@ -39,6 +39,10 @@ type TenantAgent struct {
 	// its host (ADR 017), or organization_quota, room under its
 	// organization's quotas (ADR 021).
 	QueueReason *string `json:"queue_reason,omitempty"`
+	// Owned says whether the caller owns the agent (ADR 028 §3.1,
+	// ownedByCaller): with owned-agent:configure, it may rename it and set
+	// its inbound mode.
+	Owned bool `json:"owned"`
 }
 
 type AgentAssignment = assignments.Assignment
@@ -65,13 +69,33 @@ const effectivePermissions = `coalesce((SELECT array_agg(DISTINCT perm) FROM age
           (SELECT m.team_id FROM team_memberships m JOIN teams t ON (t.tenant_id,t.id)=(m.tenant_id,m.team_id)
            WHERE m.tenant_id=a.tenant_id AND m.principal_id=$2 AND m.status='active' AND t.status='active'))),'{}')`
 
+// ownedByCaller says whether principal $2 owns agent a (ADR 028): a person,
+// never a technical account, who holds it through a direct, active
+// assignment carrying read_content, when no team holds an active
+// assignment on it. A team's agent has no owner: its settings belong to
+// administrators and its managers.
+const ownedByCaller = `(EXISTS(SELECT 1 FROM agent_assignments s JOIN principals pr ON (pr.tenant_id,pr.id)=(s.tenant_id,s.principal_id)
+          WHERE s.tenant_id=a.tenant_id AND s.agent_id=a.id AND s.principal_id=$2 AND s.status='active'
+            AND 'read_content'=ANY(s.permissions) AND pr.kind='user')
+        AND NOT EXISTS(SELECT 1 FROM agent_assignments s WHERE s.tenant_id=a.tenant_id AND s.agent_id=a.id AND s.status='active' AND s.team_id IS NOT NULL))`
+
 func scanTenantAgent(row pgx.Row, perms *[]string) (TenantAgent, error) {
+	return scanTenantAgentAs(row, perms, false)
+}
+
+// scanTenantAgentAs scans the agent's columns, the caller's permissions
+// and, with owned, ownedByCaller after them.
+func scanTenantAgentAs(row pgx.Row, perms *[]string, owned bool) (TenantAgent, error) {
 	var v TenantAgent
 	var sink []string
 	if perms == nil {
 		perms = &sink
 	}
-	err := row.Scan(&v.ID, &v.Name, &v.State, &v.HarnessDigest, &v.Harness.Name, &v.Harness.Version, &v.Resources.VCPUs, &v.Resources.MemoryMiB, &v.Resources.DataVolumeMiB, &v.CreatedAt, &v.DesiredState, &v.IdleTimeoutSeconds, &v.FailureReason, &v.QueueReason, perms)
+	targets := []any{&v.ID, &v.Name, &v.State, &v.HarnessDigest, &v.Harness.Name, &v.Harness.Version, &v.Resources.VCPUs, &v.Resources.MemoryMiB, &v.Resources.DataVolumeMiB, &v.CreatedAt, &v.DesiredState, &v.IdleTimeoutSeconds, &v.FailureReason, &v.QueueReason, perms}
+	if owned {
+		targets = append(targets, &v.Owned)
+	}
+	err := row.Scan(targets...)
 	if errors.Is(err, pgx.ErrNoRows) {
 		err = ErrNotFound
 	}
@@ -169,7 +193,9 @@ func (c *AgentCatalog) reserveTenant(ctx context.Context, p Principal, key strin
 			return 0, nil, ErrStorageCapacity
 		}
 		id, op := newID("agt"), newID("op")
-		if _, err = tx.Exec(ctx, "INSERT INTO agents(id,tenant_id,phase) VALUES($1,$2,'PROVISIONING')", id, p.TenantID); err != nil {
+		// Visible in the organization's directory by default (ADR 028 §1):
+		// the column's default stays false for the paths that forget it.
+		if _, err = tx.Exec(ctx, "INSERT INTO agents(id,tenant_id,phase,discoverable) VALUES($1,$2,'PROVISIONING',true)", id, p.TenantID); err != nil {
 			return 0, nil, err
 		}
 		if _, err = tx.Exec(ctx, `INSERT INTO agent_specs(agent_id,name,release_id,host_id,vcpus,memory_mib,volume_mib,auto_start)
@@ -209,7 +235,7 @@ func (c *AgentCatalog) listTenant(ctx context.Context, p Principal, after string
 		return nil, err
 	}
 	administrative := authorization.CanAdminister(tenantAccess(p), authorization.Role(current.Role), authorization.ReadAgentMetadata)
-	rows, err := tx.Query(ctx, "SELECT "+tenantAgentColumns+", "+effectivePermissions+agentViewFrom+
+	rows, err := tx.Query(ctx, "SELECT "+tenantAgentColumns+", "+effectivePermissions+", "+ownedByCaller+agentViewFrom+
 		`WHERE a.tenant_id=$1 AND a.kind='agent' AND a.phase<>'DELETED' AND a.id>$3 ORDER BY a.id`, p.TenantID, p.ID, after)
 	if err != nil {
 		return nil, err
@@ -218,7 +244,7 @@ func (c *AgentCatalog) listTenant(ctx context.Context, p Principal, after string
 	items := []TenantAgent{}
 	for rows.Next() {
 		var perms []string
-		v, err := scanTenantAgent(rows, &perms)
+		v, err := scanTenantAgentAs(rows, &perms, true)
 		if err != nil {
 			return nil, err
 		}
@@ -246,9 +272,7 @@ func (c *AgentCatalog) getTenant(ctx context.Context, p Principal, id string) (T
 	if err != nil {
 		return TenantAgent{}, err
 	}
-	var perms []string
-	v, err := scanTenantAgent(tx.QueryRow(ctx, "SELECT "+tenantAgentColumns+", "+effectivePermissions+agentViewFrom+
-		`WHERE a.tenant_id=$1 AND a.kind='agent' AND a.id=$3 AND a.phase<>'DELETED'`, p.TenantID, p.ID, id), &perms)
+	v, perms, err := readTenantAgent(ctx, tx, p, id)
 	if err != nil {
 		return TenantAgent{}, err
 	}
@@ -257,6 +281,16 @@ func (c *AgentCatalog) getTenant(ctx context.Context, p Principal, id string) (T
 		return TenantAgent{}, ErrNotFound
 	}
 	return v, commit(ctx, tx)
+}
+
+// readTenantAgent reads one agent of the caller's organization, not deleted,
+// as the caller sees it, with the caller's permissions on it. Whether the
+// caller may see it is the caller's decision.
+func readTenantAgent(ctx context.Context, tx pgx.Tx, p Principal, id string) (TenantAgent, []string, error) {
+	var perms []string
+	v, err := scanTenantAgentAs(tx.QueryRow(ctx, "SELECT "+tenantAgentColumns+", "+effectivePermissions+", "+ownedByCaller+agentViewFrom+
+		`WHERE a.tenant_id=$1 AND a.kind='agent' AND a.id=$3 AND a.phase<>'DELETED'`, p.TenantID, p.ID, id), &perms, true)
+	return v, perms, err
 }
 
 func validAssignmentInput(in CreateAssignmentInput) ([]string, bool) {

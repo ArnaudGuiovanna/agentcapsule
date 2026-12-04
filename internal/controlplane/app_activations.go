@@ -225,9 +225,15 @@ func (a *Accounts) AcceptInvitation(ctx context.Context, appID, key, token strin
 		// A lost commit may already have recorded this member as a volume owner
 		// outside PostgreSQL. The same verified subject must retry as that owner.
 		pID := applicationStableID("prn", appID, c.Subject)
+		// The member's real name, when the token gives one (ADR 028 §3.2):
+		// later tokens update it (refreshMemberName), never an older one.
+		name, named := "Member", any(nil)
+		if v, ok := c.memberName(); ok {
+			name, named = v, b.Issued
+		}
 		// A newly registered issuer cannot take over a manually registered
 		// principal, even when a subject or email happens to match.
-		tag, err := tx.Exec(ctx, `INSERT INTO principals(id,tenant_id,kind,issuer,subject,display_name) VALUES($1,$2,'user',$3,$4,$5) ON CONFLICT DO NOTHING`, pID, tenant, c.Issuer, c.Subject, "Member")
+		tag, err := tx.Exec(ctx, `INSERT INTO principals(id,tenant_id,kind,issuer,subject,display_name,display_name_iat) VALUES($1,$2,'user',$3,$4,$5,$6) ON CONFLICT DO NOTHING`, pID, tenant, c.Issuer, c.Subject, name, named)
 		if err != nil {
 			return APIReceipt{}, err
 		}

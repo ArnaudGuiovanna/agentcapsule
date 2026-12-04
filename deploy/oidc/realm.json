@@ -80,6 +80,13 @@
       }
     },
     {
+      "name": "owned-agent:configure",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true"
+      }
+    },
+    {
       "name": "email",
       "protocol": "openid-connect",
       "attributes": {
@@ -148,7 +155,8 @@
         "member:invite",
         "managed-team:read",
         "managed-member:read",
-        "managed-member:manage"
+        "managed-member:manage",
+        "owned-agent:configure"
       ],
       "protocolMappers": [
         {

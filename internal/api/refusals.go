@@ -62,6 +62,8 @@ var auditedRoutes = map[string]auditedRoute{
 	"POST /v1/agents/{id}/release":                              {"agent.release_changed", "id", ""},
 	"PUT /v1/agents/{id}/directory":                             {"agent.directory_changed", "id", ""},
 	"PUT /v1/agents/{id}/inbound":                               {"agent.inbound_changed", "id", ""},
+	"PUT /v1/agents/{id}/visibility":                            {"agent.visibility_changed", "id", ""},
+	"PUT /v1/agents/{id}/name":                                  {"agent.renamed", "id", ""},
 	"PUT /v1/agents/{id}/capabilities":                          {"agent.capabilities_changed", "id", ""},
 	"POST /v1/agents/{id}/held-requests/{request_id}/accept":    {"agent.request_accepted", "id", "request_id"},
 	"POST /v1/agents/{id}/held-requests/{request_id}/decline":   {"agent.request_declined", "id", "request_id"},
