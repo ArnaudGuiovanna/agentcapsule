@@ -755,8 +755,8 @@ identifiable. [Host rollback procedure](cli-host.md#update-and-recovery)
 
 ## Runtime images
 
-Three images carry the OpenSSL backports, and Alpine's current busybox, of
-[deploy/images/openssl](../deploy/images/openssl/README.md):
+Three images carry the OpenSSL build, and Alpine's current busybox and zlib,
+of [deploy/images/openssl](../deploy/images/openssl/README.md):
 `runtime:python-3.13-<date>` (the base of both example harnesses),
 `runtime:haproxy-3.2-<date>` (the Directory's edge) and
 `runtime:oasf-2.0.0-<date>` (the OASF schema server), all in
@@ -775,7 +775,9 @@ does. A maintainer runs it by hand, from `main` only:
    (`YYYYMMDD`) as tag suffix. A tag that exists already is refused.
 2. The job summary, and the `runtime-images` artifact, give each image's
    reference `<tag>@sha256:<digest>`, the SHA-256 of its OpenSSL files and of
-   the APKs of the build stage.
+   the APKs of the build stage. The workflow refuses an image whose
+   `libcrypto3` and `libssl3` are not the version of the Dockerfile's
+   `openssl` APK.
 3. Pin the three references in `deploy/images/openssl/qualification.json`
    (`registry_images`), `deploy/interop/compose.yml`,
    `runtime/interop/profile.json`, `.dagger/main.go` and the Dockerfiles of
@@ -788,6 +790,45 @@ does. A maintainer runs it by hand, from `main` only:
 
 The workflow's token pushes to the package only if the package grants this
 repository write access (package settings, Manage Actions access).
+
+**After the OpenSSL 3.5.10 and zlib 1.4 rebuild.** The Dockerfile builds
+OpenSSL `3.5.10-r20261204` without backports, from Alpine's recipe at aports
+`cfb6d670` (3.24-stable), and installs Alpine's zlib 1.4-r0
+(CVE-2026-4738). Until its images are pinned, the qualification keeps
+describing the images of 3 December (`3.5.9-r20261121` and five backports),
+so the scans of `main` stay consistent. Once the workflow has passed, one
+commit pins the new images:
+
+1. The seven files of the previous pin (commit `7fc3dc6`): the three
+   references in `deploy/images/openssl/qualification.json`
+   (`registry_images`), `deploy/interop/compose.yml`,
+   `runtime/interop/profile.json`, `.dagger/main.go`,
+   `examples/python-echo/Dockerfile`, `examples/adapted-agent/Dockerfile`,
+   and the targets of `scripts/vulnerability-allowlist.json` that name the
+   old tags, except the zlib and OpenSSL entries (step 5).
+2. The rest of the qualification: `version` `3.5.10-r20261204`, the same
+   version in each profile's `purl`, `advisories` `{}`, `source_commit` the
+   commit that the workflow built (`commit` in its record), and each
+   profile's `sha256` and `apk_sha256` from the job summary.
+3. `scripts/release-oci-sources.json`, as commit `cd6940f` did for busybox.
+   The OpenSSL key becomes `apk:openssl:agentcapsule@<source_commit>`, with
+   six files: `APKBUILD`, `auxv.patch` and `openssl-fips.post-install` at
+   aports `cfb6d6707229d0229667025f983ba271d3c02bec`,
+   `openssl-3.5.10.tar.gz` from `distfiles.alpinelinux.org/distfiles/v3.24`,
+   and the `Dockerfile` and `alpine-recipe.patch` at `<source_commit>`. The
+   two zlib keys move to the aports commits that the images record in
+   `/lib/apk/db/installed` (`v3.24@bdf501c8…` and `v3.23@0436c6d6…` on
+   4 December), each with its `APKBUILD` and Alpine's distfile of
+   `zlib-1.4.tar.gz`. A busybox that Alpine updated since moves the same way.
+   `release_oci.py` refuses a lock whose keys differ from the images'.
+4. Rebuild the harnesses and run the interoperability and release checks, as
+   in step 4 above.
+5. Scan the new images and harnesses (`scan-artifacts.py`), then remove the
+   allowlist entries they leave unused: zlib CVE-2026-4738 (the harnesses
+   and the runtime images) and the `libssl3`, `libcrypto3` and `openssl`
+   entries of the OASF image. `scripts/test_release_audit.py` refuses an
+   OpenSSL entry that targets a pinned runtime image without naming the
+   qualified version.
 
 **Verification.** The release runs
 `scan-artifacts.py --verify-runtime-images`

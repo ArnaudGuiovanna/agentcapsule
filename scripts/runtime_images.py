@@ -13,7 +13,8 @@ references.
       linux/amd64 from the Dockerfile and push it under a new tag
       <repository>:<name>-<suffix>; record the registry's digest, the SHA-256
       of the OpenSSL files the image holds and of the APKs the build stage
-      made. A tag that exists already is refused.
+      made. A tag that exists already is refused, and so is an image without
+      the OpenSSL version that the Dockerfile builds.
   verify [--record FILE] [--output FILE]
       check each pinned image (or each image of a build record): its
       configuration is its pinned upstream base plus exactly one layer, with
@@ -60,6 +61,18 @@ def load_spec(root=ROOT):
                 or not all(re.search(r"@sha256:[0-9a-f]{64}$", image[k]) for k in ("build_base", "runtime_base"))):
             raise ValueError("invalid runtime image plan for " + name)
     return spec
+
+
+def built_version(root=ROOT):
+    """The OpenSSL package version that the Dockerfile builds: that of the openssl APK it installs.
+
+    The qualification's version is that of the pinned images, and changes when
+    the new images are pinned; a build is checked against the Dockerfile."""
+    dockerfile = (root / load_spec(root)["context"] / "Dockerfile").read_text()
+    versions = set(re.findall(r"/openssl-([0-9][0-9a-z._]*-r[0-9]+)\.apk", dockerfile))
+    if len(versions) != 1:
+        raise ValueError("the Dockerfile must install the openssl APK of one version")
+    return versions.pop()
 
 
 def split(ref):
@@ -228,7 +241,7 @@ def build(suffix, root=ROOT, run=subprocess.run, packages=None):
     if not re.fullmatch(r"[0-9]{8}", suffix):
         raise ValueError("the tag suffix is a date, YYYYMMDD")
     spec = load_spec(root)
-    version = json.loads((root / QUALIFICATION).read_bytes())["version"]
+    version = built_version(root)
     packages = packages or (lambda image: package_digests(image, root))
     tags = {name: f"{spec['repository']}:{name}-{suffix}" for name in spec["images"]}
     for tag in tags.values():
@@ -247,7 +260,7 @@ def build(suffix, root=ROOT, run=subprocess.run, packages=None):
         ref = tag + "@" + manifest["digest"]
         files, versions = contents(ref, run)
         if versions.get("libcrypto3") != version or versions.get("libssl3") != version:
-            raise ValueError(f"{ref} does not hold the qualified OpenSSL {version}")
+            raise ValueError(f"{ref} does not hold the OpenSSL {version} that the Dockerfile builds")
         record["images"][name] = {"ref": ref, "digest": manifest["digest"], "files": files, "versions": versions,
                                   "packages": packages(image), "profile": image["profile"]}
     return record
