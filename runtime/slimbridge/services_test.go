@@ -4,7 +4,8 @@
 // scripts/verify-interop.py --services with INTEROP_CERTS,
 // INTEROP_SLIM_ENDPOINT and INTEROP_SLIM_RESTART (a script that restarts the
 // node and prints its new address). Each bridge runs in its own process, as
-// in production; fake workers stand on the other side of the local sockets.
+// in production, except the one whose memory a test measures, in the test's
+// process; fake workers stand on the other side of the local sockets.
 // Synthetic data only.
 package main
 
@@ -14,12 +15,16 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
+	"runtime/debug"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -261,6 +266,116 @@ func TestBridgesCarryDeliveriesThroughTheNode(t *testing.T) {
 	// A delivery to a bridge's probe is not a delivery.
 	if status, code := one.call(t, http.MethodPost, sendPath, outgoing(two.name+".probe", "mbx_6"), nil); status != http.StatusForbidden || code != codeRefused {
 		t.Fatal("a bridge's name took a delivery", status, code)
+	}
+}
+
+// anonymous returns the process's anonymous resident memory, where both the Go
+// heap and the SLIM library allocate, once Go has returned what it can, and
+// the live Go heap.
+func anonymous(t *testing.T) (int64, int64) {
+	t.Helper()
+	runtime.GC()
+	debug.FreeOSMemory()
+	var m runtime.MemStats
+	runtime.ReadMemStats(&m)
+	raw, err := os.ReadFile("/proc/self/status")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range strings.Split(string(raw), "\n") {
+		if f := strings.Fields(l); len(f) == 3 && f[0] == "RssAnon:" {
+			kb, err := strconv.ParseInt(f[1], 10, 64)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return kb << 10, int64(m.HeapAlloc)
+		}
+	}
+	t.Fatal("no RssAnon in /proc/self/status")
+	return 0, 0
+}
+
+// An idle bridge probes itself every few seconds, and each delivery opens a
+// SLIM session. Neither may leave memory behind. A SLIM RPC channel freed
+// without being closed keeps its session, MLS group and reading tasks on both
+// ends: about 280 KB a probe, and v0.1.25 grew by 230 MB an hour while idle.
+// The bridge runs in this process so that its memory is the test's.
+func TestIdleProbesAndDeliveriesLeaveNoMemoryBehind(t *testing.T) {
+	dir, err := os.MkdirTemp("", "sb")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	certs := filepath.Join(os.Getenv("INTEROP_CERTS"), "slim-bridge")
+	raw, err := os.ReadFile(filepath.Join(certs, "client.key"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(filepath.Join(dir, "client.key"), raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c := Config{Version: 1, Node: os.Getenv("INTEROP_SLIM_ENDPOINT"), CA: filepath.Join(certs, "slim-ca.pem"), Cert: filepath.Join(certs, "client.crt"),
+		Key: filepath.Join(dir, "client.key"), Name: "agentcapsule/platform/host-memory", WorkerSocket: filepath.Join(dir, "worker.sock"),
+		WorkerUID: os.Getuid(), IdleSeconds: 600, ProbeSeconds: 1, CallSeconds: 20}
+	l, err := listen(c.WorkerSocket, uint32(os.Getuid()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := &http.Server{Handler: &worker{answer: http.StatusOK}}
+	go func() { _ = server.Serve(l) }()
+	t.Cleanup(func() { server.Close() })
+	b, err := Connect(c, secret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const agent = "agentcapsule/org_1/agt-memory"
+	if err = b.Serve(agent); err != nil {
+		t.Fatal(err)
+	}
+	probe := func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := b.Probe(ctx); err != nil {
+			t.Fatal("probe", err)
+		}
+	}
+	deliver := func(i int) {
+		if r, status, code := b.Send(context.Background(), outgoing(agent, fmt.Sprintf("mbx_m%d", i))); status != http.StatusOK || string(r.Result) != fmt.Sprintf("guest:mbx_m%d", i) {
+			t.Fatal("delivery", status, code)
+		}
+	}
+	// Warm up: the first calls page in code and fill the allocators' pools.
+	for i := range 40 {
+		probe()
+		if i%4 == 0 {
+			deliver(i)
+		}
+	}
+	// Bounds per call, well below the 280 KB of a session left open. Probes
+	// share one session; each delivery opens and closes its own, which leaves
+	// a little memory in the receiving name's server until it is released.
+	// Both leave room for the A2A tasks the bridge keeps for ten minutes.
+	for _, step := range []struct {
+		what  string
+		n     int
+		bound int64
+		call  func(int)
+	}{
+		{"probes", 300, 32 << 10, func(int) { probe() }},
+		{"deliveries", 100, 128 << 10, func(i int) { deliver(1000 + i) }},
+	} {
+		before, heap := anonymous(t)
+		started := time.Now()
+		for i := range step.n {
+			step.call(i)
+		}
+		after, heapAfter := anonymous(t)
+		grown := after - before
+		t.Logf("%d %s in %s: anonymous memory %+d KB (%+d bytes each), of which Go heap %+d KB", step.n, step.what,
+			time.Since(started).Round(time.Millisecond), grown>>10, grown/int64(step.n), (heapAfter-heap)>>10)
+		if grown > int64(step.n)*step.bound {
+			t.Errorf("%d %s grew the bridge by %d KB, more than %d KB each", step.n, step.what, grown>>10, step.bound>>10)
+		}
 	}
 }
 
