@@ -13,8 +13,13 @@ RUN node -p 'require("node:tls").rootCertificates.join("\n")' > /opt/pi/root-cer
 FROM ubuntu:26.04@sha256:0d5255be560e2d2ddcfbfda88549e9e815ef29e7cd7fc62183d5709e6e2963c6 AS ubuntu
 ENV DEBIAN_FRONTEND=noninteractive
 COPY ubuntu.sources /etc/apt/sources.list.d/ubuntu.sources
+# An update that misses an index fails (Error-Mode any) and runs again, for
+# up to about half an hour: APT would otherwise go on with packages missing.
 RUN --mount=type=bind,from=build,source=/opt/pi/root-certificates.pem,target=/tmp/root-certificates.pem \
-    apt-get -o Acquire::Retries=8 -o Acquire::https::CaInfo=/tmp/root-certificates.pem update
+    for attempt in 1 2 3 4 5 6 7 8 9 10; do \
+      apt-get -o Acquire::Retries=8 -o APT::Update::Error-Mode=any -o Acquire::https::CaInfo=/tmp/root-certificates.pem update && exit 0; \
+      sleep 60; \
+    done; exit 1
 
 # python-pptx, the one library Ubuntu does not package, from its hash-pinned wheel.
 FROM ubuntu AS python

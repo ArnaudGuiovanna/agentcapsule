@@ -63,7 +63,9 @@ jobs:
     # needs a qualified base whose sources match (docs/release.md).
     name: Pi and converter disks (qualified, or rebuilt for a release candidate)
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    # A candidate's build waits out Ubuntu snapshot outages (up to about half
+    # an hour per APT index update, in examples/pi-agent/Dockerfile).
+    timeout-minutes: 180
     permissions:
       contents: read
     env:

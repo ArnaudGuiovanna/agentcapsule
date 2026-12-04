@@ -24,7 +24,9 @@ func (m *Agentcapsule) CorpusBuilder(ctx context.Context,
 	ubuntu := dag.Container(dagger.ContainerOpts{Platform: platform}).
 		From("ubuntu:26.04@sha256:0d5255be560e2d2ddcfbfda88549e9e815ef29e7cd7fc62183d5709e6e2963c6").
 		WithEnvVariable("DEBIAN_FRONTEND", "noninteractive").
-		WithExec([]string{"apt-get", "-o", "Acquire::Retries=8", "update"})
+		// An update that misses an index fails and runs again, as in the
+		// Pi Dockerfile: APT would otherwise go on with packages missing.
+		WithExec([]string{"sh", "-c", "for attempt in 1 2 3 4 5 6 7 8 9 10; do apt-get -o Acquire::Retries=8 -o APT::Update::Error-Mode=any update && exit 0; sleep 60; done; exit 1"})
 	root := ubuntu.WithMountedFile("/tmp/ffmpeg.deb", m.corpusFFmpeg(ubuntu)).
 		WithExec([]string{"apt-get", "-o", "Acquire::Retries=8", "install", "-y", "--no-install-recommends", "python3", "python3-openpyxl", "poppler-utils", "webp", "libreoffice-writer", "libreoffice-impress", "/tmp/ffmpeg.deb", "e2fsprogs", "fonts-dejavu-core"}).
 		WithExec([]string{"sh", "-ec", "apt-get clean; rm -rf /var/lib/apt/lists/*; ln -s /usr/bin/python3 /usr/local/bin/python3"}).
