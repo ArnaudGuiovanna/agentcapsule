@@ -43,8 +43,10 @@ func TestAnOrganizationSetsHowItsAgentsAcceptRequests(t *testing.T) {
 	if p := policy(); p.Mode != "manual" || p.AgentID != recipient {
 		t.Fatal("default", p)
 	}
-	for _, subject := range []string{"plain", "auditor"} {
-		if _, err := c.SetInboundPolicy(t.Context(), people[subject], recipient, "x-"+subject, "auto"); !errors.Is(err, ErrForbidden) {
+	// Who does not see the agent does not find it; who sees it without the
+	// right is refused (ADR 028 §4).
+	for subject, want := range map[string]error{"plain": ErrNotFound, "auditor": ErrForbidden} {
+		if _, err := c.SetInboundPolicy(t.Context(), people[subject], recipient, "x-"+subject, "auto"); !errors.Is(err, want) {
 			t.Fatal("changed the inbound policy without configure rights", subject, err)
 		}
 	}

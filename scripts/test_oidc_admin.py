@@ -31,7 +31,7 @@ RFC_THUMBPRINT = "SHA256:NzbLsXh8uDCcd-6MNwXF4W_7noWXFZAfHkxZsRGC9Xs"
 SMALL_N = base64.urlsafe_b64encode((1 << 1023 | 1).to_bytes(128, "big")).decode().rstrip("=")
 PASSWORD = "member-secret-1"  # gitleaks:allow test fixture, not a credential
 SCOPES = ("email", "profile", "org:read", "agent:read", "agent:invoke", "agent:content:read", "member:accept", "member:invite",
-          "managed-team:read", "managed-member:read", "managed-member:manage")
+          "managed-team:read", "managed-member:read", "managed-member:manage", "owned-agent:configure")
 
 
 class FakeKeycloak(http.server.BaseHTTPRequestHandler):
@@ -242,7 +242,7 @@ class OIDCAdminTests(HelperTest):
         self.assertEqual(client["attributes"]["post.logout.redirect.uris"], "+")
         self.assertEqual(client["webOrigins"], ["+"])
         self.assertEqual(client["default"], ["email"])
-        self.assertEqual(len(client["optional"]), 9)
+        self.assertEqual(len(client["optional"]), 10)
         self.assertEqual({m["protocolMapper"] for m in client["mappers"]}, {"oidc-audience-mapper", "oidc-sub-mapper"})
         self.kc["calls"].clear()
         again = self.run_helper(["host", "oidc", "client", "create", "web", "--redirect-uri", uris[2],
@@ -318,12 +318,34 @@ class OIDCAdminTests(HelperTest):
         self.assertEqual((result["status"], result["changed"], result["client_scopes_added"]), ("updated", [], list(older)))
         self.assertEqual(self.kc["scope_bodies"], [dict(name=n, protocol="openid-connect", attributes={"include.in.token.scope": "true"})
                                                    for n in older])
+        # The realm update offers them to the application client too.
+        self.assertEqual(result["clients_updated"], ["web"])
+        self.assertEqual(sorted(client["optional"]), sorted(self.api["APP_OPTIONAL_SCOPES"]))
         self.kc["calls"].clear()
         again = self.run_helper(["host", "oidc", "realm", "update"])
-        self.assertEqual((again["status"], again["client_scopes_added"]), ("unchanged", []))
+        self.assertEqual((again["status"], again["client_scopes_added"], again["clients_updated"]), ("unchanged", [], []))
         self.assertEqual(self.mutations(), [])
-        self.assertEqual(self.api["oidc_client_create"](self.token, "web", ["https://app.example.net/cb"], update=True)["status"], "updated")
-        self.assertEqual(sorted(client["optional"]), sorted(self.api["APP_OPTIONAL_SCOPES"]))
+        self.assertEqual(self.api["oidc_client_create"](self.token, "web", ["https://app.example.net/cb"], update=True)["status"], "unchanged")
+
+    def test_realm_update_offers_a_new_scope_to_profile_clients_only(self):
+        # ADR 028: owned-agent:configure, added after the clients were made.
+        self.kc["realm"]["revokeRefreshToken"] = True
+        for name in ("web", "other"):
+            self.api["oidc_client_create"](self.token, name, ["https://" + name + ".example.net/cb"])
+        clients = {c["clientId"]: c for c in self.kc["clients"].values()}
+        for client in clients.values():
+            client["optional"].remove("owned-agent:configure")
+        # A client outside the profile is left to `client create --update`.
+        clients["other"]["directAccessGrantsEnabled"] = True
+        self.kc["scopes"].remove("owned-agent:configure")
+        result = self.run_helper(["host", "oidc", "realm", "update"])
+        self.assertEqual((result["client_scopes_added"], result["clients_updated"]), (["owned-agent:configure"], ["web"]))
+        self.assertIn("owned-agent:configure", clients["web"]["optional"])
+        self.assertNotIn("owned-agent:configure", clients["other"]["optional"])
+        self.assertTrue(clients["other"]["directAccessGrantsEnabled"])
+        self.assertEqual(self.api["oidc_client_create"](self.token, "other", ["https://other.example.net/cb"], update=True)["status"],
+                         "updated")
+        self.assertIn("owned-agent:configure", clients["other"]["optional"])
 
     def test_realm_declares_every_application_scope(self):
         realm = json.loads((ROOT / "deploy/oidc/realm.json").read_text())

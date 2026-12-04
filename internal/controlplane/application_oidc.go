@@ -13,6 +13,7 @@ import (
 
 	"github.com/ArnaudGuiovanna/agentcapsule/internal/controlplane/identity"
 	"github.com/golang-jwt/jwt/v5"
+	"github.com/jackc/pgx/v5"
 )
 
 // OIDCKey is a pinned public RSA signing key from the issuer's JWKS. The
@@ -66,6 +67,11 @@ type appClaims struct {
 	SCP           scpClaim `json:"scp"`
 	Email         string   `json:"email"`
 	VerifiedEmail bool     `json:"email_verified"`
+	// Name, GivenName and FamilyName give the member's real name (ADR 028
+	// §3.2, memberName).
+	Name       claimText `json:"name"`
+	GivenName  claimText `json:"given_name"`
+	FamilyName claimText `json:"family_name"`
 }
 
 // scpClaim is a scp claim: a space-separated string or an array of strings.
@@ -96,9 +102,11 @@ func (c appClaims) scopes() []string {
 
 // applicationScopes are the scopes an application token may carry; the
 // verifier drops any other. The six of the SDK's plan, then the three of
-// the manager area (ADR 027), which only the manager routes accept.
+// the manager area (ADR 027), which only the manager routes accept, then
+// an agent owner's settings (ADR 028), which only the owner's path of the
+// name and inbound routes accepts.
 var applicationScopes = []string{"org:read", "agent:read", "agent:invoke", "agent:content:read", "member:accept", "member:invite",
-	scopeManagedTeamRead, scopeManagedMemberRead, scopeManagedMemberManage}
+	scopeManagedTeamRead, scopeManagedMemberRead, scopeManagedMemberManage, scopeOwnedAgentConfigure}
 
 // appTokenLeeway is how far ahead of the API's clock, and of PostgreSQL's,
 // an application token's iat and nbf may be: an identity provider whose
@@ -186,7 +194,7 @@ func (s *Store) authenticateApp(ctx context.Context, raw string, c appClaims) (P
 	if err != nil {
 		return Principal{}, err
 	}
-	_, b, err := verifyAppToken(v, raw, time.Now())
+	verified, b, err := verifyAppToken(v, raw, time.Now())
 	if err != nil {
 		return Principal{}, err
 	}
@@ -197,7 +205,33 @@ func (s *Store) authenticateApp(ctx context.Context, raw string, c appClaims) (P
 	if err != nil {
 		return Principal{}, err
 	}
+	// The member's real name follows the identity provider's (ADR 028
+	// §3.2), for the principals this application registered only: a
+	// member registered with the CLI keeps the name an administrator gave.
+	if name, ok := verified.memberName(); ok && name != current.DisplayName && current.PrincipalID == applicationStableID("prn", b.App, b.Subject) {
+		if err = refreshMemberName(ctx, tx, b.Tenant, current.PrincipalID, current.Role, name, b.Issued); err != nil {
+			return Principal{}, err
+		}
+	}
 	return Principal{Kind: "tenant", ID: current.PrincipalID, TokenID: b.Token, TenantID: b.Tenant, Scopes: slices.Clone(b.Scopes), app: &b}, commit(ctx, tx)
+}
+
+// refreshMemberName records the name an application token issued at
+// issued gives its member, in the authentication's transaction, if no
+// token issued at or after it set the stored name: a token issued earlier
+// and still valid never sets an older name back. Concurrent requests with
+// the same token change it once. The change is audited (member.renamed,
+// the member as actor and target); the event carries no name.
+func refreshMemberName(ctx context.Context, tx pgx.Tx, tenant, principal, role, name string, issued time.Time) error {
+	tag, err := tx.Exec(ctx, `UPDATE principals SET display_name=$3,display_name_iat=$4
+        WHERE tenant_id=$1 AND id=$2 AND kind='user' AND display_name<>$3 AND (display_name_iat IS NULL OR display_name_iat<$4)`,
+		tenant, principal, name, issued)
+	if err != nil || tag.RowsAffected() != 1 {
+		return err
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO tenant_member_audit(id,tenant_id,actor_principal_id,target_principal_id,action,previous_role,next_role,changed)
+        VALUES($1,$2,$3,$3,'member.renamed',$4,$4,true)`, newID("audit"), tenant, principal, role)
+	return err
 }
 
 // activationRequired is the ErrActivationRequired of a token's first

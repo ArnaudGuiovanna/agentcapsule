@@ -2,8 +2,6 @@ package controlplane
 
 import (
 	"context"
-
-	"github.com/ArnaudGuiovanna/agentcapsule/internal/authorization"
 )
 
 // InboundPolicy says how requests from the other agents of the organization
@@ -17,10 +15,11 @@ type InboundPolicy struct {
 }
 
 // SetInboundPolicy sets how a live organization agent accepts requests from
-// the organization's other agents. Who may deliver work to an agent is an
-// authorization rule: a change bumps the organization's policy version. It
-// applies to requests submitted afterwards; a request already held for
-// approval stays held.
+// the organization's other agents: an administrator's, or its owner's with
+// owned-agent:configure (authorizeAgentSetting, ADR 028 §4). Who may
+// deliver work to an agent is an authorization rule: a change bumps the
+// organization's policy version. It applies to requests submitted
+// afterwards; a request already held for approval stays held.
 func (c *AgentCatalog) SetInboundPolicy(ctx context.Context, p Principal, id, key, mode string) (APIReceipt, error) {
 	if p.Kind != "tenant" || !validOrganizationText(id, 100) || (mode != "auto" && mode != "manual") {
 		return APIReceipt{}, ErrInput
@@ -30,10 +29,7 @@ func (c *AgentCatalog) SetInboundPolicy(ctx context.Context, p Principal, id, ke
 		return APIReceipt{}, err
 	}
 	defer rollback(tx)
-	if _, err = authorizeTenantAdminMutation(ctx, tx, p, authorization.ConfigureAgent); err != nil {
-		return APIReceipt{}, err
-	}
-	a, _, err := tenantAgentForUpdate(ctx, tx, p, id)
+	a, err := authorizeAgentSetting(ctx, tx, p, id)
 	if err != nil {
 		return APIReceipt{}, err
 	}

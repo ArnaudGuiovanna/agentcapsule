@@ -15,11 +15,14 @@ import (
 // to the person whose invocation granted the sender's mandate (D-02), so
 // deciding never reveals it.
 type HeldRequest struct {
-	ID            string    `json:"id"`
-	SenderAgentID string    `json:"sender_agent_id"`
-	RequestedBy   string    `json:"requested_by,omitempty"`
-	CreatedAt     time.Time `json:"created_at"`
-	ExpiresAt     time.Time `json:"expires_at"`
+	ID            string `json:"id"`
+	SenderAgentID string `json:"sender_agent_id"`
+	// SenderName is the sending agent's current name, hidden or visible
+	// (ADR 028 §5).
+	SenderName  string    `json:"sender_name,omitempty"`
+	RequestedBy string    `json:"requested_by,omitempty"`
+	CreatedAt   time.Time `json:"created_at"`
+	ExpiresAt   time.Time `json:"expires_at"`
 	// BriefStatus says whether the request carries a brief and whether its
 	// requester shared it; Brief is its text, once shared, for a caller who
 	// holds read_content on the recipient (ADR 026).
@@ -91,8 +94,9 @@ func (c *AgentCatalog) HeldRequests(ctx context.Context, p Principal, recipient,
 	if err = authorizeHeldRequests(ctx, tx, p, recipient); err != nil {
 		return nil, err
 	}
-	rows, err := tx.Query(ctx, `SELECT r.id,r.sender_agent_id,coalesce(o.requested_by_principal_id,''),r.created_at,r.expires_at
+	rows, err := tx.Query(ctx, `SELECT r.id,r.sender_agent_id,coalesce(sx.name,''),coalesce(o.requested_by_principal_id,''),r.created_at,r.expires_at
         FROM agent_requests r
+        LEFT JOIN agent_specs sx ON sx.agent_id=r.sender_agent_id
         LEFT JOIN owner_instructions i ON i.mandate_id=r.mandate_id
         LEFT JOIN platform_operations o ON o.id=i.operation_id
         WHERE r.recipient_agent_id=$1 AND r.state='PENDING_APPROVAL' AND r.expires_at>clock_timestamp()
@@ -105,7 +109,7 @@ func (c *AgentCatalog) HeldRequests(ctx context.Context, p Principal, recipient,
 	items := []HeldRequest{}
 	for rows.Next() {
 		var h HeldRequest
-		if err = rows.Scan(&h.ID, &h.SenderAgentID, &h.RequestedBy, &h.CreatedAt, &h.ExpiresAt); err != nil {
+		if err = rows.Scan(&h.ID, &h.SenderAgentID, &h.SenderName, &h.RequestedBy, &h.CreatedAt, &h.ExpiresAt); err != nil {
 			rows.Close()
 			return nil, err
 		}

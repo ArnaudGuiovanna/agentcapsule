@@ -57,6 +57,7 @@ var commands = map[string]string{
 	"agent list":             "GET /agents",
 	"agent resize":           "POST /agents/{id}/resize",
 	"agent release":          "POST /agents/{agent}/release",
+	"agent rename":           "PUT /agents/{agent}/name",
 	"agent set-capabilities": "PUT /agents/{agent}/capabilities",
 	"agent show":             "GET /agents/{agent}",
 	"agent sleep":            "POST /agents/{agent}/sleep",
@@ -109,8 +110,10 @@ var commands = map[string]string{
 	"deployment plan":  "POST /deployment-plans",
 	"deployment show":  "GET /deployments/{id}",
 
-	"directory set":  "PUT /agents/{agent}/directory",
-	"directory show": "GET /agents/{agent}/directory",
+	"directory list":       "GET /directory/agents",
+	"directory set":        "PUT /agents/{agent}/directory",
+	"directory show":       "GET /agents/{agent}/directory",
+	"directory visibility": "PUT /agents/{agent}/visibility",
 
 	"invocation cancel": "POST /invocations/{id}/cancel",
 	"invocation list":   "GET /agents/{agent}/invocations",
@@ -423,6 +426,11 @@ func buildAction(pos []string, o options, in io.Reader) (action, error) {
 				q.Set("conversation_id", v)
 			}
 		}
+		if a.name == "directory list" {
+			if v := o.take("search"); v != "" {
+				q.Set("q", v)
+			}
+		}
 		if a.name == "corpus-build list" || a.name == "corpus-release list" {
 			if v := o.take("corpus"); v != "" {
 				a.corpusRef = v
@@ -480,11 +488,25 @@ func buildAction(pos []string, o options, in io.Reader) (action, error) {
 			body[k] = v
 			return nil
 		}
-		if (a.name == "app register" || a.name == "pool create" || a.name == "corpus create") && len(args) > 0 {
+		if (a.name == "app register" || a.name == "pool create" || a.name == "corpus create" || a.name == "agent rename") && len(args) > 0 {
 			if err = set("name", args[0]); err != nil {
 				return a, err
 			}
 			args = args[1:]
+		}
+		if a.name == "directory visibility" {
+			switch v := o.take("visible"); v {
+			case "true", "false":
+				if err = set("visible", v == "true"); err != nil {
+					return a, err
+				}
+			case "":
+				if _, given := body["visible"]; !given {
+					return a, errors.New("provide --visible true or --visible false")
+				}
+			default:
+				return a, errors.New("--visible takes true or false")
+			}
 		}
 		if err = buildCorpusOptions(&a, o, body, set); err != nil {
 			return a, err
@@ -556,6 +578,7 @@ host oidc user create USERNAME --email EMAIL --password-file FILE|- [--temporary
 host enrollment issue --output-file FILE [--ssh USER@HOST]
 host capacity show|set [--max-active N] [--storage-mib N] (see host capacity --help)
 app register NAME --config FILE [--issuer-ca PEM_FILE] [--key-fingerprint SHA256:...]
+directory list [--search TEXT] [--after AGENT_ID] [--limit N] | directory visibility AGENT --visible true|false | agent rename AGENT NAME
 For named routes supply identifiers in route order or as named flags.`)
 	keys := make([]string, 0, len(commands))
 	for k := range commands {

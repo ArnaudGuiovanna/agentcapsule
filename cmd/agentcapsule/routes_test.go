@@ -36,6 +36,13 @@ func TestDeploymentAndConfigurationSyntax(t *testing.T) {
 		{[]string{"conversation", "list", "pi1", "--after", "conv_1", "--limit", "5"}, "", "/v1/agents/pi1/conversations?after=conv_1&limit=5", nil},
 		{[]string{"operation", "show", "--type", "revocation", "arv_1"}, "", "/v1/access-revocations/arv_1", nil},
 		{[]string{"operation", "wait", "--type", "revocation", "arv_1"}, "", "/v1/access-revocations/arv_1", nil},
+		{[]string{"agent", "rename", "agt_1", "Pi de Melvin"}, "", "/v1/agents/agt_1/name", map[string]any{"name": "Pi de Melvin"}},
+		{[]string{"agent", "rename", "agt_1", "--name", "Pi de Melvin"}, "", "/v1/agents/agt_1/name", map[string]any{"name": "Pi de Melvin"}},
+		{[]string{"directory", "list", "--search", "Melvin", "--limit", "10"}, "", "/v1/directory/agents?limit=10&q=Melvin", nil},
+		{[]string{"directory", "list", "--after", "agt_1"}, "", "/v1/directory/agents?after=agt_1", nil},
+		{[]string{"directory", "visibility", "agt_1", "--visible", "false"}, "", "/v1/agents/agt_1/visibility", map[string]any{"visible": false}},
+		{[]string{"directory", "visibility", "agt_1", "--visible", "true"}, "", "/v1/agents/agt_1/visibility", map[string]any{"visible": true}},
+		{[]string{"directory", "visibility", "agt_1", "--file", "-"}, "visible: false", "/v1/agents/agt_1/visibility", map[string]any{"visible": false}},
 	} {
 		pos, opts, err := parse(test.args)
 		if err != nil {
@@ -60,6 +67,25 @@ func TestDeploymentAndConfigurationSyntax(t *testing.T) {
 	for _, route := range []string{"https://other/v1/agents", "//other/v1/agents", "/v1/agents/%2e%2e", "/v1/x%2fy"} {
 		if validRoute(route) {
 			t.Fatal("unsafe path", route)
+		}
+	}
+}
+
+// ADR 028: a visibility is said, never assumed, and a rename takes one name.
+func TestDirectoryAndRenameRefuseIncompleteInput(t *testing.T) {
+	for _, args := range [][]string{
+		{"directory", "visibility", "agt_1"},
+		{"directory", "visibility", "agt_1", "--visible", "no"},
+		{"directory", "visibility", "agt_1", "--visible", "false", "--file", "-"},
+		{"agent", "rename", "agt_1", "Pi", "--name", "Other"},
+		{"agent", "rename", "agt_1", "Pi", "extra"},
+	} {
+		pos, opts, err := parse(args)
+		if err != nil {
+			t.Fatal(args, err)
+		}
+		if _, err = buildAction(pos, opts, strings.NewReader("visible: true")); err == nil {
+			t.Fatal("accepted", args)
 		}
 	}
 }

@@ -27,7 +27,7 @@ APP_GRANTS_OFF = ("oauth2.device.authorization.grant.enabled", "oidc.ciba.grant.
                   "standard.token.exchange.enabled")
 APP_DEFAULT_SCOPES = ("email",)
 APP_OPTIONAL_SCOPES = ("org:read", "agent:read", "agent:invoke", "agent:content:read", "member:accept", "member:invite",
-                       "managed-team:read", "managed-member:read", "managed-member:manage")
+                       "managed-team:read", "managed-member:read", "managed-member:manage", "owned-agent:configure")
 # How the realm declares each application scope (realm.json): granted on
 # request, and named in the access token's scope claim.
 APP_SCOPE = dict(protocol="openid-connect", attributes={"include.in.token.scope": "true"})
@@ -62,7 +62,8 @@ def add_oidc_admin(oidc):
     create.add_argument("--update", action="store_true", help="apply the email and password to an existing user")
     users.add_parser("disable", help="disable a member and end its sessions").add_argument("username")
     realm = oidc.add_parser("realm").add_subparsers(dest="action", required=True)
-    realm.add_parser("update", help="apply the bundled realm's sign-in and refresh-token settings")
+    realm.add_parser("update", help="apply the bundled realm's sign-in and refresh-token settings, declare its "
+                                    "application scopes and offer them to the application clients")
     for parser in (*clients.choices.values(), *users.choices.values(), *realm.choices.values()):
         parser.add_argument("--admin", help="permanent administrator of the master realm")
 
@@ -293,10 +294,29 @@ def missing_client_scopes(token):
     return [name for name in APP_OPTIONAL_SCOPES if name not in names]
 
 
+def clients_lacking_scopes(token):
+    """The application clients whose only difference from the profile is
+    application scopes they do not offer yet (a release added them), each
+    with the scopes it lacks. A client with other differences is left to
+    `client create NAME --update`."""
+    _, clients = realm_call(token, "GET", "/clients", expect=(200,), what="client listing")
+    lacking = []
+    for client in clients or []:
+        if client.get("clientId") in RESERVED_CLIENTS:
+            continue
+        optional = client_scope_names(token, client, "optional")
+        missing = [name for name in APP_OPTIONAL_SCOPES if name not in optional]
+        if missing and set(optional) <= set(APP_OPTIONAL_SCOPES) and client_differences(token, client, None) == ["optional_scopes"]:
+            lacking.append((client, missing))
+    return lacking
+
+
 def oidc_realm_update(token):
     # The realm is imported at the first start only: an installation from
-    # an earlier realm.json gets these settings and scopes here. A client
-    # offers a new scope after `client create NAME --update`.
+    # an earlier realm.json gets these settings and scopes here, and its
+    # application clients offer the new scopes (owned-agent:configure, ADR
+    # 028). A client with other differences offers them after
+    # `client create NAME --update`.
     diff = realm_differences(token)
     if diff:
         realm_call(token, "PUT", "", body={k: REALM_PROFILE[k] for k in diff}, what="realm update")
@@ -309,8 +329,19 @@ def oidc_realm_update(token):
     left = missing_client_scopes(token)
     if left:
         raise ValueError("the identity provider lacks the client scopes " + ", ".join(left))
-    return dict(status="updated" if diff or added else "unchanged", changed=diff, client_scopes_added=added,
-                refresh_token_rotation=True, brute_force_protected=True)
+    _, realm_scopes = realm_call(token, "GET", "/client-scopes", expect=(200,), what="client scope listing")
+    scope_ids = {s.get("name"): s.get("id") for s in realm_scopes or []}
+    offered = []
+    for client, missing in clients_lacking_scopes(token):
+        for name in missing:
+            realm_call(token, "PUT", f"/clients/{quoted(client['id'])}/optional-client-scopes/{quoted(scope_ids[name])}",
+                       what="scope assignment")
+        offered.append(client["clientId"])
+    left = [client["clientId"] for client, _ in clients_lacking_scopes(token)]
+    if left:
+        raise ValueError("the identity provider kept other scopes for " + ", ".join(left))
+    return dict(status="updated" if diff or added or offered else "unchanged", changed=diff, client_scopes_added=added,
+                clients_updated=sorted(offered), refresh_token_rotation=True, brute_force_protected=True)
 
 
 def find_user(token, username):

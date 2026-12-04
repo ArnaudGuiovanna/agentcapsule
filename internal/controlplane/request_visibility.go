@@ -60,8 +60,11 @@ func recordBrief(ctx context.Context, tx pgx.Tx, requestID string) error {
 
 // ReceivedRequest is a request an agent received, as its owner sees it.
 type ReceivedRequest struct {
-	ID               string     `json:"id"`
-	SenderAgentID    string     `json:"sender_agent_id"`
+	ID            string `json:"id"`
+	SenderAgentID string `json:"sender_agent_id"`
+	// SenderName is the sending agent's current name, hidden or visible
+	// (ADR 028 §5).
+	SenderName       string     `json:"sender_name,omitempty"`
 	RequestedBy      string     `json:"requested_by,omitempty"`
 	State            string     `json:"state"`
 	CreatedAt        time.Time  `json:"created_at"`
@@ -78,9 +81,13 @@ type ReceivedRequest struct {
 // requester sees it. Brief, Reply and ReplyReason are given by the single
 // read only.
 type SentRequest struct {
-	ID               string            `json:"id"`
-	SenderAgentID    string            `json:"sender_agent_id"`
+	ID            string `json:"id"`
+	SenderAgentID string `json:"sender_agent_id"`
+	// SenderName and RecipientName are the agents' current names, hidden
+	// or visible (ADR 028 §5).
+	SenderName       string            `json:"sender_name,omitempty"`
 	RecipientAgentID string            `json:"recipient_agent_id"`
+	RecipientName    string            `json:"recipient_name,omitempty"`
 	InvocationID     string            `json:"invocation_id"`
 	State            string            `json:"state"`
 	CreatedAt        time.Time         `json:"created_at"`
@@ -409,9 +416,10 @@ func (c *AgentCatalog) ReceivedRequests(ctx context.Context, p Principal, agentI
 	if err = authorizeRecipientOwner(ctx, tx, p, agentID); err != nil {
 		return nil, err
 	}
-	rows, err := tx.Query(ctx, `SELECT r.id,r.sender_agent_id,coalesce(o.requested_by_principal_id,''),r.state,r.created_at,r.expires_at,r.decided_at,
+	rows, err := tx.Query(ctx, `SELECT r.id,r.sender_agent_id,coalesce(sx.name,''),coalesce(o.requested_by_principal_id,''),r.state,r.created_at,r.expires_at,r.decided_at,
             `+briefStatusSQL+`,coalesce(x.steps,0),x.last_step_at,coalesce(x.journal IS NOT NULL,false)
         FROM agent_requests r
+        LEFT JOIN agent_specs sx ON sx.agent_id=r.sender_agent_id
         LEFT JOIN request_briefs b ON b.request_id=r.id
         LEFT JOIN request_activity x ON x.request_id=r.id
         LEFT JOIN owner_instructions i ON i.mandate_id=r.mandate_id
@@ -425,7 +433,7 @@ func (c *AgentCatalog) ReceivedRequests(ctx context.Context, p Principal, agentI
 	items := []ReceivedRequest{}
 	for rows.Next() {
 		var v ReceivedRequest
-		if err = rows.Scan(&v.ID, &v.SenderAgentID, &v.RequestedBy, &v.State, &v.CreatedAt, &v.ExpiresAt, &v.DecidedAt,
+		if err = rows.Scan(&v.ID, &v.SenderAgentID, &v.SenderName, &v.RequestedBy, &v.State, &v.CreatedAt, &v.ExpiresAt, &v.DecidedAt,
 			&v.BriefStatus, &v.Steps, &v.LastStepAt, &v.JournalAvailable); err != nil {
 			rows.Close()
 			return nil, err
@@ -513,20 +521,22 @@ func readRequestActivity(ctx context.Context, tx pgx.Tx, v *RequestActivity, aft
 // sentRequestSelect reads the requests whose mandate an invocation of $2
 // granted, in organization $1. Their steps count only while the recipient
 // agent is live (ADR 026 §5, review R3 #3).
-const sentRequestSelect = `SELECT r.id,r.sender_agent_id,r.recipient_agent_id,o.id,r.state,r.created_at,r.expires_at,r.decided_at,
+const sentRequestSelect = `SELECT r.id,r.sender_agent_id,coalesce(sx.name,''),r.recipient_agent_id,coalesce(rx.name,''),o.id,r.state,r.created_at,r.expires_at,r.decided_at,
         ` + briefStatusSQL + `,CASE WHEN ra.phase='LIVE' THEN coalesce(x.steps,0) ELSE 0 END,CASE WHEN ra.phase='LIVE' THEN x.last_step_at END
     FROM agent_requests r
     JOIN owner_instructions i ON i.mandate_id=r.mandate_id
     JOIN platform_operations o ON o.id=i.operation_id
     JOIN agents a ON a.id=r.sender_agent_id
     LEFT JOIN agents ra ON ra.id=r.recipient_agent_id
+    LEFT JOIN agent_specs sx ON sx.agent_id=r.sender_agent_id
+    LEFT JOIN agent_specs rx ON rx.agent_id=r.recipient_agent_id
     LEFT JOIN request_briefs b ON b.request_id=r.id
     LEFT JOIN request_activity x ON x.request_id=r.id
     WHERE a.tenant_id=$1 AND o.requested_by_principal_id=$2 AND o.kind='instruction' `
 
 func scanSent(row pgx.Row) (SentRequest, error) {
 	var v SentRequest
-	err := row.Scan(&v.ID, &v.SenderAgentID, &v.RecipientAgentID, &v.InvocationID, &v.State, &v.CreatedAt, &v.ExpiresAt, &v.DecidedAt,
+	err := row.Scan(&v.ID, &v.SenderAgentID, &v.SenderName, &v.RecipientAgentID, &v.RecipientName, &v.InvocationID, &v.State, &v.CreatedAt, &v.ExpiresAt, &v.DecidedAt,
 		&v.BriefStatus, &v.Steps, &v.LastStepAt)
 	return v, err
 }

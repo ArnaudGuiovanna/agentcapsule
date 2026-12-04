@@ -85,6 +85,9 @@ func TestApplicationTokenScopes(t *testing.T) {
 		"manager scopes": {map[string]any{"scope": "openid managed-team:read team:read managed-member:read member:read managed-member:manage member:manage team:manage"},
 			[]string{"managed-team:read", "managed-member:read", "managed-member:manage"}},
 		"manager scp": {map[string]any{"scope": nil, "scp": []string{"org:read", "managed-member:manage"}}, []string{"org:read", "managed-member:manage"}},
+		// An agent owner's settings (ADR 028) join it too; the
+		// administrators' agent:manage stays out.
+		"owner scope": {map[string]any{"scope": "openid agent:manage owned-agent:configure agent:read"}, []string{"owned-agent:configure", "agent:read"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, b, err := verifyAppToken(oidcTestApplication(), oidcTestToken(t, now, "", c.edit), now)

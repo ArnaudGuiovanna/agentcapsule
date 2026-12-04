@@ -19,7 +19,8 @@ func TestHTTPAgentDirectoryProfile(t *testing.T) {
 
 	r := call(t, l.server, "GET", path, owner, "", "")
 	var e controlplane.DirectoryEntry
-	if r.Code != 200 || json.Unmarshal(r.Body.Bytes(), &e) != nil || e.Publication != "unpublished" || e.Visible {
+	// Visible from its creation (ADR 028 §1), without a description.
+	if r.Code != 200 || json.Unmarshal(r.Body.Bytes(), &e) != nil || e.Publication != "unpublished" || !e.Visible {
 		t.Fatal("an undescribed agent", r.Code, r.Body.String())
 	}
 	body := `{"visible":true,"description":"Summarizes documents.","skills":[10302],"domains":[111]}`
@@ -66,7 +67,8 @@ func TestHTTPAgentInboundPolicy(t *testing.T) {
 	if r.Code != 200 || json.Unmarshal(r.Body.Bytes(), &p) != nil || p != (controlplane.InboundPolicy{AgentID: id, Mode: "manual"}) {
 		t.Fatal("default", r.Code, r.Body.String())
 	}
-	if r = call(t, l.server, "PUT", path, member, "member", `{"mode":"auto"}`); r.Code != 403 {
+	// A member who does not see the agent does not find it (ADR 028 §4).
+	if r = call(t, l.server, "PUT", path, member, "member", `{"mode":"auto"}`); r.Code != 404 {
 		t.Fatal("a plain member opened an agent", r.Code)
 	}
 	if r = call(t, l.server, "PUT", path, owner, "", `{"mode":"auto"}`); r.Code != 400 {

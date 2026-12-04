@@ -38,7 +38,10 @@ these shared paths it describes the tenant domain alone.
 | `POST /v1/agents/{id}/assignments/{assignment_id}/reassign` | `agent:assign` | `org_owner`, `org_admin` |
 | `PUT /v1/agents/{id}/directory` | `agent:manage` | `org_owner`, `org_admin`, `agent_operator` |
 | `GET /v1/agents/{id}/directory` | `agent:read` | a role that can read metadata, or a `read_metadata` assignment |
-| `PUT /v1/agents/{id}/inbound` | `agent:manage` | `org_owner`, `org_admin`, `agent_operator` |
+| `PUT /v1/agents/{id}/inbound` | `agent:manage`, or `owned-agent:configure` for the agent's owner | `org_owner`, `org_admin`, `agent_operator`; or the agent's owner (see [Names and the owner's settings](#names-and-the-owners-settings)) |
+| `PUT /v1/agents/{id}/name` | `agent:manage`, or `owned-agent:configure` for the agent's owner | `org_owner`, `org_admin`, `agent_operator`; or the agent's owner |
+| `PUT /v1/agents/{id}/visibility` | `agent:manage` | `org_owner`, `org_admin`, `agent_operator` |
+| `GET /v1/directory/agents` | `agent:read` | any member or technical account of the organization (see [The organization's directory](#the-organizations-directory)) |
 | `GET /v1/agents/{id}/inbound` | `agent:read` | a role that can read metadata, or a `read_metadata` assignment |
 | `GET /v1/agents/{id}/capabilities` | `agent:read` | a role that can read metadata, or a `read_metadata` assignment |
 | `PUT /v1/agents/{id}/capabilities` | `agent:manage` | `org_owner`, `org_admin`, `agent_operator` |
@@ -76,6 +79,91 @@ metadata of **all** agents in their organization. Any other member sees only the
 agents on which they have an active assignment, either direct or through an
 active team of which they are an active member. A non-visible agent answers 404,
 like a nonexistent one. These views are redacted: no conversation content.
+Since v0.1.26 the organization's directory lists to every member the names of
+the agents the organization shows; it opens none of these views.
+
+## The organization's directory
+
+Since v0.1.26 ([ADR 028](../adr/028-directory-names-managed-agents.md)),
+`GET /v1/directory/agents?after=&limit=&q=` gives every member and technical
+account of the organization with `agent:read`, whatever its role or
+assignments, the agents the organization shows: of kind `agent`, being
+created or live, the caller's own included, in agent ID order (`limit` 1 to
+100, default 100; `after` is the last `agent_id` of the previous page; a page
+with fewer than `limit` items is the last). `q`, 1 to 60 characters, keeps the
+agents whose name, owner's name or team's name contains it, ignoring case;
+`%` and `_` are literal.
+
+```json
+{"items":[{"agent_id":"agt_…","name":"Pi de Melvin","owner":{"principal_id":"prn_…","display_name":"Melvin Durand"},
+  "accepts_requests":true,"consent":"manual"},
+ {"agent_id":"agt_…","name":"Support","team":{"id":"team_…","name":"Support"},"accepts_requests":true,"consent":"auto"}]}
+```
+
+`owner` is the person, never a technical account, with the earliest active
+direct assignment carrying `read_content` on the agent; `team` the active team
+with the earliest active assignment carrying `read_content`. Each is absent
+when there is none. `accepts_requests` is true once the agent is live: a
+request to it is accepted now, delivered at once or held for consent;
+`consent` is its inbound mode. Nothing else: never an agent's harness, state,
+resources, description, other assignments, or any e-mail address. Names are
+not unique: show the owner or the team beside a name.
+
+**Visibility.** The directory lists the agents whose flag `discoverable` is
+set: the same flag decides A2A discovery, Agent Cards and whether a request
+may name the agent as recipient. Each reads it in its own transaction: right
+after an agent is hidden, the directory omits it, discovery and its Agent Card
+answer not found and a new request to it is refused. A hidden agent may still
+send requests, and its recipients see its name. Every new agent of kind
+`agent` is visible: `POST /v1/agents`, a deployment's reservation and the
+pools of application policies. Owners, administrators and agent operators
+change it with `PUT /v1/agents/{id}/visibility` `{"visible": false}` (or
+`true`), which answers `{"agent_id", "visible"}` and needs no description, or
+with `PUT /v1/agents/{id}/directory`. An agent's owner does not: who appears to
+the whole organization is the organization's decision. A change is audited
+(`agent.visibility_changed`) and bumps no policy version; an unchanged value
+answers 200 without an event; an agent not live answers 409
+`agent_unavailable`. The update to v0.1.26 made visible every live or
+provisioning agent that no administrator had configured (no
+`PUT /v1/agents/{id}/directory` ever): hide them one by one.
+
+## Names and the owner's settings
+
+An agent has one name. Since v0.1.26 a name set by a rename follows the name
+rule: 1 to 60 characters and at most 240 bytes of UTF-8, not blank, without
+leading or trailing white space, and without control, format (bidi
+embeddings, overrides and isolates, zero-width characters, the byte-order
+mark) or line and paragraph separator characters; otherwise 400
+`invalid_request`. Names stored before stay readable.
+`PUT /v1/agents/{id}/name` `{"name": "Pi de Melvin"}` answers the agent as
+`GET /v1/agents/{id}` does; the same name answers 200 without a change. A
+rename is audited (`agent.renamed`) and grants nothing: Agent Cards and the
+Directory's records carry the agent's ID.
+
+An agent's **owner** is a person, never a technical account, who holds it
+through a direct, active assignment carrying `read_content`, when no team holds
+an active assignment on it. `GET /v1/agents` and `GET /v1/agents/{id}` say so
+in `owned`. With the scope `owned-agent:configure`, which an application's
+member signs in with, the owner renames the agent and sets its inbound policy
+(`PUT /v1/agents/{id}/inbound`), with the effects of an administrator's
+change. A team's agent has no owner: its name and consent belong to
+administrators and to its managers through the application. A caller who does
+not see the agent gets 404; one who sees it without either right gets 403 (an
+auditor, a member who holds it through a team, an owner whose token lacks the
+scope, an owner of an agent a team also holds). From the CLI:
+`agent rename AGENT NAME`, `directory visibility AGENT --visible true|false`
+and `directory list [--search TEXT]`.
+
+**Members' names.** A member activated through an application takes their
+name from their access token's standard claims: `name`, else `given_name`
+and `family_name` joined, else `given_name`, the first that follows the name
+rule; never `preferred_username`, `nickname` or `email`. The acceptance
+registers it instead of `Member`; then a token issued after the one that set
+the stored name and carrying another one updates it, audited as
+`member.renamed` (the event carries no name); an older token never sets an
+older name back. A member registered with the CLI keeps the name an
+administrator gave. The name shows in `GET /v1/members`, the directory's
+`owner`, the manager area and `GET /v1/organizations/current`.
 
 ## Assignments
 
@@ -848,10 +936,14 @@ consent and mandates. A host without Directory, or a Directory outage, answers
 `unavailable`; requests to agents already known are not affected.
 
 **Inbound policy.** Whether a request from another agent of the organization
-is delivered at once or held for approval is the organization's decision, per
-agent: `PUT /v1/agents/{id}/inbound` with `{"mode": "auto"}` or
-`{"mode": "manual"}` (`agent:manage`; `GET` for whoever may read the agent's
-metadata). `manual` is the default. A request to an `auto` agent is delivered at
+is delivered at once or held for approval is decided per agent:
+`PUT /v1/agents/{id}/inbound` with `{"mode": "auto"}` or
+`{"mode": "manual"}` (`agent:manage`, or since v0.1.26 the agent's owner with
+`owned-agent:configure`, see
+[Names and the owner's settings](#names-and-the-owners-settings); `GET` for
+whoever may read the agent's metadata). `manual` is the default; `auto` lets
+every visible agent of the organization make the agent work without its
+owner's approval, under each sender's mandate. A request to an `auto` agent is delivered at
 once, still under the sender's mandate and only if the recipient is
 discoverable and live. A change applies to requests submitted afterwards,
 bumps the organization's policy version (who may deliver work to an agent is
@@ -865,7 +957,8 @@ otherwise.
 
 - `GET /v1/agents/{id}/held-requests` lists the requests the agent holds, the
   nearest deadline first (`after`, `limit` up to 100). Each one gives the
-  sending agent, `requested_by` (the person whose invocation granted the
+  sending agent, its current name since v0.1.26 (`sender_name`, hidden or
+  visible), `requested_by` (the person whose invocation granted the
   sender's mandate), and when it was sent and expires. The content is not
   shown: it belongs to `requested_by` (D-02). A request past its deadline or
   closing is no longer listed. Since v0.1.22, `brief_status` says whether the
@@ -892,9 +985,9 @@ the requests their invocations sent.
 
 | Route | Who | What |
 |---|---|---|
-| `GET /v1/agents/{id}/received-requests` | the agent's owner: `read_content` on it now, `agent:content:read` | the requests the agent received, the newest first (`after`, `limit` up to 100): sender, `requested_by`, state, times, `brief_status`, the brief once shared, `steps`, `last_step_at`, `journal_available` |
+| `GET /v1/agents/{id}/received-requests` | the agent's owner: `read_content` on it now, `agent:content:read` | the requests the agent received, the newest first (`after`, `limit` up to 100): sender and, since v0.1.26, its current name (`sender_name`), `requested_by`, state, times, `brief_status`, the brief once shared, `steps`, `last_step_at`, `journal_available` |
 | `GET /v1/agents/{id}/received-requests/{request_id}/activity` | the same | the request's state, its steps after `after` (a step `seq`; `limit` up to 1,000) with their paths, `steps_truncated`, and the `journal` |
-| `GET /v1/sent-requests` | the requester while it sees the sending agent, `agent:read` | the requests the caller's invocations sent, the newest first (`agent_id`, `after`, `limit` up to 100): agents, `invocation_id`, state, times, `brief_status`, `steps`. The caller's own only, whatever its role |
+| `GET /v1/sent-requests` | the requester while it sees the sending agent, `agent:read` | the requests the caller's invocations sent, the newest first (`agent_id`, `after`, `limit` up to 100): agents and, since v0.1.26, their current names (`sender_name`, `recipient_name`), `invocation_id`, state, times, `brief_status`, `steps`. The caller's own only, whatever its role |
 | `GET /v1/sent-requests/{id}` | the requester with `read_content` on the sending agent now, `agent:content:read` | the same, its `brief` and its `reply` while kept (`reply_reason` says why it is gone) |
 | `GET /v1/sent-requests/{id}/activity` | the same | the request's state and the recipient's steps **without paths**; never the journal |
 | `POST /v1/sent-requests/{id}/share-brief` | the same | shares the brief with the recipient's owner; 409 `invalid_transition` without a brief. Audited `agent.request_brief_shared` |

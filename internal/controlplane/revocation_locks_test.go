@@ -45,7 +45,7 @@ var reviewedWriters = map[string]string{
 	"installRolloutTemplate":    "its caller: InstallRolloutSpec, organizations FOR UPDATE before the placement's lock",
 	"RevokeServiceToken":        "authorizeIdentityMutation: authorizeTenantAdminMutation",
 	"RotateLLMProviderSecret":   "authorizeTenantAdminMutation",
-	"SetInboundPolicy":          "authorizeTenantAdminMutation",
+	"SetInboundPolicy":          "authorizeAgentSetting: organizations FOR UPDATE",
 	"SetLLMAliasAccess":         "authorizeTenantAdminMutation",
 	"SetLLMAliasOperations":     "authorizeTenantAdminMutation",
 	"SetLLMAliasPrices":         "authorizeTenantAdminMutation",
@@ -69,6 +69,11 @@ var reviewedWriters = map[string]string{
 	"retireKey":                 "its caller: ChangeDelegationAuthority",
 	"revokeIssuedServiceTokens": "its caller: changeMember",
 	"SettleKeys":                "its callers: ChangeDelegationAuthority, replayTrust",
+	// ADR 028 §3.2: the authentication's own transaction, which holds the
+	// organization's row FOR KEY SHARE, sets a member's display name and
+	// display_name_iat, which no admission decides on; it takes the
+	// principal's row after the organization's, the order of every writer.
+	"refreshMemberName": "none: it changes no right, only the name an application token gives (ADR 028 §3.2)",
 }
 
 func TestEveryRevocationHoldsItsOrganizationsRow(t *testing.T) {

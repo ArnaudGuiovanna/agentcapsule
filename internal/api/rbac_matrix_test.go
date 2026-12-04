@@ -227,7 +227,7 @@ var rbacRoutes = append([]rbacRoute{
 	{Method: "GET", Path: "/v1/organizations/current/capabilities", Success: 200, Want: "S S 403 S 403 403 403 403 S S 401 401 403 403 403", Note: "the caller's own organization"},
 	{Method: "PUT", Path: "/v1/organizations/current/capabilities", Success: 200, Want: rbacCreateAdmin, body: `{"allowed":["llm.invoke","agents.delegate","agents.discover"]}`, Note: "the caller's own organization"},
 	{Method: "GET", Path: "/v1/agents/{agent}/inbound", Success: 200, Want: rbacSeeAgent},
-	{Method: "PUT", Path: "/v1/agents/{agent}/inbound", Success: 200, Want: "S S S 403 403 403 403 403 403 404 401 401 400 403 403", body: `{"mode":"manual"}`},
+	{Method: "PUT", Path: "/v1/agents/{agent}/inbound", Success: 200, Want: rbacTeamSetting, body: `{"mode":"manual"}`, Note: "a team holds the agent: it has no owner"},
 
 	{Method: "GET", Path: "/v1/agents/{agent}/assignments", Success: 200, Want: rbacManage},
 	{Method: "POST", Path: "/v1/agents/{agent}/assignments", Success: 201, Want: rbacManage, body: `{"principal_id":"{member}","permissions":["read_metadata"]}`, fresh: rbacFreshMember, Note: "to a disposable member"},
@@ -282,7 +282,7 @@ var rbacRoutes = append([]rbacRoute{
 	{Method: "POST", Path: "/v1/me/inbox/requests/req_matrix/decline", Success: 200, Want: rbacLegacyOnly, body: `{}`, Note: "historical owner domain"},
 	{Method: "GET", Path: "/v1/agent-requests/req_matrix", Success: 200, Want: rbacLegacyOnly, Note: "historical owner domain"},
 	{Method: "POST", Path: "/v1/agent-requests/req_matrix/cancel", Success: 202, Want: rbacLegacyOnly, body: `{}`, Note: "historical owner domain"},
-}, applicationRoutesMatrix...)
+}, append(applicationRoutesMatrix, directoryRoutesMatrix...)...)
 
 func TestRBACMatrixIsWellFormed(t *testing.T) {
 	seen := map[string]bool{}
@@ -1029,6 +1029,7 @@ func newRBACFixture(t *testing.T) *rbacFixture {
 	f.complete(t, f.own["app-member"]["inv"])
 	f.own["app-member"]["made"], f.own["app-member"]["produced"] = f.produce(t, "app-member")
 	rbacSentRequests(t, f)
+	rbacDirectoryFixture(t, f)
 	return f
 }
 
