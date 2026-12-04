@@ -31,7 +31,7 @@ test("Pi's appended system prompt is the shipped instructions file", async t => 
   assert.equal(args[args.indexOf("--append-system-prompt") + 1], instructions);
   // The convention for returned files, the tools, and the corpus and peer guidance.
   for (const text of ["AGENTCAPSULE_OUTPUTS_DIR", "unset", "1 GiB", "/corpus", "INDEX.md", "agent_ask",
-    "agent_request_status", "python3 script.py", "soffice --headless", "pandoc", "ffmpeg", "magick", "pdftotext"]) {
+    "agent_request_status", "agentcapsule_mentions", "python3 script.py", "soffice --headless", "pandoc", "ffmpeg", "magick", "pdftotext"]) {
     assert.ok(instructions.includes(text), text);
   }
 });
