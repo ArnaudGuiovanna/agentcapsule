@@ -478,6 +478,24 @@ Python 3.14 but failed on 3.12 because the two versions spell the same local
 file URL differently (`+` and `%2B`). Comparing the decoded fixture URLs
 preserves the check of which mirror supplied the file.
 
+On 4 December 2026, the first release candidates exposed the same snapshot
+in the candidates' own Pi build. From about 12:20 UTC, snapshot.ubuntu.com
+answered 500, 502 or 503 to about one request in three, in waves, for more
+than six hours. The first failing command was the Pi Dockerfile's
+`apt-get update`: [v0.1.26-rc.1](https://github.com/ArnaudGuiovanna/agentcapsule/actions/runs/47333413780)
+and [v0.1.26-rc.2](https://github.com/ArnaudGuiovanna/agentcapsule/actions/runs/47355714898)
+stopped there, and their numbers are burned. Each APT call of the Pi and
+converter builds now retries a download up to eight times (`-o
+Acquire::Retries=8`). The second attempt of [v0.1.26-rc.3](https://github.com/ArnaudGuiovanna/agentcapsule/actions/runs/47392890414)
+built both disks with it. Its first attempt also showed that `apt-get update`
+only warns about an index it could not fetch, and the next install then finds
+no candidate. Since 1381cd7, the update fails on a missing index (`-o
+APT::Update::Error-Mode=any`) and runs again, up to ten times a minute apart,
+and a candidate's Pi job may take 180 minutes. The same run's publication
+then timed out pushing the Pi package to GHCR (`registry unavailable: Put:
+timeout`). Rerunning the failed job published the release: the push reuses
+the layers that were already uploaded, and no tag existed yet.
+
 Repository settings that the workflow assumes but does not create: a tag
 ruleset that lets only maintainers create `v*` tags and forbids moving or
 deleting them, the `release` environment below, and Actions allowed to create
