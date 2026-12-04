@@ -1,6 +1,7 @@
 # Pi with document, image and video tools. The guest has no network, so every
 # tool is installed here. Both bases are pinned for linux/amd64. Ubuntu
-# packages come from the dated snapshot in ubuntu.sources.
+# packages come from the dated snapshot in ubuntu.sources. APT retries each
+# download with a growing delay: the snapshot can answer 5xx for hours.
 FROM node:26.13.1-bookworm-slim@sha256:40168539433ce47c04c4106f8ca42aee6f493cff42c08dede9e1f2ca0398b05b AS build
 WORKDIR /opt/pi/release
 COPY package.json package-lock.json ./
@@ -13,13 +14,13 @@ FROM ubuntu:26.04@sha256:0d5255be560e2d2ddcfbfda88549e9e815ef29e7cd7fc62183d5709
 ENV DEBIAN_FRONTEND=noninteractive
 COPY ubuntu.sources /etc/apt/sources.list.d/ubuntu.sources
 RUN --mount=type=bind,from=build,source=/opt/pi/root-certificates.pem,target=/tmp/root-certificates.pem \
-    apt-get -o Acquire::https::CaInfo=/tmp/root-certificates.pem update
+    apt-get -o Acquire::Retries=8 -o Acquire::https::CaInfo=/tmp/root-certificates.pem update
 
 # python-pptx, the one library Ubuntu does not package, from its hash-pinned wheel.
 FROM ubuntu AS python
 COPY requirements.txt /tmp/requirements.txt
 RUN --mount=type=bind,from=build,source=/opt/pi/root-certificates.pem,target=/tmp/root-certificates.pem \
-    apt-get -o Acquire::https::CaInfo=/tmp/root-certificates.pem install -y --no-install-recommends python3-pip \
+    apt-get -o Acquire::Retries=8 -o Acquire::https::CaInfo=/tmp/root-certificates.pem install -y --no-install-recommends python3-pip \
  && python3 -m pip install --no-deps --require-hashes --only-binary=:all: --no-compile --no-cache-dir \
     --disable-pip-version-check --root-user-action=ignore --target /opt/python -r /tmp/requirements.txt
 
@@ -32,7 +33,7 @@ ADD https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz.asc ./
 ADD https://ffmpeg.org/ffmpeg-devel.asc ./
 COPY build-ffmpeg.sh ./
 RUN --mount=type=bind,from=build,source=/opt/pi/root-certificates.pem,target=/tmp/root-certificates.pem \
-    apt-get -o Acquire::https::CaInfo=/tmp/root-certificates.pem install -y --no-install-recommends \
+    apt-get -o Acquire::Retries=8 -o Acquire::https::CaInfo=/tmp/root-certificates.pem install -y --no-install-recommends \
       build-essential pkg-config nasm xz-utils gpg gpgv libx264-dev libvpx-dev libmp3lame-dev libopus-dev \
       libdav1d-dev libfreetype-dev libharfbuzz-dev libfontconfig-dev zlib1g-dev liblzma-dev libbz2-dev \
  && sh build-ffmpeg.sh
@@ -40,8 +41,8 @@ RUN --mount=type=bind,from=build,source=/opt/pi/root-certificates.pem,target=/tm
 FROM ubuntu
 RUN --mount=type=bind,from=build,source=/opt/pi/root-certificates.pem,target=/tmp/root-certificates.pem \
     --mount=type=bind,from=ffmpeg,source=/build/ffmpeg.deb,target=/tmp/ffmpeg.deb \
-    apt-get -o Acquire::https::CaInfo=/tmp/root-certificates.pem upgrade -y \
- && apt-get -o Acquire::https::CaInfo=/tmp/root-certificates.pem install -y --no-install-recommends \
+    apt-get -o Acquire::Retries=8 -o Acquire::https::CaInfo=/tmp/root-certificates.pem upgrade -y \
+ && apt-get -o Acquire::Retries=8 -o Acquire::https::CaInfo=/tmp/root-certificates.pem install -y --no-install-recommends \
       bash libstdc++6 libatomic1 python3 python3-docx python3-openpyxl python3-xlsxwriter python3-reportlab \
       python3-pypdf python3-matplotlib python3-pandas python3-pil python3-lxml python3-typing-extensions \
       libreoffice-writer-nogui libreoffice-calc-nogui libreoffice-impress-nogui pandoc imagemagick poppler-utils \
